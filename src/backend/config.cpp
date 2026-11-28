@@ -89,12 +89,6 @@ bool valid_credential_generation_layout(
         std::filesystem::path(*previous).parent_path();
 }
 
-bool valid_unix_socket_path(const std::string_view value) {
-    const bool absolute_path = !value.empty() && value.front() == '/';
-    const bool fits_socket_address = value.size() < sizeof(sockaddr_un::sun_path);
-    return absolute_path && fits_socket_address && valid_header_value(value);
-}
-
 // Rejects fields that this binary cannot preserve. An older GUI must fail
 // closed instead of silently erasing configuration introduced by a newer one.
 std::optional<std::string> unknown_member(
@@ -607,9 +601,7 @@ GuiBootstrapParseResult parse_gui_bootstrap(const std::string_view source) {
                                "credential_enabled",
                                "credential_bootstrap_freshness_seconds",
                                "credential_rotation_seconds",
-                               "credential_overlap_seconds",
-                               "administrator_auth_socket_enabled",
-                               "administrator_auth_socket"})) {
+                               "credential_overlap_seconds"})) {
                 return bootstrap_failure(
                     "gui.smithproxy contains unsupported setting: " + *member);
             }
@@ -651,19 +643,6 @@ GuiBootstrapParseResult parse_gui_bootstrap(const std::string_view source) {
                          config.api_credential_bootstrap_freshness_seconds);
             read_seconds("credential_rotation_seconds", config.api_credential_rotation_seconds);
             read_seconds("credential_overlap_seconds", config.api_credential_overlap_seconds);
-            upstream.lookupValue(
-                "administrator_auth_socket_enabled",
-                config.administrator_auth_socket_enabled);
-            upstream.lookupValue(
-                "administrator_auth_socket",
-                config.administrator_auth_socket);
-            const bool auth_socket_configured =
-                upstream.exists("administrator_auth_socket_enabled") ||
-                upstream.exists("administrator_auth_socket");
-            if(auth_socket_configured && schema_version < 5) {
-                return bootstrap_failure(
-                    "gui.smithproxy administrator auth socket requires schema_version 5");
-            }
             if (!valid_bootstrap_path(config.ca_cert) ||
                 !valid_bootstrap_path(config.api_token_file) ||
                 !valid_bootstrap_path(config.previous_api_token_file)) {
@@ -674,10 +653,6 @@ GuiBootstrapParseResult parse_gui_bootstrap(const std::string_view source) {
                    config.api_token_file, config.previous_api_token_file)) {
                 return bootstrap_failure(
                     "gui.smithproxy credential generations must use distinct files in one directory");
-            }
-            if(!valid_unix_socket_path(config.administrator_auth_socket)) {
-                return bootstrap_failure(
-                    "gui.smithproxy administrator auth socket path is invalid");
             }
             std::string cli_socket;
             if (upstream.lookupValue("cli_socket", cli_socket)) {
@@ -807,11 +782,6 @@ std::optional<std::string> serialize_gui_bootstrap(const GuiBootstrapConfig& con
             std::to_string(config.api_credential_rotation_seconds) + "L;\n";
         source += "    credential_overlap_seconds = " +
             std::to_string(config.api_credential_overlap_seconds) + "L;\n";
-        source += "    administrator_auth_socket_enabled = " +
-            std::string(config.administrator_auth_socket_enabled ? "true" : "false") +
-            ";\n";
-        source += "    administrator_auth_socket = " +
-            quote(config.administrator_auth_socket) + ";\n";
         if(config.cli_socket && !config.cli_socket->empty())
             source += "    cli_socket = " + quote(*config.cli_socket) + ";\n";
         source += "  };\n";
@@ -853,9 +823,6 @@ bool gui_bootstrap_restart_required(
             next.api_credential_bootstrap_freshness_seconds ||
         boot.api_credential_rotation_seconds != next.api_credential_rotation_seconds ||
         boot.api_credential_overlap_seconds != next.api_credential_overlap_seconds ||
-        boot.administrator_auth_socket_enabled !=
-            next.administrator_auth_socket_enabled ||
-        boot.administrator_auth_socket != next.administrator_auth_socket ||
         boot.cli_socket != next.cli_socket ||
         boot.gateway_secret_file != next.gateway_secret_file ||
         boot.gateway_previous_secret_file != next.gateway_previous_secret_file ||

@@ -143,8 +143,6 @@ export interface GuiConfiguration {
     bootstrapFreshnessSeconds: number;
     rotationSeconds: number;
     overlapSeconds: number;
-    administratorAuthSocketEnabled: boolean;
-    administratorAuthSocket: string;
     cliSocket: string;
   };
   gateway?: {
@@ -166,7 +164,19 @@ export interface AdministratorInventory {
   revision: string;
   contentHash: string;
   restartRequired: boolean;
+  authentication: {
+    socketEnabled: boolean;
+    socketPath: string | null;
+  };
   administrators: ReadonlyArray<AdministratorRecord>;
+}
+
+export interface AdministratorAuthenticationMutation {
+  state: 'authentication_changed';
+  revision: string;
+  contentHash: string;
+  changed: boolean;
+  restartRequired: boolean;
 }
 
 export interface AdministratorMutation {
@@ -191,7 +201,6 @@ export type GuiBootstrapConfigurationField =
   'smithproxy.apiTokenFile' | 'smithproxy.previousApiTokenFile' |
   'smithproxy.credentialEnabled' | 'smithproxy.bootstrapFreshnessSeconds' |
   'smithproxy.rotationSeconds' | 'smithproxy.overlapSeconds' | 'smithproxy.cliSocket' |
-  'smithproxy.administratorAuthSocket' |
   'gateway.enabled' | 'gateway.secretFile' | 'gateway.previousSecretFile' |
   'gateway.credentialEnabled' | 'gateway.bootstrapFreshnessSeconds' |
   'gateway.rotationSeconds' | 'gateway.overlapSeconds';
@@ -1396,6 +1405,11 @@ function parseAdministratorRevision(value: unknown): string {
 function parseAdministratorInventory(value: unknown): AdministratorInventory {
   if (!isObject(value) || value.state !== 'ready' ||
       typeof value.restart_required !== 'boolean' ||
+      !isObject(value.authentication) ||
+      typeof value.authentication.socket_enabled !== 'boolean' ||
+      !(value.authentication.socket_path === null ||
+        (typeof value.authentication.socket_path === 'string' &&
+          validUnixSocketPath(value.authentication.socket_path))) ||
       !Array.isArray(value.administrators) || value.administrators.length > 64) {
     throw new Error('Invalid administrator inventory.');
   }
@@ -1413,7 +1427,27 @@ function parseAdministratorInventory(value: unknown): AdministratorInventory {
     revision: parseAdministratorRevision(value.revision),
     contentHash: parseArchiveHash(value.content_hash),
     restartRequired: value.restart_required,
+    authentication: {
+      socketEnabled: value.authentication.socket_enabled,
+      socketPath: value.authentication.socket_path,
+    },
     administrators,
+  };
+}
+
+function parseAdministratorAuthenticationMutation(
+  value: unknown,
+): AdministratorAuthenticationMutation {
+  if (!isObject(value) || value.state !== 'authentication_changed' ||
+      typeof value.changed !== 'boolean' || typeof value.restart_required !== 'boolean') {
+    throw new Error('Invalid administrator authentication response.');
+  }
+  return {
+    state: 'authentication_changed',
+    revision: parseAdministratorRevision(value.revision),
+    contentHash: parseArchiveHash(value.content_hash),
+    changed: value.changed,
+    restartRequired: value.restart_required,
   };
 }
 
@@ -1631,10 +1665,6 @@ function parseGuiConfiguration(value: unknown): GuiConfiguration {
         smithproxy, 'credential_bootstrap_freshness_seconds', 300),
       rotationSeconds: integerMember(smithproxy, 'credential_rotation_seconds', 86400),
       overlapSeconds: integerMember(smithproxy, 'credential_overlap_seconds', 3600),
-      administratorAuthSocketEnabled: booleanMember(
-        smithproxy, 'administrator_auth_socket_enabled', true),
-      administratorAuthSocket: stringMember(
-        smithproxy, 'administrator_auth_socket', '/run/smithproxy/admin-auth.sock'),
       cliSocket: stringMember(smithproxy, 'cli_socket'),
     }} : {}),
     ...(isObject(gateway) ? {gateway: {
@@ -1766,12 +1796,6 @@ export function guiBootstrapConfigurationIssue(
         'CLI broker socket must use a bounded absolute Unix socket path.',
       );
     }
-    if (!validUnixSocketPath(value.smithproxy.administratorAuthSocket)) {
-      return issue(
-        'smithproxy.administratorAuthSocket',
-        'Administrator authentication socket must use a bounded absolute Unix socket path.',
-      );
-    }
   }
   if (value.gateway) {
     for (const timing of [value.gateway.bootstrapFreshnessSeconds,
@@ -1854,12 +1878,6 @@ export function serializeGuiConfiguration(value: GuiBootstrapConfiguration): Arr
       `    credential_bootstrap_freshness_seconds = ${value.smithproxy.bootstrapFreshnessSeconds}L;`,
       `    credential_rotation_seconds = ${value.smithproxy.rotationSeconds}L;`,
       `    credential_overlap_seconds = ${value.smithproxy.overlapSeconds}L;`);
-    lines.push(
-      `    administrator_auth_socket_enabled = ${
-        value.smithproxy.administratorAuthSocketEnabled ? 'true' : 'false'};`,
-      `    administrator_auth_socket = ${
-        libconfigString(value.smithproxy.administratorAuthSocket)};`,
-    );
     if (value.smithproxy.cliSocket) {
       lines.push(`    cli_socket = ${libconfigString(value.smithproxy.cliSocket)};`);
     }
@@ -2029,6 +2047,29 @@ export class SystemClient {
       'remove', {name}, name, expectedRevision, contentHash);
   }
 
+  async setAdministratorAuthentication(
+    socketEnabled: boolean,
+    socketPath: string | null,
+    expectedRevision: string,
+    contentHash: string,
+  ): Promise<AdministratorAuthenticationMutation> {
+    if (socketPath !== null && !validUnixSocketPath(socketPath)) {
+      throw new Error('Administrator authentication socket must use a bounded absolute path.');
+    }
+    parseAdministratorRevision(expectedRevision);
+    parseArchiveHash(contentHash);
+    const value = await this.#jsonMutation(
+      '/admin/authentication',
+      {socket_enabled: socketEnabled, socket_path: socketPath},
+      'Administrator authentication configuration',
+      {
+        'X-Smithproxy-Expected-Revision': expectedRevision,
+        'X-Smithproxy-Archive-SHA256': contentHash,
+      },
+    );
+    return parseAdministratorAuthenticationMutation(value);
+  }
+
   async publishGuiConfiguration(
     value: GuiBootstrapConfiguration, expectedRevision: string, archiveHash: string,
   ): Promise<ArchiveResourceWrite> {
@@ -2054,8 +2095,6 @@ export class SystemClient {
         credential_bootstrap_freshness_seconds: value.smithproxy.bootstrapFreshnessSeconds,
         credential_rotation_seconds: value.smithproxy.rotationSeconds,
         credential_overlap_seconds: value.smithproxy.overlapSeconds,
-        administrator_auth_socket_enabled: value.smithproxy.administratorAuthSocketEnabled,
-        administrator_auth_socket: value.smithproxy.administratorAuthSocket,
         cli_socket: value.smithproxy.cliSocket,
       } : null,
       gateway: value.gateway ? {

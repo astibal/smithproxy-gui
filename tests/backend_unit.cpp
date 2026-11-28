@@ -2595,9 +2595,7 @@ int main() {
                "  smithproxy = { api_url = \"https://127.0.0.1:55555/\"; ca_cert = \""
             << ca_path.string() << "\"; api_token_file = \"" << api_token_path.string()
             << "\"; previous_api_token_file = \"" << previous_api_token_path.string()
-            << "\"; administrator_auth_socket_enabled = true; "
-               "administrator_auth_socket = \"/run/smithproxy/admin-auth.sock\"; "
-               "cli_socket = \"/run/smithproxy-cli.sock\"; };\n"
+            << "\"; cli_socket = \"/run/smithproxy-cli.sock\"; };\n"
                "  gateway = { secret_file = \"" << gateway_secret_path.string()
             << "\"; previous_secret_file = \"" << previous_gateway_secret_path.string()
             << "\"; };\n"
@@ -2620,9 +2618,6 @@ int main() {
         "boot-api-token-0123456789abcdef0");
     assert(gui_bootstrap.config->smithproxy_cli);
     assert(gui_bootstrap.config->startup_bootstrap);
-    assert(gui_bootstrap.config->startup_bootstrap->administrator_auth_socket_enabled);
-    assert(gui_bootstrap.config->startup_bootstrap->administrator_auth_socket ==
-        "/run/smithproxy/admin-auth.sock");
     assert(gui_bootstrap.config->gateway_credential->loaded());
     {
         const std::string rotated = "rotated-api-token-0123456789abcdef";
@@ -2649,12 +2644,6 @@ int main() {
         *gui_bootstrap.config, gui_bootstrap.config->startup_bootstrap));
     auto changed_gui_bootstrap = *gui_bootstrap.config->startup_bootstrap;
     changed_gui_bootstrap.port += 1U;
-    assert(gui_bootstrap_restart_required(*gui_bootstrap.config, changed_gui_bootstrap));
-    changed_gui_bootstrap = *gui_bootstrap.config->startup_bootstrap;
-    changed_gui_bootstrap.administrator_auth_socket_enabled = false;
-    assert(gui_bootstrap_restart_required(*gui_bootstrap.config, changed_gui_bootstrap));
-    changed_gui_bootstrap = *gui_bootstrap.config->startup_bootstrap;
-    changed_gui_bootstrap.administrator_auth_socket = "/run/smithproxy/alternate-auth.sock";
     assert(gui_bootstrap_restart_required(*gui_bootstrap.config, changed_gui_bootstrap));
     assert(gui_bootstrap_restart_required(*gui_bootstrap.config, std::nullopt));
     AppConfig command_line_bootstrap;
@@ -2692,25 +2681,6 @@ int main() {
         "gui = { schema_version = 2; frontend = { asset_root = \"/srv/gui\"; }; };\n").config);
     assert(!parse_gui_bootstrap(
         "gui = { schema_version = 3; frontend = { asset_root = \"relative\"; }; };\n").config);
-    assert(!parse_gui_bootstrap(
-        "gui = { schema_version = 4; smithproxy = { "
-        "api_url = \"https://127.0.0.1:55555\"; ca_cert = \"/run/gui/ca.pem\"; "
-        "administrator_auth_socket = \"/run/smithproxy/admin-auth.sock\"; }; };\n").config);
-    assert(parse_gui_bootstrap(
-        "gui = { schema_version = 5; smithproxy = { "
-        "api_url = \"https://127.0.0.1:55555\"; ca_cert = \"/run/gui/ca.pem\"; "
-        "administrator_auth_socket_enabled = false; "
-        "administrator_auth_socket = \"/run/smithproxy/admin-auth.sock\"; }; };\n").config);
-    assert(!parse_gui_bootstrap(
-        "gui = { schema_version = 5; smithproxy = { "
-        "api_url = \"https://127.0.0.1:55555\"; ca_cert = \"/run/gui/ca.pem\"; "
-        "administrator_auth_socket = \"relative-auth.sock\"; }; };\n").config);
-    const std::string oversized_administrator_socket = "/" + std::string(107U, 'a');
-    assert(!parse_gui_bootstrap(
-        "gui = { schema_version = 5; smithproxy = { "
-        "api_url = \"https://127.0.0.1:55555\"; ca_cert = \"/run/gui/ca.pem\"; "
-        "administrator_auth_socket = \"" + oversized_administrator_socket +
-        "\"; }; };\n").config);
     assert(!parse_gui_bootstrap(
         "gui = { schema_version = 1; administrators = (); };\n").config);
     assert(!parse_gui_bootstrap(

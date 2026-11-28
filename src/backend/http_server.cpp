@@ -783,6 +783,7 @@ private:
             *relative != "/api/v1/admin/administrators/password" &&
             *relative != "/api/v1/admin/administrators/enabled" &&
             *relative != "/api/v1/admin/administrators/remove" &&
+            *relative != "/api/v1/admin/authentication" &&
             *relative != "/api/v1/auth/logout") {
             return relative->starts_with("/api/")
                 ? Response{404, "application/json; charset=utf-8", "{\"error\":\"API endpoint not found\"}"}
@@ -805,6 +806,9 @@ private:
             return publish_gui_configuration(connection, body);
         }
         if(relative->starts_with("/api/v1/admin/administrators/")) {
+            return mutate_administrator(connection, *relative, body);
+        }
+        if(*relative == "/api/v1/admin/authentication") {
             return mutate_administrator(connection, *relative, body);
         }
         if(archive_upload) {
@@ -1557,9 +1561,6 @@ private:
                  value.api_credential_bootstrap_freshness_seconds},
                 {"credential_rotation_seconds", value.api_credential_rotation_seconds},
                 {"credential_overlap_seconds", value.api_credential_overlap_seconds},
-                {"administrator_auth_socket_enabled",
-                 value.administrator_auth_socket_enabled},
-                {"administrator_auth_socket", value.administrator_auth_socket},
                 {"cli_socket", value.cli_socket.value_or("")}}
             : nlohmann::json(nullptr);
         document["gateway"] = value.gateway_secret_file
@@ -1649,9 +1650,7 @@ private:
                                      "credential_enabled",
                                      "credential_bootstrap_freshness_seconds",
                                      "credential_rotation_seconds",
-                                     "credential_overlap_seconds",
-                                     "administrator_auth_socket_enabled",
-                                     "administrator_auth_socket"}) ||
+                                     "credential_overlap_seconds"}) ||
                !upstream["api_url"].is_string() || !upstream["ca_cert"].is_string() ||
                !upstream["api_token_file"].is_string() ||
                !upstream["previous_api_token_file"].is_string() ||
@@ -1659,9 +1658,7 @@ private:
                !upstream["credential_enabled"].is_boolean() ||
                !valid_seconds(upstream["credential_bootstrap_freshness_seconds"]) ||
                !valid_seconds(upstream["credential_rotation_seconds"]) ||
-               !valid_seconds(upstream["credential_overlap_seconds"]) ||
-               !upstream["administrator_auth_socket_enabled"].is_boolean() ||
-               !upstream["administrator_auth_socket"].is_string()) {
+               !valid_seconds(upstream["credential_overlap_seconds"])) {
                 return {400, "application/json; charset=utf-8",
                         "{\"error\":\"invalid GUI Smithproxy configuration\"}"};
             }
@@ -1678,10 +1675,6 @@ private:
                 upstream["credential_rotation_seconds"].get<std::uint32_t>();
             replacement.api_credential_overlap_seconds =
                 upstream["credential_overlap_seconds"].get<std::uint32_t>();
-            replacement.administrator_auth_socket_enabled =
-                upstream["administrator_auth_socket_enabled"].get<bool>();
-            replacement.administrator_auth_socket =
-                upstream["administrator_auth_socket"].get<std::string>();
             const auto cli_socket = upstream["cli_socket"].get<std::string>();
             replacement.cli_socket = cli_socket.empty()
                 ? std::nullopt : std::optional<std::string>{cli_socket};
@@ -1758,6 +1751,27 @@ private:
         }
 
         const auto document = nlohmann::json::parse(body, nullptr, false);
+        if(route == "/api/v1/admin/authentication") {
+            const bool valid_document = document.is_object() && document.size() == 2U &&
+                document.contains("socket_enabled") &&
+                document["socket_enabled"].is_boolean() &&
+                document.contains("socket_path") &&
+                (document["socket_path"].is_null() || document["socket_path"].is_string());
+            if(!valid_document) {
+                return {400, "application/json; charset=utf-8",
+                        "{\"error\":\"invalid administrator authentication request\"}"};
+            }
+            const auto upstream = monitor_.administrator_api(
+                "PUT", "/api/admin/authentication", document.dump(),
+                {"X-Smithproxy-Expected-Revision: " + std::string(revision),
+                 "X-Smithproxy-Archive-SHA256: " + std::string(archive_hash)});
+            if(!upstream.transport_ok) {
+                return {502, "application/json; charset=utf-8",
+                        "{\"error\":\"Smithproxy administrator API unavailable\"}"};
+            }
+            return {static_cast<unsigned>(upstream.status),
+                    "application/json; charset=utf-8", upstream.body};
+        }
         const bool has_name = document.is_object() &&
             document.contains("name") && document["name"].is_string();
         const auto name = has_name

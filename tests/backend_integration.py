@@ -234,6 +234,10 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
                 "state": "ready", "revision": FakeSmithproxy.config_revision,
                 "content_hash": FakeSmithproxy.archive_hash,
                 "restart_required": False,
+                "authentication": {
+                    "socket_enabled": True,
+                    "socket_path": "/run/smithproxy/admin-auth.sock",
+                },
                 "administrators": [
                     {"name": name, "enabled": record["enabled"]}
                     for name, record in FakeSmithproxy.administrators.items()
@@ -600,6 +604,28 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
         self.wfile.write(json.dumps({"success": {section: value}}).encode())
 
     def do_PUT(self):
+        if self.path == "/api/admin/authentication":
+            document = json.loads(
+                self.rfile.read(int(self.headers.get("Content-Length", "0"))))
+            valid_precondition = (
+                self.headers.get("X-Smithproxy-Expected-Revision") ==
+                FakeSmithproxy.config_revision and
+                self.headers.get("X-Smithproxy-Archive-SHA256") ==
+                FakeSmithproxy.archive_hash)
+            if not valid_precondition or set(document) != {"socket_enabled", "socket_path"}:
+                self.send_error(409)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({
+                "state": "authentication_changed",
+                "revision": FakeSmithproxy.config_revision,
+                "content_hash": FakeSmithproxy.archive_hash,
+                "changed": True,
+                "restart_required": True,
+            }).encode())
+            return
         if self.path == "/api/admin/administrators/password":
             self.administrator_mutation(
                 {"name": "operations-admin", "password": "rotated secure password"},
@@ -1479,6 +1505,10 @@ def main() -> int:
                 "state": "ready", "revision": FakeSmithproxy.config_revision,
                 "content_hash": FakeSmithproxy.archive_hash,
                 "restart_required": False,
+                "authentication": {
+                    "socket_enabled": True,
+                    "socket_path": "/run/smithproxy/admin-auth.sock",
+                },
                 "administrators": [
                     {"name": "security-admin", "enabled": True},
                     {"name": "disabled-admin", "enabled": False},
@@ -1517,6 +1547,15 @@ def main() -> int:
                 assert response["administrator"] == "operations-admin"
                 assert response["changed"] is True
 
+            status, _, body = request(
+                configured_port, "/api/v1/admin/authentication", "POST",
+                administrator_headers, json.dumps({
+                    "socket_enabled": True,
+                    "socket_path": "/run/smithproxy/admin-auth-next.sock",
+                }))
+            assert status == 200, body
+            assert json.loads(body)["state"] == "authentication_changed"
+
             # A launcher-bootstrapped GUI can create its first persistent
             # gui.cfg through Smithproxy core. Absence is not treated as an
             # invalid existing resource, and the browser never writes CFtar.
@@ -1551,9 +1590,6 @@ def main() -> int:
                     "credential_bootstrap_freshness_seconds": 300,
                     "credential_rotation_seconds": 86400,
                     "credential_overlap_seconds": 3600,
-                    "administrator_auth_socket_enabled": True,
-                    "administrator_auth_socket":
-                        "/run/smithproxy/admin-auth.sock",
                     "cli_socket": "/run/smithproxy-cli.sock",
                 },
                 "gateway": {
@@ -1572,10 +1608,6 @@ def main() -> int:
             assert json.loads(body)["state"] == "written"
             assert FakeSmithproxy.published_gui_resource is not None
             assert "api_token_file = \"/run/credentials/smithproxy-gui.api-token\"" in \
-                FakeSmithproxy.published_gui_resource
-            assert "administrator_auth_socket_enabled = true" in \
-                FakeSmithproxy.published_gui_resource
-            assert "administrator_auth_socket = \"/run/smithproxy/admin-auth.sock\"" in \
                 FakeSmithproxy.published_gui_resource
             assert secret not in FakeSmithproxy.published_gui_resource
             FakeSmithproxy.gui_resource_status = 200

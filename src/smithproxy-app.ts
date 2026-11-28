@@ -537,6 +537,11 @@ interface AdministratorEditor {
   confirmation: string;
 }
 
+interface AdministratorAuthenticationEditor {
+  socketEnabled: boolean;
+  socketPath: string;
+}
+
 @customElement('smithproxy-gui')
 export class SmithproxyApp extends LitElement {
   @property({reflect: true}) mode: 'standalone' | 'embedded' = 'standalone';
@@ -566,6 +571,8 @@ export class SmithproxyApp extends LitElement {
   @state() private administratorError: string | undefined;
   @state() private administratorSuccess: string | undefined;
   @state() private administratorEditor: AdministratorEditor | undefined;
+  @state() private administratorAuthenticationEditor:
+    AdministratorAuthenticationEditor | undefined;
   @state() private administratorActionArmed: string | undefined;
   @state() private loginAdministratorName = '';
   @state() private loginPassword = '';
@@ -2006,6 +2013,7 @@ export class SmithproxyApp extends LitElement {
     this.administratorInventory = undefined;
     this.administratorInventoryBusy = false;
     this.administratorEditor = undefined;
+    this.administratorAuthenticationEditor = undefined;
     this.administratorActionArmed = undefined;
     this.administratorError = undefined;
     this.administratorSuccess = undefined;
@@ -2400,6 +2408,10 @@ export class SmithproxyApp extends LitElement {
       const inventory = await this.systemClient.administratorInventory();
       if (!this.administratorAccessIsCurrent(accessEpoch)) return;
       this.administratorInventory = inventory;
+      this.administratorAuthenticationEditor = {
+        socketEnabled: inventory.authentication.socketEnabled,
+        socketPath: inventory.authentication.socketPath ?? '',
+      };
       if (this.administratorActionArmed) {
         const armedName = this.administratorActionArmed.split(':', 2)[1];
         if (!inventory.administrators.some(item => item.name === armedName)) {
@@ -2436,6 +2448,10 @@ export class SmithproxyApp extends LitElement {
       const inventory = await this.systemClient.administratorInventory();
       if (!this.administratorAccessIsCurrent(accessEpoch)) return;
       this.administratorInventory = inventory;
+      this.administratorAuthenticationEditor = {
+        socketEnabled: inventory.authentication.socketEnabled,
+        socketPath: inventory.authentication.socketPath ?? '',
+      };
       this.administratorError =
         'Administrator configuration changed concurrently. Current state was reloaded; review it before applying another change.';
     } catch (reloadError) {
@@ -2560,6 +2576,40 @@ export class SmithproxyApp extends LitElement {
     if (reload) await this.loadAdministratorInventory();
   }
 
+  private async saveAdministratorAuthentication(): Promise<void> {
+    const inventory = this.administratorInventory;
+    const editor = this.administratorAuthenticationEditor;
+    if (!this.systemClient || this.gatewaySession?.authenticated !== true || !inventory ||
+        !editor || this.administratorInventoryBusy) return;
+    const socketPath = editor.socketPath.trim();
+    this.administratorInventoryBusy = true;
+    this.administratorError = undefined;
+    this.administratorSuccess = undefined;
+    const accessEpoch = this.administratorAccessEpoch;
+    let reload = false;
+    try {
+      const result = await this.systemClient.setAdministratorAuthentication(
+        editor.socketEnabled,
+        socketPath.length > 0 ? socketPath : null,
+        inventory.revision,
+        inventory.contentHash,
+      );
+      if (!this.administratorAccessIsCurrent(accessEpoch)) return;
+      this.administratorSuccess = result.changed
+        ? 'Administrator authentication transport was saved; restart Core to activate it.'
+        : 'Administrator authentication transport is unchanged.';
+      reload = true;
+    } catch (error) {
+      if (!this.administratorAccessIsCurrent(accessEpoch)) return;
+      await this.handleAdministratorMutationFailure(
+        error, 'Administrator authentication change failed.', accessEpoch,
+      );
+    } finally {
+      if (accessEpoch === this.administratorAccessEpoch) this.administratorInventoryBusy = false;
+    }
+    if (reload) await this.loadAdministratorInventory();
+  }
+
   private editGuiConfiguration(): void {
     const current = this.guiConfiguration?.state === 'ready' ? this.guiConfiguration : undefined;
     this.guiConfigurationDraft = {
@@ -2576,8 +2626,6 @@ export class SmithproxyApp extends LitElement {
         bootstrapFreshnessSeconds: 300,
         rotationSeconds: 86400,
         overlapSeconds: 3600,
-        administratorAuthSocketEnabled: true,
-        administratorAuthSocket: '/run/smithproxy/admin-auth.sock',
         cliSocket: '/run/smithproxy-cli.sock',
       },
       gateway: current?.gateway ? {...current.gateway} : undefined,
@@ -13001,8 +13049,6 @@ export class SmithproxyApp extends LitElement {
                     bootstrapFreshnessSeconds: 300,
                     rotationSeconds: 86400,
                     overlapSeconds: 3600,
-                    administratorAuthSocketEnabled: true,
-                    administratorAuthSocket: '/run/smithproxy/admin-auth.sock',
                     cliSocket: '/run/smithproxy-cli.sock',
                   } : undefined};
                 }}><span>Enable authenticated Smithproxy management and configuration access</span></label>
@@ -13036,27 +13082,6 @@ export class SmithproxyApp extends LitElement {
                 ${secondsField('Previous credential overlap (seconds)', draft.smithproxy.overlapSeconds, next => {
                   this.guiConfigurationDraft = {...draft, smithproxy: {...draft.smithproxy!, overlapSeconds: next}};
                 })}
-                <label class="gui-config-toggle"><input type="checkbox"
-                  .checked=${draft.smithproxy.administratorAuthSocketEnabled}
-                  @change=${(event: Event) => {
-                    const input = event.currentTarget;
-                    if (input instanceof HTMLInputElement) this.guiConfigurationDraft = {
-                      ...draft, smithproxy: {
-                        ...draft.smithproxy!, administratorAuthSocketEnabled: input.checked,
-                      },
-                    };
-                  }}><span>Enable local administrator authentication socket</span></label>
-                ${textField(
-                  'smithproxy.administratorAuthSocket',
-                  'Administrator authentication socket path',
-                  draft.smithproxy.administratorAuthSocket,
-                  next => {
-                    this.guiConfigurationDraft = {...draft, smithproxy: {
-                      ...draft.smithproxy!, administratorAuthSocket: next,
-                    }};
-                  },
-                  '/run/smithproxy/admin-auth.sock',
-                )}
                 ${textField('smithproxy.cliSocket', 'CLI broker Unix socket', draft.smithproxy.cliSocket, next => {
                   this.guiConfigurationDraft = {...draft, smithproxy: {...draft.smithproxy!, cliSocket: next}};
                 }, '/run/smithproxy-cli.sock')}
@@ -13140,11 +13165,6 @@ export class SmithproxyApp extends LitElement {
           <dt>Smithproxy API</dt><dd>${value?.smithproxy?.apiUrl ?? 'Not configured'}</dd>
           <dt>Smithproxy API CA certificate</dt><dd>${value?.smithproxy?.caCert || 'System trust store'}</dd>
           <dt>Saved API credential reference</dt><dd>${value?.smithproxy?.apiTokenFile ?? 'Not configured'}</dd>
-          <dt>Administrator authentication socket</dt><dd>${value?.smithproxy
-            ? value.smithproxy.administratorAuthSocketEnabled
-              ? value.smithproxy.administratorAuthSocket
-              : 'Disabled'
-            : 'Not configured'}</dd>
           <dt>Current API credential</dt><dd>${activeRuntime
             ? html`<span class="runtime-state ${activeRuntime.smithproxyApiCredentialLoaded ? 'success' : ''}">
                 ● ${activeRuntime.smithproxyApiCredentialLoaded ? 'Loaded' : 'Disabled'}
@@ -13190,6 +13210,7 @@ export class SmithproxyApp extends LitElement {
   private renderAdministratorCard() {
     const inventory = this.administratorInventory;
     const editor = this.administratorEditor;
+    const authenticationEditor = this.administratorAuthenticationEditor;
     const enabledCount = inventory?.administrators.filter(item => item.enabled).length ?? 0;
     const editorNameValid = editor !== undefined &&
       /^[A-Za-z0-9._@-]{1,64}$/u.test(editor.name.trim());
@@ -13209,6 +13230,46 @@ export class SmithproxyApp extends LitElement {
             ? `${enabledCount} enabled` : 'Unavailable'}
         </span>
       </header>
+      ${inventory && authenticationEditor ? html`
+        <form class="archive-resource-editor gui-config-editor"
+          @submit=${(event: SubmitEvent) => {
+            event.preventDefault();
+            void this.saveAdministratorAuthentication();
+          }}>
+          <h4>Local authentication transport</h4>
+          <label class="gui-config-toggle"><input type="checkbox"
+            .checked=${authenticationEditor.socketEnabled}
+            ?disabled=${this.administratorInventoryBusy}
+            @change=${(event: Event) => {
+              const input = event.currentTarget;
+              if (input instanceof HTMLInputElement) {
+                this.administratorAuthenticationEditor = {
+                  ...authenticationEditor,
+                  socketEnabled: input.checked,
+                };
+              }
+            }}><span>Enable the administrator authentication Unix socket</span></label>
+          <label><span>Socket path</span>
+            <input type="text" maxlength="107" placeholder="Core default"
+              .value=${authenticationEditor.socketPath}
+              ?disabled=${this.administratorInventoryBusy}
+              @input=${(event: Event) => {
+                const input = event.currentTarget;
+                if (input instanceof HTMLInputElement) {
+                  this.administratorAuthenticationEditor = {
+                    ...authenticationEditor,
+                    socketPath: input.value,
+                  };
+                }
+              }}>
+            <small>Leave empty to use Core's default socket path. Changes activate after restart.</small>
+          </label>
+          <div class="archive-actions">
+            <button class="secondary" type="submit"
+              ?disabled=${this.administratorInventoryBusy}>Save authentication transport</button>
+          </div>
+        </form>
+      ` : nothing}
       ${editor ? html`
         <form class="archive-resource-editor gui-config-editor"
           @submit=${(event: SubmitEvent) => {

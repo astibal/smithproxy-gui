@@ -5972,6 +5972,7 @@ test('discards late archive, GUI, and administrator configuration after access r
     await route.fulfill({json: {
       state: 'ready', revision, content_hash: archiveHash,
       restart_required: false,
+      authentication: {socket_enabled: true, socket_path: '/run/smithproxy/admin-auth.sock'},
       administrators: [{name: 'late-administrator', enabled: true}],
     }});
   });
@@ -7304,8 +7305,6 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
   await gui.getByLabel('Smithproxy API CA certificate').fill('/run/gui/next-api-ca.pem');
   await gui.getByLabel('Current GUI API credential file')
     .fill('/run/credentials/gui.next-api-token');
-  await gui.getByLabel('Administrator authentication socket path')
-    .fill('/run/smithproxy/admin-auth-next.sock');
   await gui.getByLabel('CLI broker Unix socket').fill('/run/smithproxy-cli-next.sock');
   await gui.getByRole('button', {name: 'Publish GUI startup settings'}).click();
   await expect.poll(() => published).toContain('"port":19082');
@@ -7314,9 +7313,6 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
   expect(published).toContain('"api_url":"https://127.0.0.1:56555"');
   expect(published).toContain('"ca_cert":"/run/gui/next-api-ca.pem"');
   expect(published).toContain('"api_token_file":"/run/credentials/gui.next-api-token"');
-  expect(published).toContain('"administrator_auth_socket_enabled":true');
-  expect(published).toContain(
-    '"administrator_auth_socket":"/run/smithproxy/admin-auth-next.sock"');
   expect(published).toContain('"cli_socket":"/run/smithproxy-cli-next.sock"');
   expect(published).toContain('"frontend":{"asset_root":"/srv/smithproxy-gui/assets"}');
   expect(published).toContain('"gateway":{"secret_file":"/run/credentials/gui.gateway.next",' +
@@ -7547,7 +7543,9 @@ test('manages Core-owned administrators independently from GUI service settings'
   }}));
   await page.route('**/api/v1/admin/administrators', async route => route.fulfill({json: {
     state: 'ready', revision, content_hash: archiveHash,
-    restart_required: false, administrators,
+    restart_required: false,
+    authentication: {socket_enabled: true, socket_path: '/run/smithproxy/admin-auth.sock'},
+    administrators,
   }}));
   await page.route('**/api/v1/admin/administrators/**', async route => {
     const path = new URL(route.request().url()).pathname;
@@ -7644,6 +7642,7 @@ test('protects the final enabled administrator in gateway mode', async ({page}) 
   await page.route('**/api/v1/admin/administrators', async route => route.fulfill({json: {
     state: 'ready', revision, content_hash: archiveHash,
     restart_required: false,
+    authentication: {socket_enabled: true, socket_path: '/run/smithproxy/admin-auth.sock'},
     administrators: [{name: 'security-admin', enabled: true}],
   }}));
 
@@ -7674,6 +7673,7 @@ test('keeps administrator management independent from configuration read access'
   await page.route('**/api/v1/admin/administrators', async route => route.fulfill({json: {
     state: 'ready', revision, content_hash: archiveHash,
     restart_required: false,
+    authentication: {socket_enabled: true, socket_path: '/run/smithproxy/admin-auth.sock'},
     administrators: [
       {name: 'security-admin', enabled: true},
       {name: 'operations-admin', enabled: true},
@@ -7725,6 +7725,7 @@ test('reloads administrator inventory after a concurrent mutation conflict', asy
     await route.fulfill({json: {
       state: 'ready', revision: concurrent ? currentRevision : initialRevision,
       content_hash: archiveHash, restart_required: false,
+      authentication: {socket_enabled: true, socket_path: '/run/smithproxy/admin-auth.sock'},
       administrators: [
         {name: 'security-admin', enabled: true},
         {name: 'operations-admin', enabled: !concurrent},

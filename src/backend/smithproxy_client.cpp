@@ -587,8 +587,10 @@ AdministratorApiResponse SmithproxyMonitor::administrator_api(
         path == "/api/admin/administrators/password";
     const bool change_enabled = method == "PATCH" &&
         path == "/api/admin/administrators/enabled";
+    const bool change_authentication = method == "PUT" &&
+        path == "/api/admin/authentication";
     const bool allowed = inventory || enrollment || create_or_remove ||
-        change_password || change_enabled;
+        change_password || change_enabled || change_authentication;
     if(!allowed || path.find_first_of("\r\n") != std::string_view::npos)
         return {};
 

@@ -252,6 +252,7 @@ describe('SystemClient', () => {
     const responses = [
       {
         state: 'ready', revision, content_hash: contentHash, restart_required: false,
+        authentication: {socket_enabled: true, socket_path: '/run/smithproxy/admin-auth.sock'},
         administrators: [
           {name: 'security-admin', enabled: true},
           {name: 'disabled-admin', enabled: false},
@@ -265,6 +266,8 @@ describe('SystemClient', () => {
         content_hash: contentHash, changed: true, restart_required: false},
       {state: 'removed', administrator: 'operations-admin', revision,
         content_hash: contentHash, changed: true, restart_required: false},
+      {state: 'authentication_changed', revision,
+        content_hash: contentHash, changed: true, restart_required: true},
     ];
     const fetcher = vi.fn(async () => jsonResponse(responses.shift()));
     const client = new SystemClient('/api/v1', '/', fetcher);
@@ -288,6 +291,9 @@ describe('SystemClient', () => {
     await expect(client.removeAdministrator(
       'operations-admin', revision, contentHash,
     )).resolves.toMatchObject({state: 'removed'});
+    await expect(client.setAdministratorAuthentication(
+      true, '/run/smithproxy/admin-auth-next.sock', revision, contentHash,
+    )).resolves.toMatchObject({state: 'authentication_changed', restartRequired: true});
 
     expect(fetcher).toHaveBeenNthCalledWith(
       1, '/api/v1/admin/administrators', expect.objectContaining({credentials: 'same-origin'}));
@@ -302,6 +308,14 @@ describe('SystemClient', () => {
           }),
         }));
     }
+    expect(fetcher).toHaveBeenNthCalledWith(
+      6, '/api/v1/admin/authentication', expect.objectContaining({
+        method: 'POST', credentials: 'same-origin',
+        body: JSON.stringify({
+          socket_enabled: true,
+          socket_path: '/run/smithproxy/admin-auth-next.sock',
+        }),
+      }));
   });
 
   it('loads and validates the monitoring snapshot', async () => {
@@ -1151,8 +1165,6 @@ describe('SystemClient', () => {
         previous_api_token_file: '/run/credentials/gui.api-token.previous',
         credential_enabled: true, credential_bootstrap_freshness_seconds: 300,
         credential_rotation_seconds: 86400, credential_overlap_seconds: 3600,
-        administrator_auth_socket_enabled: true,
-        administrator_auth_socket: '/run/smithproxy/admin-auth.sock',
       },
       gateway: {
         secret_file: '/run/credentials/gui.gateway',
@@ -1267,8 +1279,6 @@ describe('SystemClient', () => {
         previousApiTokenFile: '/run/credentials/gui.api-token.previous',
         credentialEnabled: true, bootstrapFreshnessSeconds: 300,
         rotationSeconds: 86400, overlapSeconds: 3600,
-        administratorAuthSocketEnabled: true,
-        administratorAuthSocket: '/run/smithproxy/admin-auth.sock',
         cliSocket: '/run/smithproxy-cli.sock',
       },
       gateway: {
@@ -1288,14 +1298,6 @@ describe('SystemClient', () => {
     expect(validateGuiBootstrapConfiguration({
       ...valid, smithproxy: {...valid.smithproxy, apiTokenFile: 'relative-token'},
     })).toContain('absolute safe path');
-    expect(validateGuiBootstrapConfiguration({
-      ...valid, smithproxy: {...valid.smithproxy, administratorAuthSocket: 'relative.sock'},
-    })).toContain('bounded absolute Unix socket path');
-    expect(validateGuiBootstrapConfiguration({
-      ...valid, smithproxy: {
-        ...valid.smithproxy, administratorAuthSocket: `/${'a'.repeat(107)}`,
-      },
-    })).toContain('bounded absolute Unix socket path');
     expect(guiBootstrapConfigurationIssue({
       ...valid, smithproxy: {...valid.smithproxy, apiTokenFile: 'relative-token'},
     })).toEqual({

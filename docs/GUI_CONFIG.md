@@ -51,8 +51,6 @@ gui = {
     credential_bootstrap_freshness_seconds = 300L;
     credential_rotation_seconds = 86400L;
     credential_overlap_seconds = 3600L;
-    administrator_auth_socket_enabled = true;
-    administrator_auth_socket = "/run/smithproxy/admin-auth.sock";
     cli_socket = "/run/smithproxy-cli.sock";
   };
 
