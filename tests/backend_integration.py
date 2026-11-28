@@ -1554,7 +1554,7 @@ def main() -> int:
                     "administrator_auth_socket_enabled": True,
                     "administrator_auth_socket":
                         "/run/smithproxy/admin-auth.sock",
-                    "cli_endpoint": "127.0.0.1:50000",
+                    "cli_socket": "/run/smithproxy-cli.sock",
                 },
                 "gateway": {
                     "secret_file": "/run/credentials/smithproxy-gui.gateway",

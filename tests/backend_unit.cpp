@@ -46,7 +46,7 @@ int main() {
     unsetenv("SMITHPROXY_CA_CERT");
     unsetenv("SMITHPROXY_GUI_GATEWAY_SECRET");
     unsetenv("SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS");
-    unsetenv("SMITHPROXY_CLI");
+    unsetenv("SMITHPROXY_CLI_SOCKET");
 
     AdminSessionStore admin_sessions;
     const auto admin_session = admin_sessions.issue(
@@ -2513,28 +2513,20 @@ int main() {
     assert(parsed.config->port == 18082);
     assert(!parsed.config->smithproxy_cli);
 
-    setenv("SMITHPROXY_CLI", "10.240.0.26:55000", 1);
+    setenv("SMITHPROXY_CLI_SOCKET", "/run/smithproxy-cli.sock", 1);
     const auto cli_configured = parse_config(
         static_cast<int>(argv.size()), argv.data(), "/srv/gui");
     assert(cli_configured.config);
     assert(cli_configured.config->smithproxy_cli);
-    assert(cli_configured.config->smithproxy_cli->host == "10.240.0.26");
-    assert(cli_configured.config->smithproxy_cli->port == 55000U);
+    assert(cli_configured.config->smithproxy_cli->socket_path == "/run/smithproxy-cli.sock");
 
-    setenv("SMITHPROXY_CLI", "[2001:db8::7]:55000", 1);
-    const auto cli_ipv6 = parse_config(static_cast<int>(argv.size()), argv.data(), "/srv/gui");
-    assert(cli_ipv6.config);
-    assert(cli_ipv6.config->smithproxy_cli->host == "2001:db8::7");
-
-    for (const char* invalid : {"55000", ":55000", "host:", "host:0", "host:65536",
-                                "host:port", "host:22:33", "bad host:55000",
-                                "https://host:55000", "[2001:db8::7]55000"}) {
-        setenv("SMITHPROXY_CLI", invalid, 1);
+    for (const char* invalid : {"smithproxy-cli.sock", "127.0.0.1:50000", "/bad\npath"}) {
+        setenv("SMITHPROXY_CLI_SOCKET", invalid, 1);
         const auto rejected = parse_config(
             static_cast<int>(argv.size()), argv.data(), "/srv/gui");
         assert(!rejected.config);
     }
-    unsetenv("SMITHPROXY_CLI");
+    unsetenv("SMITHPROXY_CLI_SOCKET");
 
     setenv("SMITHPROXY_GUI_GATEWAY_SECRET", "short", 1);
     const auto invalid_secret = parse_config(static_cast<int>(argv.size()), argv.data(), "/srv/gui");
@@ -2597,7 +2589,7 @@ int main() {
         ca << "test-ca";
         std::ofstream gui(gui_config_path);
         gui << "gui = {\n"
-               "  schema_version = 5;\n"
+               "  schema_version = 6;\n"
                "  backend = { bind_address = \"0.0.0.0\"; port = 18443; base_path = \"/admin\"; };\n"
                "  frontend = { asset_root = \"" << gui_config_root.string() << "\"; };\n"
                "  smithproxy = { api_url = \"https://127.0.0.1:55555/\"; ca_cert = \""
@@ -2605,7 +2597,7 @@ int main() {
             << "\"; previous_api_token_file = \"" << previous_api_token_path.string()
             << "\"; administrator_auth_socket_enabled = true; "
                "administrator_auth_socket = \"/run/smithproxy/admin-auth.sock\"; "
-               "cli_endpoint = \"127.0.0.1:50000\"; };\n"
+               "cli_socket = \"/run/smithproxy-cli.sock\"; };\n"
                "  gateway = { secret_file = \"" << gateway_secret_path.string()
             << "\"; previous_secret_file = \"" << previous_gateway_secret_path.string()
             << "\"; };\n"
@@ -2695,7 +2687,7 @@ int main() {
     assert(frontend_bootstrap.config->asset_root == "/usr/share/smithproxy-gui");
     const auto serialized_frontend_bootstrap = serialize_gui_bootstrap(*frontend_bootstrap.config);
     assert(serialized_frontend_bootstrap);
-    assert(serialized_frontend_bootstrap->find("schema_version = 5") != std::string::npos);
+    assert(serialized_frontend_bootstrap->find("schema_version = 6") != std::string::npos);
     assert(!parse_gui_bootstrap(
         "gui = { schema_version = 2; frontend = { asset_root = \"/srv/gui\"; }; };\n").config);
     assert(!parse_gui_bootstrap(

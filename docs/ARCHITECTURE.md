@@ -76,7 +76,7 @@ kontraktem Saslik gateway.
 Konzole je prokázaný plně duplexní případ. GUI core proto nabízí jediný
 WebSocket bridge do existujícího Smithproxy libcli2 brokeru. Nevytváří shell,
 neinterpretuje příkazy a neimplementuje druhé CLI. Endpoint existuje jen s
-`SMITHPROXY_CLI=host:port`, používá management autentizaci, přesný same-origin
+`SMITHPROXY_CLI_SOCKET=/run/smithproxy-cli.sock`, používá management autentizaci, přesný same-origin
 handshake a pevný subprotocol `smithproxy-cli-v1`. Počet relací, frame, pending
 buffer, connect a idle čas jsou omezené.
 

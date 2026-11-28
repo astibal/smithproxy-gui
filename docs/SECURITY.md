@@ -132,7 +132,7 @@ operations. Configuration revocation removes the live snapshot, shared
 draft state, validation results, open drawers, and their form controls; slower
 configuration or draft responses cannot repopulate them.
 
-The optional browser console is available only when `SMITHPROXY_CLI` names an
+The optional browser console is available only when `SMITHPROXY_CLI_SOCKET` names an
 existing libcli2 broker. It never opens an operating-system shell. Its WebSocket
 upgrade requires the trusted gateway when configured, an exact same-origin
 `Origin`, same-site Fetch Metadata, WebSocket version 13, and the fixed

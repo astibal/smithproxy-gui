@@ -1147,7 +1147,7 @@ describe('SystemClient', () => {
       frontend: {asset_root: '/usr/share/smithproxy-gui'},
       smithproxy: {
         api_url: 'https://127.0.0.1:55555', ca_cert: '/run/gui/api-ca.pem',
-        api_token_file: '/run/credentials/gui.api-token', cli_endpoint: '127.0.0.1:50000',
+        api_token_file: '/run/credentials/gui.api-token', cli_socket: '/run/smithproxy-cli.sock',
         previous_api_token_file: '/run/credentials/gui.api-token.previous',
         credential_enabled: true, credential_bootstrap_freshness_seconds: 300,
         credential_rotation_seconds: 86400, credential_overlap_seconds: 3600,
@@ -1180,7 +1180,7 @@ describe('SystemClient', () => {
       backend: value.backend!, frontend: value.frontend,
       smithproxy: value.smithproxy, gateway: value.gateway,
     }));
-    expect(serialized).toContain('schema_version = 5;');
+    expect(serialized).toContain('schema_version = 6;');
     expect(serialized).toContain('asset_root = "/usr/share/smithproxy-gui";');
     expect(serialized).toContain('api_token_file = "/run/credentials/gui.api-token";');
     expect(serialized).not.toContain('api-token-value');
@@ -1193,7 +1193,7 @@ describe('SystemClient', () => {
       backend: {bind_address: '127.0.0.1', port: 18082, base_path: '/'},
       smithproxy: {
         api_url: 'https://127.0.0.1:55555', ca_cert: '/run/gui/api-ca.pem',
-        api_token_file: '/run/credentials/custom-api-token', cli_endpoint: '',
+        api_token_file: '/run/credentials/custom-api-token', cli_socket: '',
       },
       gateway: {secret_file: '/run/credentials/custom-gateway-token'},
     }));
@@ -1269,7 +1269,7 @@ describe('SystemClient', () => {
         rotationSeconds: 86400, overlapSeconds: 3600,
         administratorAuthSocketEnabled: true,
         administratorAuthSocket: '/run/smithproxy/admin-auth.sock',
-        cliEndpoint: '127.0.0.1:50000',
+        cliSocket: '/run/smithproxy-cli.sock',
       },
       gateway: {
         secretFile: '/run/credentials/gui.gateway',

@@ -51,8 +51,7 @@ struct SmithproxyConfig {
 // Address of the existing Smithproxy libcli2 broker. The GUI uses this
 // transport for an authenticated terminal and never starts an operating-system shell.
 struct SmithproxyCliConfig {
-    std::string host;
-    std::uint16_t port{};
+    std::filesystem::path socket_path;
 };
 
 // Persistent bootstrap values stored in core-owned gui.cfg. Paths identify
@@ -73,7 +72,7 @@ struct GuiBootstrapConfig {
     std::uint32_t api_credential_overlap_seconds{3600};
     bool administrator_auth_socket_enabled{true};
     std::string administrator_auth_socket{"/run/smithproxy/admin-auth.sock"};
-    std::optional<std::string> cli_endpoint;
+    std::optional<std::string> cli_socket;
     std::optional<std::string> gateway_secret_file;
     std::optional<std::string> gateway_previous_secret_file;
     bool gateway_credential_enabled{true};

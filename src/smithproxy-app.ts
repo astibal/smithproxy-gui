@@ -2578,7 +2578,7 @@ export class SmithproxyApp extends LitElement {
         overlapSeconds: 3600,
         administratorAuthSocketEnabled: true,
         administratorAuthSocket: '/run/smithproxy/admin-auth.sock',
-        cliEndpoint: '127.0.0.1:50000',
+        cliSocket: '/run/smithproxy-cli.sock',
       },
       gateway: current?.gateway ? {...current.gateway} : undefined,
     };
@@ -13003,7 +13003,7 @@ export class SmithproxyApp extends LitElement {
                     overlapSeconds: 3600,
                     administratorAuthSocketEnabled: true,
                     administratorAuthSocket: '/run/smithproxy/admin-auth.sock',
-                    cliEndpoint: '127.0.0.1:50000',
+                    cliSocket: '/run/smithproxy-cli.sock',
                   } : undefined};
                 }}><span>Enable authenticated Smithproxy management and configuration access</span></label>
               ${draft.smithproxy ? html`
@@ -13057,9 +13057,9 @@ export class SmithproxyApp extends LitElement {
                   },
                   '/run/smithproxy/admin-auth.sock',
                 )}
-                ${textField('smithproxy.cliEndpoint', 'CLI broker endpoint', draft.smithproxy.cliEndpoint, next => {
-                  this.guiConfigurationDraft = {...draft, smithproxy: {...draft.smithproxy!, cliEndpoint: next}};
-                }, '127.0.0.1:50000')}
+                ${textField('smithproxy.cliSocket', 'CLI broker Unix socket', draft.smithproxy.cliSocket, next => {
+                  this.guiConfigurationDraft = {...draft, smithproxy: {...draft.smithproxy!, cliSocket: next}};
+                }, '/run/smithproxy-cli.sock')}
                 <p class="metric-note">Smithproxy Core owns credential generation and rotation. The GUI
                   only rereads the protected current and previous files during the bounded overlap.</p>
               ` : html`<p>After restart this GUI will not connect to Smithproxy core.</p>`}
@@ -13154,7 +13154,7 @@ export class SmithproxyApp extends LitElement {
             ? activeRuntime.previousSmithproxyApiCredentialLoaded
               ? 'Loaded for rotation overlap' : 'Disabled'
             : 'Not reported'}</dd>
-          <dt>Saved CLI broker</dt><dd>${value?.smithproxy?.cliEndpoint || 'Disabled'}</dd>
+          <dt>Saved CLI broker</dt><dd>${value?.smithproxy?.cliSocket || 'Disabled'}</dd>
           <dt>CLI broker this boot</dt><dd>${activeRuntime
             ? activeRuntime.cliBrokerConfigured ? 'Configured' : 'Disabled'
             : 'Not reported'}</dd>

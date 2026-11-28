@@ -7242,7 +7242,7 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
       frontend: confirmed ? {asset_root: '/srv/smithproxy-gui/canonical-assets'} : null,
       smithproxy: {
         api_url: 'https://127.0.0.1:55555', ca_cert: '/run/gui/api-ca.pem',
-        api_token_file: '/run/credentials/gui.api-token', cli_endpoint: '127.0.0.1:50000',
+        api_token_file: '/run/credentials/gui.api-token', cli_socket: '/run/smithproxy-cli.sock',
       },
       gateway: {secret_file: '/run/credentials/gui.gateway', previous_secret_file: ''},
     }});
@@ -7306,7 +7306,7 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
     .fill('/run/credentials/gui.next-api-token');
   await gui.getByLabel('Administrator authentication socket path')
     .fill('/run/smithproxy/admin-auth-next.sock');
-  await gui.getByLabel('CLI broker endpoint').fill('[::1]:51000');
+  await gui.getByLabel('CLI broker Unix socket').fill('/run/smithproxy-cli-next.sock');
   await gui.getByRole('button', {name: 'Publish GUI startup settings'}).click();
   await expect.poll(() => published).toContain('"port":19082');
   expect(published).toContain('"bind_address":"0.0.0.0"');
@@ -7317,7 +7317,7 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
   expect(published).toContain('"administrator_auth_socket_enabled":true');
   expect(published).toContain(
     '"administrator_auth_socket":"/run/smithproxy/admin-auth-next.sock"');
-  expect(published).toContain('"cli_endpoint":"[::1]:51000"');
+  expect(published).toContain('"cli_socket":"/run/smithproxy-cli-next.sock"');
   expect(published).toContain('"frontend":{"asset_root":"/srv/smithproxy-gui/assets"}');
   expect(published).toContain('"gateway":{"secret_file":"/run/credentials/gui.gateway.next",' +
     '"previous_secret_file":"/run/credentials/gui.gateway.current"');
@@ -7362,7 +7362,7 @@ test('reloads authoritative GUI configuration after a concurrent publication con
       frontend: null,
       smithproxy: {
         api_url: 'https://127.0.0.1:55555', ca_cert: '/run/gui/api-ca.pem',
-        api_token_file: '/run/credentials/gui.api-token', cli_endpoint: '127.0.0.1:50000',
+        api_token_file: '/run/credentials/gui.api-token', cli_socket: '/run/smithproxy-cli.sock',
       },
       gateway: null,
     }});
@@ -7422,7 +7422,7 @@ test('keeps pending GUI startup activation visible in the global workflow', asyn
     frontend: null,
     smithproxy: {
       api_url: 'https://127.0.0.1:55555', ca_cert: '/run/gui/api-ca.pem',
-      api_token_file: '/run/credentials/gui.api-token', cli_endpoint: '127.0.0.1:50000',
+      api_token_file: '/run/credentials/gui.api-token', cli_socket: '/run/smithproxy-cli.sock',
     },
     gateway: null,
   }}));

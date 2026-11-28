@@ -109,7 +109,7 @@ that have not adopted `gui.cfg` yet:
 SMITHPROXY_API_URL=https://127.0.0.1:55555
 SMITHPROXY_API_KEY=...
 SMITHPROXY_CA_CERT=/path/to/ca-cert.pem
-SMITHPROXY_CLI=127.0.0.1:55000
+SMITHPROXY_CLI_SOCKET=/run/smithproxy-cli.sock
 SMITHPROXY_GUI_GATEWAY_SECRET=at-least-32-random-characters
 SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS=optional-overlap-during-rotation
 ```
@@ -121,7 +121,7 @@ or written to logs. For a
 deployment behind the Saslik gateway, use a base path such as
 `--base-path /ws001/smithproxy-gui/`.
 
-`SMITHPROXY_CLI` is optional. When configured, the GUI exposes a bounded,
+`SMITHPROXY_CLI_SOCKET` is optional. When configured, the GUI exposes a bounded,
 same-origin WebSocket bridge to the existing libcli2 broker. It does not start
 an operating-system shell or interpret CLI commands in the GUI core.
 

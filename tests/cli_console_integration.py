@@ -8,6 +8,7 @@ import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -84,14 +85,14 @@ def read_server_frame(client, initial=b""):
 def main():
     executable, assets = sys.argv[1:3]
     gui_port = free_port()
-    broker_port = free_port()
+    broker_root = tempfile.TemporaryDirectory(prefix="smithproxy-cli-")
+    broker_socket = os.path.join(broker_root.name, "broker.sock")
     broker_received = []
     broker_ready = threading.Event()
 
     def broker():
-        with socket.socket() as listener:
-            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            listener.bind(("127.0.0.1", broker_port))
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+            listener.bind(broker_socket)
             listener.listen(2)
             broker_ready.set()
             for _ in range(2):
@@ -112,7 +113,7 @@ def main():
     for name in ("SMITHPROXY_API_URL", "SMITHPROXY_API_KEY", "SMITHPROXY_CA_CERT",
                  "SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS"):
         environment.pop(name, None)
-    environment["SMITHPROXY_CLI"] = f"127.0.0.1:{broker_port}"
+    environment["SMITHPROXY_CLI_SOCKET"] = broker_socket
     environment["SMITHPROXY_GUI_GATEWAY_SECRET"] = "0123456789abcdef0123456789abcdef"
     process = subprocess.Popen(
         [executable, "--port", str(gui_port), "--assets", assets],
@@ -167,6 +168,7 @@ def main():
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait(timeout=2)
+        broker_root.cleanup()
 
 
 if __name__ == "__main__":

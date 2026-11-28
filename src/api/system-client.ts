@@ -145,7 +145,7 @@ export interface GuiConfiguration {
     overlapSeconds: number;
     administratorAuthSocketEnabled: boolean;
     administratorAuthSocket: string;
-    cliEndpoint: string;
+    cliSocket: string;
   };
   gateway?: {
     secretFile: string;
@@ -190,7 +190,7 @@ export type GuiBootstrapConfigurationField =
   'frontend.assetRoot' | 'smithproxy.apiUrl' | 'smithproxy.caCert' |
   'smithproxy.apiTokenFile' | 'smithproxy.previousApiTokenFile' |
   'smithproxy.credentialEnabled' | 'smithproxy.bootstrapFreshnessSeconds' |
-  'smithproxy.rotationSeconds' | 'smithproxy.overlapSeconds' | 'smithproxy.cliEndpoint' |
+  'smithproxy.rotationSeconds' | 'smithproxy.overlapSeconds' | 'smithproxy.cliSocket' |
   'smithproxy.administratorAuthSocket' |
   'gateway.enabled' | 'gateway.secretFile' | 'gateway.previousSecretFile' |
   'gateway.credentialEnabled' | 'gateway.bootstrapFreshnessSeconds' |
@@ -1635,7 +1635,7 @@ function parseGuiConfiguration(value: unknown): GuiConfiguration {
         smithproxy, 'administrator_auth_socket_enabled', true),
       administratorAuthSocket: stringMember(
         smithproxy, 'administrator_auth_socket', '/run/smithproxy/admin-auth.sock'),
-      cliEndpoint: stringMember(smithproxy, 'cli_endpoint'),
+      cliSocket: stringMember(smithproxy, 'cli_socket'),
     }} : {}),
     ...(isObject(gateway) ? {gateway: {
       secretFile: stringMember(gateway, 'secret_file'),
@@ -1701,11 +1701,8 @@ function sharedCredentialDirectory(current: string, previous: string): boolean {
   return credentialDirectory(current) === credentialDirectory(previous);
 }
 
-function validCliEndpoint(value: string): boolean {
-  if (value === '') return true;
-  const match = value.match(/^([^:\s/\\?#@\[\]]+):(\d{1,5})$/u) ??
-    value.match(/^\[([^\s/\\?#@\[\]]+)\]:(\d{1,5})$/u);
-  return match !== null && Number(match[2]) >= 1 && Number(match[2]) <= 65535;
+function validCliSocket(value: string): boolean {
+  return value === '' || (value.startsWith('/') && value.length < 108 && !/[\r\n\0]/u.test(value));
 }
 
 export function guiBootstrapConfigurationIssue(
@@ -1763,8 +1760,11 @@ export function guiBootstrapConfigurationIssue(
         return issue(field, 'Credential timing must use 1 through 31536000 seconds.');
       }
     }
-    if (!validCliEndpoint(value.smithproxy.cliEndpoint)) {
-      return issue('smithproxy.cliEndpoint', 'CLI broker endpoint is invalid.');
+    if (!validCliSocket(value.smithproxy.cliSocket)) {
+      return issue(
+        'smithproxy.cliSocket',
+        'CLI broker socket must use a bounded absolute Unix socket path.',
+      );
     }
     if (!validUnixSocketPath(value.smithproxy.administratorAuthSocket)) {
       return issue(
@@ -1831,7 +1831,7 @@ export function serializeGuiConfiguration(value: GuiBootstrapConfiguration): Arr
   if (validationError) throw new Error(validationError);
   const lines = [
     'gui = {',
-    '  schema_version = 5;',
+    '  schema_version = 6;',
     '',
     '  backend = {',
     `    bind_address = ${libconfigString(value.backend.bindAddress)};`,
@@ -1860,8 +1860,8 @@ export function serializeGuiConfiguration(value: GuiBootstrapConfiguration): Arr
       `    administrator_auth_socket = ${
         libconfigString(value.smithproxy.administratorAuthSocket)};`,
     );
-    if (value.smithproxy.cliEndpoint) {
-      lines.push(`    cli_endpoint = ${libconfigString(value.smithproxy.cliEndpoint)};`);
+    if (value.smithproxy.cliSocket) {
+      lines.push(`    cli_socket = ${libconfigString(value.smithproxy.cliSocket)};`);
     }
     lines.push('  };');
   }
@@ -2056,7 +2056,7 @@ export class SystemClient {
         credential_overlap_seconds: value.smithproxy.overlapSeconds,
         administrator_auth_socket_enabled: value.smithproxy.administratorAuthSocketEnabled,
         administrator_auth_socket: value.smithproxy.administratorAuthSocket,
-        cli_endpoint: value.smithproxy.cliEndpoint,
+        cli_socket: value.smithproxy.cliSocket,
       } : null,
       gateway: value.gateway ? {
         secret_file: value.gateway.secretFile,

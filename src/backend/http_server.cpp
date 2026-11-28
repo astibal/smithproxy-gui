@@ -1560,7 +1560,7 @@ private:
                 {"administrator_auth_socket_enabled",
                  value.administrator_auth_socket_enabled},
                 {"administrator_auth_socket", value.administrator_auth_socket},
-                {"cli_endpoint", value.cli_endpoint.value_or("")}}
+                {"cli_socket", value.cli_socket.value_or("")}}
             : nlohmann::json(nullptr);
         document["gateway"] = value.gateway_secret_file
             ? nlohmann::json{{"secret_file", *value.gateway_secret_file},
@@ -1625,7 +1625,7 @@ private:
                     "{\"error\":\"current GUI configuration is unavailable\"}"};
         }
         GuiBootstrapConfig replacement = current;
-        replacement.schema_version = 5U;
+        replacement.schema_version = 6U;
         replacement.bind_address = document["backend"]["bind_address"].get<std::string>();
         const auto port = document["backend"]["port"].get<long long>();
         if(port < 1 || port > 65535) {
@@ -1645,7 +1645,7 @@ private:
         if(!document["smithproxy"].is_null()) {
             const auto& upstream = document["smithproxy"];
             if(!exact_keys(upstream, {"api_url", "ca_cert", "api_token_file",
-                                     "previous_api_token_file", "cli_endpoint",
+                                     "previous_api_token_file", "cli_socket",
                                      "credential_enabled",
                                      "credential_bootstrap_freshness_seconds",
                                      "credential_rotation_seconds",
@@ -1655,7 +1655,7 @@ private:
                !upstream["api_url"].is_string() || !upstream["ca_cert"].is_string() ||
                !upstream["api_token_file"].is_string() ||
                !upstream["previous_api_token_file"].is_string() ||
-               !upstream["cli_endpoint"].is_string() ||
+               !upstream["cli_socket"].is_string() ||
                !upstream["credential_enabled"].is_boolean() ||
                !valid_seconds(upstream["credential_bootstrap_freshness_seconds"]) ||
                !valid_seconds(upstream["credential_rotation_seconds"]) ||
@@ -1682,16 +1682,16 @@ private:
                 upstream["administrator_auth_socket_enabled"].get<bool>();
             replacement.administrator_auth_socket =
                 upstream["administrator_auth_socket"].get<std::string>();
-            const auto cli_endpoint = upstream["cli_endpoint"].get<std::string>();
-            replacement.cli_endpoint = cli_endpoint.empty()
-                ? std::nullopt : std::optional<std::string>{cli_endpoint};
+            const auto cli_socket = upstream["cli_socket"].get<std::string>();
+            replacement.cli_socket = cli_socket.empty()
+                ? std::nullopt : std::optional<std::string>{cli_socket};
         }
         else {
             replacement.api_url.reset();
             replacement.ca_cert.reset();
             replacement.api_token_file.reset();
             replacement.previous_api_token_file.reset();
-            replacement.cli_endpoint.reset();
+            replacement.cli_socket.reset();
         }
         if(!document["gateway"].is_null()) {
             const auto& gateway = document["gateway"];

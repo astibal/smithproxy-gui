@@ -29,7 +29,7 @@ the GUI can read Core's authoritative `admin.cfg` inventory and revision.
 
 ```libconfig
 gui = {
-  schema_version = 5;
+  schema_version = 6;
 
   backend = {
     bind_address = "127.0.0.1";
@@ -53,7 +53,7 @@ gui = {
     credential_overlap_seconds = 3600L;
     administrator_auth_socket_enabled = true;
     administrator_auth_socket = "/run/smithproxy/admin-auth.sock";
-    cli_endpoint = "127.0.0.1:50000";
+    cli_socket = "/run/smithproxy-cli.sock";
   };
 
   gateway = {

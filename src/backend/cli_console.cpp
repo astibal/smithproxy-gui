@@ -6,9 +6,9 @@
 #include <microhttpd.h>
 
 #include <fcntl.h>
-#include <netdb.h>
 #include <poll.h>
 #include <sys/socket.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -130,36 +130,37 @@ int set_nonblocking(const int socket) {
 // Resolve and connect before accepting the browser upgrade. A failed broker
 // therefore remains an ordinary HTTP 503 instead of a blank terminal.
 int connect_broker(const SmithproxyCliConfig& endpoint) {
-    addrinfo hints{};
-    hints.ai_family = AF_UNSPEC;
-    hints.ai_socktype = SOCK_STREAM;
-    addrinfo* addresses{};
-    const auto service = std::to_string(endpoint.port);
-    if (::getaddrinfo(endpoint.host.c_str(), service.c_str(), &hints, &addresses) != 0) return -1;
-    std::unique_ptr<addrinfo, decltype(&::freeaddrinfo)> owned(addresses, ::freeaddrinfo);
+    const auto path = endpoint.socket_path.string();
+    sockaddr_un address {};
+    address.sun_family = AF_UNIX;
+    std::memcpy(address.sun_path, path.c_str(), path.size() + 1U);
+    const auto address_size = static_cast<socklen_t>(
+        offsetof(sockaddr_un, sun_path) + path.size() + 1U);
 
-    for (auto* address = addresses; address != nullptr; address = address->ai_next) {
-        const int socket = ::socket(address->ai_family, address->ai_socktype, address->ai_protocol);
-        if (socket < 0) continue;
-        if (set_nonblocking(socket) != 0) {
-            ::close(socket);
-            continue;
-        }
-        if (::connect(socket, address->ai_addr, address->ai_addrlen) == 0) return socket;
-        if (errno != EINPROGRESS) {
-            ::close(socket);
-            continue;
-        }
-        pollfd descriptor{socket, POLLOUT, 0};
-        if (::poll(&descriptor, 1, static_cast<int>(connect_timeout.count() * 1000)) > 0) {
-            int error{};
-            socklen_t size = sizeof(error);
-            if (::getsockopt(socket, SOL_SOCKET, SO_ERROR, &error, &size) == 0 && error == 0) {
-                return socket;
-            }
-        }
+    const int socket = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (socket < 0) return -1;
+    if (set_nonblocking(socket) != 0) {
         ::close(socket);
+        return -1;
     }
+    if (::connect(socket, reinterpret_cast<const sockaddr*>(&address), address_size) == 0) {
+        return socket;
+    }
+    if (errno != EINPROGRESS) {
+        ::close(socket);
+        return -1;
+    }
+
+    pollfd descriptor{socket, POLLOUT, 0};
+    const int ready = ::poll(
+        &descriptor, 1, static_cast<int>(connect_timeout.count() * 1000));
+    int error{};
+    socklen_t size = sizeof(error);
+    const bool connected = ready > 0 &&
+        ::getsockopt(socket, SOL_SOCKET, SO_ERROR, &error, &size) == 0 && error == 0;
+    if(connected) return socket;
+
+    ::close(socket);
     return -1;
 }
 

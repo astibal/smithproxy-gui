@@ -134,7 +134,7 @@ FULL_TYPED_FIELDS = {
         "smithproxy.credential_bootstrap_freshness_seconds",
         "smithproxy.credential_rotation_seconds", "smithproxy.credential_overlap_seconds",
         "smithproxy.administrator_auth_socket_enabled",
-        "smithproxy.administrator_auth_socket", "smithproxy.cli_endpoint",
+        "smithproxy.administrator_auth_socket", "smithproxy.cli_socket",
         "gateway.secret_file", "gateway.previous_secret_file", "gateway.credential_enabled",
         "gateway.credential_bootstrap_freshness_seconds",
         "gateway.credential_rotation_seconds", "gateway.credential_overlap_seconds",

@@ -230,34 +230,14 @@ std::optional<std::uint16_t> parse_port(const std::string_view value) {
     return static_cast<std::uint16_t>(port);
 }
 
-// Parse the deployment-owned CLI broker address. Brackets keep IPv6 endpoints
-// unambiguous while the common host:port form remains convenient for Saslik.
-std::optional<SmithproxyCliConfig> parse_cli_endpoint(const std::string_view value) {
-    std::string_view host;
-    std::string_view port;
-    if (value.starts_with('[')) {
-        const auto closing = value.find(']');
-        if (closing == std::string_view::npos || closing == 1U ||
-            closing + 2U >= value.size() || value[closing + 1U] != ':') {
-            return std::nullopt;
-        }
-        host = value.substr(1U, closing - 1U);
-        port = value.substr(closing + 2U);
-    } else {
-        const auto separator = value.rfind(':');
-        if (separator == std::string_view::npos || separator == 0U ||
-            separator + 1U >= value.size() || value.find(':') != separator) {
-            return std::nullopt;
-        }
-        host = value.substr(0U, separator);
-        port = value.substr(separator + 1U);
-    }
-    if (host.find_first_of(" \t\r\n/\\?#@[]") != std::string_view::npos) {
+// Parse only bounded filesystem paths; the GUI intentionally has no TCP fallback.
+std::optional<SmithproxyCliConfig> parse_cli_socket(const std::string_view value) {
+    const bool contains_line_break = value.find_first_of("\r\n") != std::string_view::npos;
+    if(value.empty() || value.front() != '/' || value.size() >= sizeof(sockaddr_un::sun_path) ||
+       contains_line_break) {
         return std::nullopt;
     }
-    const auto parsed_port = parse_port(port);
-    if (!parsed_port) return std::nullopt;
-    return SmithproxyCliConfig{std::string(host), *parsed_port};
+    return SmithproxyCliConfig{std::filesystem::path(value)};
 }
 
 bool validate_final_config(const AppConfig& config, std::string& error) {
@@ -466,10 +446,10 @@ ParseResult parse_config(const int argc, char** argv, const std::filesystem::pat
             std::make_shared<RuntimeCredentialPair>(*api_key),
             *ca};
     }
-    if (const auto cli = environment("SMITHPROXY_CLI")) {
-        config.smithproxy_cli = parse_cli_endpoint(*cli);
+    if (const auto cli = environment("SMITHPROXY_CLI_SOCKET")) {
+        config.smithproxy_cli = parse_cli_socket(*cli);
         if (!config.smithproxy_cli) {
-            return failure("SMITHPROXY_CLI must use host:port or [IPv6]:port");
+            return failure("SMITHPROXY_CLI_SOCKET must use an absolute Unix socket path");
         }
     }
     if (gateway_secret) {
@@ -529,8 +509,8 @@ ParseResult parse_gui_config_file(
                     RuntimeCredentialPair::Source::Files)
                 : nullptr,
             *persistent.ca_cert};
-        if (persistent.cli_endpoint) {
-            config.smithproxy_cli = parse_cli_endpoint(*persistent.cli_endpoint);
+        if (persistent.cli_socket) {
+            config.smithproxy_cli = parse_cli_socket(*persistent.cli_socket);
         }
     }
     if (persistent.gateway_secret_file) {
@@ -573,7 +553,7 @@ GuiBootstrapParseResult parse_gui_bootstrap(const std::string_view source) {
         }
         int schema_version = config.schema_version;
         gui.lookupValue("schema_version", schema_version);
-        if (schema_version < 1 || schema_version > 5) {
+        if (schema_version < 1 || schema_version > 6) {
             return bootstrap_failure("gui.schema_version is unsupported");
         }
         config.schema_version = static_cast<std::uint16_t>(schema_version);
@@ -623,7 +603,7 @@ GuiBootstrapParseResult parse_gui_bootstrap(const std::string_view source) {
             }
             if (const auto member = unknown_member(
                     upstream, {"api_url", "ca_cert", "api_token_file",
-                               "previous_api_token_file", "cli_endpoint",
+                               "previous_api_token_file", "cli_socket",
                                "credential_enabled",
                                "credential_bootstrap_freshness_seconds",
                                "credential_rotation_seconds",
@@ -699,12 +679,16 @@ GuiBootstrapParseResult parse_gui_bootstrap(const std::string_view source) {
                 return bootstrap_failure(
                     "gui.smithproxy administrator auth socket path is invalid");
             }
-            std::string cli_endpoint;
-            if (upstream.lookupValue("cli_endpoint", cli_endpoint)) {
-                if (!parse_cli_endpoint(cli_endpoint)) {
-                    return bootstrap_failure("gui.smithproxy.cli_endpoint is invalid");
+            std::string cli_socket;
+            if (upstream.lookupValue("cli_socket", cli_socket)) {
+                if(schema_version < 6) {
+                    return bootstrap_failure(
+                        "gui.smithproxy.cli_socket requires schema_version 6");
                 }
-                config.cli_endpoint = std::move(cli_endpoint);
+                if (!parse_cli_socket(cli_socket)) {
+                    return bootstrap_failure("gui.smithproxy.cli_socket is invalid");
+                }
+                config.cli_socket = std::move(cli_socket);
             }
         }
         if (gui.exists("gateway")) {
@@ -798,7 +782,7 @@ std::optional<std::string> serialize_gui_bootstrap(const GuiBootstrapConfig& con
         output.push_back('"');
         return output;
     };
-    const auto schema_version = 5U;
+    const auto schema_version = 6U;
     std::string source = "gui = {\n  schema_version = " +
         std::to_string(schema_version) + ";\n\n";
     source += "  backend = {\n    bind_address = " + quote(config.bind_address) +
@@ -828,8 +812,8 @@ std::optional<std::string> serialize_gui_bootstrap(const GuiBootstrapConfig& con
             ";\n";
         source += "    administrator_auth_socket = " +
             quote(config.administrator_auth_socket) + ";\n";
-        if(config.cli_endpoint && !config.cli_endpoint->empty())
-            source += "    cli_endpoint = " + quote(*config.cli_endpoint) + ";\n";
+        if(config.cli_socket && !config.cli_socket->empty())
+            source += "    cli_socket = " + quote(*config.cli_socket) + ";\n";
         source += "  };\n";
     }
     if(config.gateway_secret_file) {
@@ -872,7 +856,7 @@ bool gui_bootstrap_restart_required(
         boot.administrator_auth_socket_enabled !=
             next.administrator_auth_socket_enabled ||
         boot.administrator_auth_socket != next.administrator_auth_socket ||
-        boot.cli_endpoint != next.cli_endpoint ||
+        boot.cli_socket != next.cli_socket ||
         boot.gateway_secret_file != next.gateway_secret_file ||
         boot.gateway_previous_secret_file != next.gateway_previous_secret_file ||
         boot.gateway_credential_enabled != next.gateway_credential_enabled ||
@@ -894,7 +878,7 @@ std::string usage() {
            "SMITHPROXY_CA_CERT remain a compatibility bootstrap. A trusted reverse proxy\n"
            "must authenticate non-loopback browser APIs with SMITHPROXY_GUI_GATEWAY_SECRET.\n"
            "SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS supports bounded rotation overlap.\n"
-           "SMITHPROXY_CLI optionally identifies the existing libcli2 broker as host:port.\n"
+           "SMITHPROXY_CLI_SOCKET identifies the libcli2 broker Unix socket.\n"
            "gui.cfg may provide the same bootstrap settings while referencing protected\n"
            "boot-time credential files; it never contains the live tokens themselves.\n";
 }
