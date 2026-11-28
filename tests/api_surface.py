@@ -156,6 +156,7 @@ def main() -> None:
         "/api/v1/admin/administrators/password": "config_write",
         "/api/v1/admin/administrators/enabled": "config_write",
         "/api/v1/admin/administrators/remove": "config_write",
+        "/api/v1/admin/authentication": "config_write",
         "/api/v1/config/archive": "config_read",
         "/api/v1/config/archive/download": "config_read",
         "/api/v1/config/archive/resource": "config_read",
