@@ -281,6 +281,7 @@ const systemBooleanFields = [
   ['socks.prefer_ipv6', 'aux-socks-prefer-ipv6'],
   ['socks.proxy_authorization', 'socks-proxy-authorization'],
   ['http_connect.proxy_authorization', 'http-connect-proxy-authorization'],
+  ['cli.ssh.enabled', 'aux-cli-ssh-enabled'],
 ] as const;
 
 const systemWorkerFields = [
@@ -302,6 +303,7 @@ const systemNumericFields = [
   ['syslog_facility', 'logging-syslog-facility', 0, 32],
   ['syslog_level', 'logging-syslog-level', 0, 8],
   ['cli.port', 'aux-cli-port', 1024, 65535],
+  ['cli.ssh.port', 'aux-cli-ssh-port', 1, 65535],
   ['webhook.ping_interval', 'webhook-ping-interval', 0, 2147483647],
   ['webhook.nbr_update_interval', 'webhook-neighbor-update-interval', 0, 2147483647],
   ['webhook.nbr_tag_refresh_age', 'webhook-neighbor-tag-refresh-age', 0, 2147483647],
@@ -537,11 +539,6 @@ interface AdministratorEditor {
   confirmation: string;
 }
 
-interface AdministratorAuthenticationEditor {
-  socketEnabled: boolean;
-  socketPath: string;
-}
-
 @customElement('smithproxy-gui')
 export class SmithproxyApp extends LitElement {
   @property({reflect: true}) mode: 'standalone' | 'embedded' = 'standalone';
@@ -571,8 +568,6 @@ export class SmithproxyApp extends LitElement {
   @state() private administratorError: string | undefined;
   @state() private administratorSuccess: string | undefined;
   @state() private administratorEditor: AdministratorEditor | undefined;
-  @state() private administratorAuthenticationEditor:
-    AdministratorAuthenticationEditor | undefined;
   @state() private administratorActionArmed: string | undefined;
   @state() private loginAdministratorName = '';
   @state() private loginPassword = '';
@@ -2013,7 +2008,6 @@ export class SmithproxyApp extends LitElement {
     this.administratorInventory = undefined;
     this.administratorInventoryBusy = false;
     this.administratorEditor = undefined;
-    this.administratorAuthenticationEditor = undefined;
     this.administratorActionArmed = undefined;
     this.administratorError = undefined;
     this.administratorSuccess = undefined;
@@ -2408,10 +2402,6 @@ export class SmithproxyApp extends LitElement {
       const inventory = await this.systemClient.administratorInventory();
       if (!this.administratorAccessIsCurrent(accessEpoch)) return;
       this.administratorInventory = inventory;
-      this.administratorAuthenticationEditor = {
-        socketEnabled: inventory.authentication.socketEnabled,
-        socketPath: inventory.authentication.socketPath ?? '',
-      };
       if (this.administratorActionArmed) {
         const armedName = this.administratorActionArmed.split(':', 2)[1];
         if (!inventory.administrators.some(item => item.name === armedName)) {
@@ -2448,10 +2438,6 @@ export class SmithproxyApp extends LitElement {
       const inventory = await this.systemClient.administratorInventory();
       if (!this.administratorAccessIsCurrent(accessEpoch)) return;
       this.administratorInventory = inventory;
-      this.administratorAuthenticationEditor = {
-        socketEnabled: inventory.authentication.socketEnabled,
-        socketPath: inventory.authentication.socketPath ?? '',
-      };
       this.administratorError =
         'Administrator configuration changed concurrently. Current state was reloaded; review it before applying another change.';
     } catch (reloadError) {
@@ -2569,40 +2555,6 @@ export class SmithproxyApp extends LitElement {
       if (!this.administratorAccessIsCurrent(accessEpoch)) return;
       await this.handleAdministratorMutationFailure(
         error, 'Administrator removal failed.', accessEpoch,
-      );
-    } finally {
-      if (accessEpoch === this.administratorAccessEpoch) this.administratorInventoryBusy = false;
-    }
-    if (reload) await this.loadAdministratorInventory();
-  }
-
-  private async saveAdministratorAuthentication(): Promise<void> {
-    const inventory = this.administratorInventory;
-    const editor = this.administratorAuthenticationEditor;
-    if (!this.systemClient || this.gatewaySession?.authenticated !== true || !inventory ||
-        !editor || this.administratorInventoryBusy) return;
-    const socketPath = editor.socketPath.trim();
-    this.administratorInventoryBusy = true;
-    this.administratorError = undefined;
-    this.administratorSuccess = undefined;
-    const accessEpoch = this.administratorAccessEpoch;
-    let reload = false;
-    try {
-      const result = await this.systemClient.setAdministratorAuthentication(
-        editor.socketEnabled,
-        socketPath.length > 0 ? socketPath : null,
-        inventory.revision,
-        inventory.contentHash,
-      );
-      if (!this.administratorAccessIsCurrent(accessEpoch)) return;
-      this.administratorSuccess = result.changed
-        ? 'Administrator authentication transport was saved; restart Core to activate it.'
-        : 'Administrator authentication transport is unchanged.';
-      reload = true;
-    } catch (error) {
-      if (!this.administratorAccessIsCurrent(accessEpoch)) return;
-      await this.handleAdministratorMutationFailure(
-        error, 'Administrator authentication change failed.', accessEpoch,
       );
     } finally {
       if (accessEpoch === this.administratorAccessEpoch) this.administratorInventoryBusy = false;
@@ -8102,7 +8054,11 @@ export class SmithproxyApp extends LitElement {
       ['admin.group', 'admin-group', 'text'], ['messages_dir', 'messages-directory', 'path'],
       ['write_payload_file_prefix', 'payload-prefix', 'filename'],
       ['write_payload_file_suffix', 'payload-suffix', 'filename'],
+      ['cli.address', 'cli-address', 'required-host'],
+      ['cli.bind_interface', 'cli-bind-interface', 'host'],
       ['cli.enable_password', 'cli-password', 'secret'],
+      ['cli.ssh.address', 'cli-ssh-address', 'required-host'],
+      ['cli.ssh.bind_interface', 'cli-ssh-bind-interface', 'host'],
       ['web_rating.wot_key', 'web-rating-key', 'secret'],
       ['http_api.bind_address', 'api-bind-address', 'ipv4'],
       ['http_api.bind_interface', 'api-bind-interface', 'host'],
@@ -8119,7 +8075,11 @@ export class SmithproxyApp extends LitElement {
       const empty = replacement.length === 0;
       let valid = replacement.length <= 1024 && !/[\u0000-\u001f\u007f]/u.test(replacement);
       if (!empty && kind === 'path') valid = valid && replacement.startsWith('/');
-      if (!empty && kind === 'host') valid = valid && /^[A-Za-z0-9:._-]{1,128}$/u.test(replacement);
+      if (kind === 'required-host') {
+        valid = valid && /^[A-Za-z0-9:._-]{1,128}$/u.test(replacement);
+      } else if (!empty && kind === 'host') {
+        valid = valid && /^[A-Za-z0-9:._-]{1,128}$/u.test(replacement);
+      }
       if (!empty && kind === 'ipv4') {
         const octets = replacement.split('.');
         valid = valid && octets.length === 4 && octets.every(octet =>
@@ -8140,6 +8100,7 @@ export class SmithproxyApp extends LitElement {
           path: 'must be an absolute path without control characters',
           file: 'must be a bounded file path without control characters',
           host: 'must be a bounded host or interface name',
+          'required-host': 'must be a non-empty bounded host or address',
           ipv4: 'must be a canonical IPv4 address',
           filename: 'must be a bounded filename without path separators',
           url: 'must be an HTTP or HTTPS URL without embedded credentials',
@@ -8247,6 +8208,10 @@ export class SmithproxyApp extends LitElement {
       if (!input || !['true', 'false'].includes(input.value)) return undefined;
       changes.push({path: `networking.${path}`, value: input.value === 'true'});
     }
+    const table = text('table');
+    const controlSocket = text('control-socket');
+    const tenantIndex = integer('tenant-index', 0, 65534);
+    const tenantRanges = strings('tenant-ranges');
     const placement = select('placement');
     const interfaces = strings('interfaces');
     const tcpPorts = ports('tcp-ports');
@@ -8260,6 +8225,39 @@ export class SmithproxyApp extends LitElement {
       /^[A-Za-z0-9:._-]{1,15}$/u.test(value));
     const validInterfaceSelection = validInterfaces &&
       (topologySelectors.length === 0 || (interfaces?.length === 1 && topologySelectors.length === 1));
+    if (!table || !/^[A-Za-z0-9_]{1,40}$/u.test(table.value)) {
+      return this.rejectConfigurationInput(
+        table, 'Table name', 'must contain 1 to 40 letters, numbers, or underscores',
+      );
+    }
+    const validControlSocket = controlSocket !== null &&
+      (controlSocket.value.length === 0 ||
+        (controlSocket.value.startsWith('/') && controlSocket.value.length <= 4096 &&
+          !/[\u0000-\u001f\u007f]/u.test(controlSocket.value)));
+    if (!controlSocket || !validControlSocket) {
+      return this.rejectConfigurationInput(
+        controlSocket, 'Control socket override',
+        'must be empty or an absolute path without control characters',
+      );
+    }
+    if (tenantIndex === undefined) {
+      return this.rejectConfigurationInput(
+        text('tenant-index'), 'Tenant index', 'must be a whole number from 0 through 65534',
+      );
+    }
+    if (!tenantRanges) return undefined;
+    const invalidTenantRange = tenantRanges.findIndex(value => parseCidr(value) === undefined);
+    if (invalidTenantRange >= 0) {
+      return this.rejectConfigurationInput(
+        text(`tenant-ranges-${invalidTenantRange}`), `Tenant range ${invalidTenantRange + 1}`,
+        'must be an IPv4 or IPv6 network in CIDR notation',
+      );
+    }
+    if (tenantIndex !== 0 && tenantRanges.length === 0) {
+      this.draftError = 'A non-default tenant requires at least one explicit tenant range.';
+      text('tenant-index')?.focus();
+      return undefined;
+    }
     if (!placement || !['before', 'after'].includes(placement.value)) return undefined;
     if (!interfaces) return undefined;
     const invalidInterface = interfaces.findIndex(value =>
@@ -8325,6 +8323,10 @@ export class SmithproxyApp extends LitElement {
       );
     }
     changes.push(
+      {path: 'networking.table', value: table.value},
+      {path: 'networking.control_socket', value: controlSocket.value},
+      {path: 'networking.tenant_index', value: tenantIndex},
+      {path: 'networking.tenant_ranges', value: tenantRanges},
       {path: 'networking.placement', value: placement.value},
       {path: 'networking.interfaces', value: interfaces},
       {path: 'networking.tcp_ports', value: tcpPorts},
@@ -10307,6 +10309,12 @@ export class SmithproxyApp extends LitElement {
       scalar('syslog_level', settings.logging.syslogLevel),
       scalar('syslog_family', settings.logging.syslogFamily),
       scalar('cli.port', settings.auxiliary.cliPort),
+      scalar('cli.address', settings.auxiliary.cliAddress),
+      scalar('cli.bind_interface', settings.auxiliary.cliBindInterface),
+      flag('cli.ssh.enabled', settings.auxiliary.cliSshEnabled),
+      scalar('cli.ssh.address', settings.auxiliary.cliSshAddress),
+      scalar('cli.ssh.port', settings.auxiliary.cliSshPort),
+      scalar('cli.ssh.bind_interface', settings.auxiliary.cliSshBindInterface),
       flag('tpool_log', settings.auxiliary.threadPoolLogging),
       flag('socks.async_dns', settings.auxiliary.socksAsyncDns),
       flag('socks.ipver_mixing', settings.auxiliary.socksIpVersionMixing),
@@ -10488,7 +10496,13 @@ export class SmithproxyApp extends LitElement {
         values: [
           'local administration', 'cli', 'enable password', 'admin group',
           scalar('cli.port', settings.auxiliary.cliPort),
+          scalar('cli.address', settings.auxiliary.cliAddress),
+          scalar('cli.bind_interface', settings.auxiliary.cliBindInterface),
           scalar('cli.enable_password', settings.auxiliary.cliPassword),
+          flag('cli.ssh.enabled', settings.auxiliary.cliSshEnabled),
+          scalar('cli.ssh.address', settings.auxiliary.cliSshAddress),
+          scalar('cli.ssh.port', settings.auxiliary.cliSshPort),
+          scalar('cli.ssh.bind_interface', settings.auxiliary.cliSshBindInterface),
           scalar('admin.group', settings.auxiliary.adminGroup),
           configured(settings.auxiliary.cliPasswordConfigured),
           configured(settings.auxiliary.adminGroupConfigured),
@@ -13210,7 +13224,6 @@ export class SmithproxyApp extends LitElement {
   private renderAdministratorCard() {
     const inventory = this.administratorInventory;
     const editor = this.administratorEditor;
-    const authenticationEditor = this.administratorAuthenticationEditor;
     const enabledCount = inventory?.administrators.filter(item => item.enabled).length ?? 0;
     const editorNameValid = editor !== undefined &&
       /^[A-Za-z0-9._@-]{1,64}$/u.test(editor.name.trim());
@@ -13230,46 +13243,6 @@ export class SmithproxyApp extends LitElement {
             ? `${enabledCount} enabled` : 'Unavailable'}
         </span>
       </header>
-      ${inventory && authenticationEditor ? html`
-        <form class="archive-resource-editor gui-config-editor"
-          @submit=${(event: SubmitEvent) => {
-            event.preventDefault();
-            void this.saveAdministratorAuthentication();
-          }}>
-          <h4>Local authentication transport</h4>
-          <label class="gui-config-toggle"><input type="checkbox"
-            .checked=${authenticationEditor.socketEnabled}
-            ?disabled=${this.administratorInventoryBusy}
-            @change=${(event: Event) => {
-              const input = event.currentTarget;
-              if (input instanceof HTMLInputElement) {
-                this.administratorAuthenticationEditor = {
-                  ...authenticationEditor,
-                  socketEnabled: input.checked,
-                };
-              }
-            }}><span>Enable the administrator authentication Unix socket</span></label>
-          <label><span>Socket path</span>
-            <input type="text" maxlength="107" placeholder="Core default"
-              .value=${authenticationEditor.socketPath}
-              ?disabled=${this.administratorInventoryBusy}
-              @input=${(event: Event) => {
-                const input = event.currentTarget;
-                if (input instanceof HTMLInputElement) {
-                  this.administratorAuthenticationEditor = {
-                    ...authenticationEditor,
-                    socketPath: input.value,
-                  };
-                }
-              }}>
-            <small>Leave empty to use Core's default socket path. Changes activate after restart.</small>
-          </label>
-          <div class="archive-actions">
-            <button class="secondary" type="submit"
-              ?disabled=${this.administratorInventoryBusy}>Save authentication transport</button>
-          </div>
-        </form>
-      ` : nothing}
       ${editor ? html`
         <form class="archive-resource-editor gui-config-editor"
           @submit=${(event: SubmitEvent) => {
@@ -13821,7 +13794,13 @@ export class SmithproxyApp extends LitElement {
                   )}>Open administration settings</button>
               </header>
               <dl>
-                <dt>CLI port / password</dt><dd>${setting('cli.port', settings.auxiliary.cliPort)} / ${settings.auxiliary.cliPasswordConfigured ? 'Configured' : 'Not configured'}</dd>
+                <dt>CLI listener</dt><dd><code>${setting('cli.address', settings.auxiliary.cliAddress)}:${setting('cli.port', settings.auxiliary.cliPort)}</code></dd>
+                <dt>CLI bind interface</dt><dd><code>${setting('cli.bind_interface', settings.auxiliary.cliBindInterface) || 'Not configured'}</code></dd>
+                <dt>CLI password</dt><dd>${settings.auxiliary.cliPasswordConfigured ? 'Configured' : 'Not configured'}</dd>
+                <dt>SSH CLI</dt><dd>${setting('cli.ssh.enabled', settings.auxiliary.cliSshEnabled)
+                  ? html`<code>${setting('cli.ssh.address', settings.auxiliary.cliSshAddress)}:${setting('cli.ssh.port', settings.auxiliary.cliSshPort)}</code>`
+                  : 'Disabled'}</dd>
+                <dt>SSH bind interface</dt><dd><code>${setting('cli.ssh.bind_interface', settings.auxiliary.cliSshBindInterface) || 'Not configured'}</code></dd>
                 <dt>Administration group</dt><dd><code>${settings.auxiliary.adminGroup || 'Not configured'}</code></dd>
               </dl>
             </article>
@@ -16013,25 +15992,24 @@ export class SmithproxyApp extends LitElement {
     };
     return html`<div class="editor-stack">
       <fieldset class="editor-group"><legend>Firewall ownership</legend>
-        <p>Chooses the Networkd service identity and where its hooks sit relative to existing host rules.
-          Service and tenant identity are visible here but require deployment-level restart orchestration.</p>
-        <div class="scope-note">Table name, control socket, tenant index, and tenant ranges are restart-only
-          identity. The current Networkd transaction contract deliberately prevents changing them while the
-          service owns live firewall state.</div>
+        <p>Chooses the Networkd service identity and where its hooks sit relative to existing host rules.</p>
+        <div class="scope-note">Identity changes are validated and saved with the rest of the configuration.
+          Apply them during a controlled Networkd restart so the old owned state can be released cleanly.</div>
         <div class="form-grid">
           <label for="networking-table">Table name</label><input id="networking-table" maxlength="40"
-            .value=${scalar('table', networking.table)} readonly />
+            .value=${scalar('table', networking.table)} />
           <label for="networking-control-socket">Control socket override</label>
           <span><input id="networking-control-socket" maxlength="4096"
               placeholder="Packaged tenant default"
-              .value=${scalar('control_socket', networking.controlSocket)} readonly />
+              .value=${scalar('control_socket', networking.controlSocket)} />
             <small class="muted">Packaged deployments derive this path from the tenant identity.</small></span>
           <label for="networking-tenant-index">Tenant index</label>
-          <input id="networking-tenant-index" type="number" .value=${String(networking.tenantIndex)} readonly />
+          <input id="networking-tenant-index" type="number" min="0" max="65534" step="1"
+            .value=${String(scalar('tenant_index', networking.tenantIndex))} />
           <span class="form-label">Tenant ranges</span>
           <div>${this.renderNetworkingList('tenant-ranges', 'Tenant ranges',
-            list('tenant_ranges', networking.tenantRanges, 'string'), true)}
-            <small class="muted">Tenant registry scope; change it through controlled deployment orchestration.</small>
+            list('tenant_ranges', networking.tenantRanges, 'string'))}
+            <small class="muted">Use explicit IPv4 or IPv6 CIDR ranges for non-default tenants.</small>
           </div>
           <label for="networking-placement">Rule placement</label><select id="networking-placement">
             <option value="before" ?selected=${scalar('placement', networking.placement) === 'before'}>Before existing rules</option>
@@ -16183,7 +16161,11 @@ export class SmithproxyApp extends LitElement {
     const writeOnlyPaths: ReadonlyMap<string, string> = new Map([
       ['payload-directory', 'settings.write_payload_dir'], ['log-file', 'settings.log_file'],
       ['tls-key-log-file', 'settings.sslkeylog_file'], ['syslog-server', 'settings.syslog_server'],
+      ['cli-address', 'settings.cli.address'],
+      ['cli-bind-interface', 'settings.cli.bind_interface'],
       ['cli-password', 'settings.cli.enable_password'], ['certificates-path', 'settings.certs_path'],
+      ['cli-ssh-address', 'settings.cli.ssh.address'],
+      ['cli-ssh-bind-interface', 'settings.cli.ssh.bind_interface'],
       ['certificate-password', 'settings.certs_ca_key_password'],
       ['certificate-transparency-log', 'settings.certs_ctlog'],
       ['custom-certificate-fallback-directory', 'settings.custom_cert_fallback_dir'],
@@ -16203,7 +16185,11 @@ export class SmithproxyApp extends LitElement {
     const currentTextValues: ReadonlyMap<string, string> = new Map([
       ['payload-directory', settings.logging.payloadDirectory], ['log-file', settings.logging.file],
       ['tls-key-log-file', settings.logging.sslKeyFile], ['syslog-server', settings.logging.syslogServer],
+      ['cli-address', settings.auxiliary.cliAddress],
+      ['cli-bind-interface', settings.auxiliary.cliBindInterface],
       ['cli-password', settings.auxiliary.cliPassword],
+      ['cli-ssh-address', settings.auxiliary.cliSshAddress],
+      ['cli-ssh-bind-interface', settings.auxiliary.cliSshBindInterface],
       ['certificates-path', settings.auxiliary.certificatesPath],
       ['certificate-password', settings.auxiliary.certificatePassword],
       ['certificate-transparency-log', settings.auxiliary.certificateTransparencyLog],
@@ -16258,9 +16244,10 @@ export class SmithproxyApp extends LitElement {
           placeholder="Empty" autocomplete="off" .readOnly=${fieldLocked} />
     `;
     };
-    const missingGroups = [
+    const missingGroups: string[] = [
       'cli', 'web_rating', 'admin', 'tuning', 'socks', 'http_connect', 'http_api', 'webhook',
     ].filter(group => !settings.presentGroups.includes(group as (typeof settings.presentGroups)[number]));
+    if (!settings.presentGroups.includes('cli.ssh')) missingGroups.push('cli.ssh');
     const interfaceRoleRows = this.interfaceRoleRows();
     const interfaceRoleStructural = this.collectionTransactionsAvailable('settings.interfaces');
     const apiKeys = this.settingsApiKeyDraft ??
@@ -16426,10 +16413,16 @@ export class SmithproxyApp extends LitElement {
         </fieldset>
         <fieldset class="editor-group" data-settings-group="administration">
           <legend>Local administration</legend>
-          <p>Configures command-line access and the local administrator identity.</p>
+          <p>Configures plaintext emergency CLI access, first-class SSH CLI access, and the local administrator identity.</p>
           <div class="form-grid">
+        ${administratorValueField('cli-address', 'CLI listen address', true)}
         ${numericField('aux-cli-port', 'CLI port', settings.auxiliary.cliPort, 1024, 65535)}
+        ${administratorValueField('cli-bind-interface', 'CLI bind interface', settings.auxiliary.cliBindInterfaceConfigured)}
         ${administratorValueField('cli-password', 'CLI password', settings.auxiliary.cliPasswordConfigured, true)}
+        ${booleanField('aux-cli-ssh-enabled', 'SSH CLI', settings.auxiliary.cliSshEnabled)}
+        ${administratorValueField('cli-ssh-address', 'SSH listen address', true)}
+        ${numericField('aux-cli-ssh-port', 'SSH port', settings.auxiliary.cliSshPort, 1, 65535)}
+        ${administratorValueField('cli-ssh-bind-interface', 'SSH bind interface', settings.auxiliary.cliSshBindInterfaceConfigured)}
         ${administratorValueField('admin-group', 'Administration group', settings.auxiliary.adminGroupConfigured)}
           </div>
         </fieldset>
@@ -17763,7 +17756,11 @@ export class SmithproxyApp extends LitElement {
     if (this.gatewaySession?.mode === 'standalone' && !this.gatewaySession.authenticated) {
       const recoveryEnrollment = this.gatewaySession.administratorsConfigured &&
         this.recoveryEnrollmentRequested;
-      if (this.gatewaySession.administratorsConfigured && !recoveryEnrollment) {
+      const administratorLoginAvailable = this.gatewaySession.administratorsConfigured ||
+        this.gatewaySession.pamLoginAvailable;
+      const canReturnToLogin = administratorLoginAvailable &&
+        this.recoveryEnrollmentRequested;
+      if (administratorLoginAvailable && !this.recoveryEnrollmentRequested) {
         const validName = /^[A-Za-z0-9._@-]{1,64}$/u.test(this.loginAdministratorName.trim());
         const validPassword = this.loginPassword.length > 0 && this.loginPassword.length <= 1024;
         return html`<main class="enrollment-shell">
@@ -17803,7 +17800,9 @@ export class SmithproxyApp extends LitElement {
                 this.loginPassword = '';
                 this.loginError = undefined;
                 this.recoveryEnrollmentRequested = true;
-              }}>Recover access with CLI token</button>
+              }}>${this.gatewaySession.administratorsConfigured
+                ? 'Recover access with CLI token'
+                : 'Create managed administrator with CLI token'}</button>
           </form>
         </main>`;
       }
@@ -17826,7 +17825,7 @@ export class SmithproxyApp extends LitElement {
             <button class="primary" type="button" @click=${() => { void this.loadCapabilities(); }}>
               Retry readiness
             </button>
-            ${recoveryEnrollment ? html`<button class="secondary" type="button"
+            ${canReturnToLogin ? html`<button class="secondary" type="button"
               @click=${() => { this.recoveryEnrollmentRequested = false; }}>
               Back to sign in
             </button>` : nothing}
@@ -17881,7 +17880,7 @@ export class SmithproxyApp extends LitElement {
             ${this.enrollmentBusy ? 'Enrolling…' : recoveryEnrollment
               ? 'Create recovery administrator' : 'Enroll securely'}
           </button>
-          ${recoveryEnrollment ? html`<button class="secondary" type="button"
+          ${canReturnToLogin ? html`<button class="secondary" type="button"
             ?disabled=${this.enrollmentBusy}
             @click=${() => { this.recoveryEnrollmentRequested = false; }}>
             Back to sign in

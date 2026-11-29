@@ -234,7 +234,8 @@ const snapshot: ConfigSnapshot = {
   settings: {
     interfaceRoles: [],
     presentGroups: [
-      'cli', 'web_rating', 'admin', 'tuning', 'socks', 'http_connect', 'http_api', 'webhook',
+      'cli', 'cli.ssh', 'web_rating', 'admin', 'tuning', 'socks', 'http_connect', 'http_api',
+      'webhook',
     ],
     acceptTproxy: true, acceptRedirect: true, acceptSocks: true,
     acceptHttpConnect: true, acceptApi: true,
@@ -264,7 +265,11 @@ const snapshot: ConfigSnapshot = {
       messagesDirectoryConfigured: true, messagesDirectory: '/etc/smithproxy/messages',
       payloadFilePrefixConfigured: false, payloadFilePrefix: '',
       payloadFileSuffixConfigured: false, payloadFileSuffix: '',
-      cliPort: 50000, cliPasswordConfigured: false, cliPassword: '',
+      cliPort: 50000, cliAddress: '127.0.0.1',
+      cliBindInterfaceConfigured: false, cliBindInterface: '',
+      cliPasswordConfigured: false, cliPassword: '',
+      cliSshEnabled: false, cliSshAddress: '127.0.0.1', cliSshPort: 2200,
+      cliSshBindInterfaceConfigured: false, cliSshBindInterface: '',
       webRatingKeyConfigured: false, webRatingKey: '',
       adminGroupConfigured: true, adminGroup: 'smithproxy-admin',
       tuning: {

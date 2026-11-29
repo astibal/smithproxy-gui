@@ -90,12 +90,13 @@ const settingsProvenanceFields = new Set([
   'webhook.api_override', 'webhook.task_debug',
   'webhook.task_debug_dump', 'default_write_payload', 'log_console', 'tpool_log',
   'socks.async_dns', 'socks.ipver_mixing', 'socks.prefer_ipv6', 'socks.proxy_authorization',
-  'http_connect.proxy_authorization', 'plaintext_workers',
+  'http_connect.proxy_authorization', 'cli.ssh.enabled', 'plaintext_workers',
   'ssl_workers', 'udp_workers', 'dtls_workers', 'quic_workers', 'socks_workers',
   'http_connect_workers', 'plaintext_port', 'ssl_port', 'udp_port', 'dtls_port',
   'quic_port', 'socks_port', 'http_connect_port', 'ssl_ocsp_status_ttl', 'ssl_crl_status_ttl',
   'write_pcap_single_quota', 'log_level', 'syslog_port', 'syslog_facility', 'syslog_level',
-  'syslog_family', 'cli.port', 'webhook.ping_interval', 'webhook.nbr_update_interval',
+  'syslog_family', 'cli.port', 'cli.ssh.port', 'webhook.ping_interval',
+  'webhook.nbr_update_interval',
   'webhook.nbr_tag_refresh_age', 'http_api.key_timeout', 'http_api.port',
   'tuning.host_bufsz_min', 'tuning.host_bufsz_max_multiplier', 'tuning.host_write_full',
   'tuning.host_io_batch', 'tuning.tls_write_chunk', 'tuning.host_open_timeout',
@@ -704,7 +705,8 @@ export function parseConfigSnapshot(value: unknown): ConfigSnapshot {
     const udpQuickPorts = stringArray(value.settings.auxiliary.udp_quick_ports, 'UDP quick port');
     const allowedIps = stringArray(value.settings.http_api.allowed_ips, 'API allowed IP');
     const settingsGroups = new Set<string>([
-      'cli', 'web_rating', 'admin', 'tuning', 'socks', 'http_connect', 'http_api', 'webhook',
+      'cli', 'cli.ssh', 'web_rating', 'admin', 'tuning', 'socks', 'http_connect', 'http_api',
+      'webhook',
     ]);
     const presentGroups = boundedArray(
       value.settings.present_groups, 'present settings groups', settingsGroups.size,
@@ -860,10 +862,33 @@ export function parseConfigSnapshot(value: unknown): ConfigSnapshot {
           value.settings.auxiliary.payload_file_suffix, 'payload filename suffix', 255,
         ),
         cliPort: rangedInteger(value.settings.auxiliary.cli_port, 'CLI port', 1024, 65535),
+        cliAddress: safeString(value.settings.auxiliary.cli_address, 'CLI address', 255),
+        cliBindInterfaceConfigured: safeBoolean(
+          value.settings.auxiliary.cli_bind_interface_configured, 'CLI bind-interface state',
+        ),
+        cliBindInterface: optionalString(
+          value.settings.auxiliary.cli_bind_interface, 'CLI bind interface', 255,
+        ),
         cliPasswordConfigured: safeBoolean(
           value.settings.auxiliary.cli_password_configured, 'CLI password state',
         ),
         cliPassword: optionalString(value.settings.auxiliary.cli_password, 'CLI password', 65536),
+        cliSshEnabled: safeBoolean(
+          value.settings.auxiliary.cli_ssh_enabled, 'CLI SSH state',
+        ),
+        cliSshAddress: safeString(
+          value.settings.auxiliary.cli_ssh_address, 'CLI SSH address', 255,
+        ),
+        cliSshPort: rangedInteger(
+          value.settings.auxiliary.cli_ssh_port, 'CLI SSH port', 1, 65535,
+        ),
+        cliSshBindInterfaceConfigured: safeBoolean(
+          value.settings.auxiliary.cli_ssh_bind_interface_configured,
+          'CLI SSH bind-interface state',
+        ),
+        cliSshBindInterface: optionalString(
+          value.settings.auxiliary.cli_ssh_bind_interface, 'CLI SSH bind interface', 255,
+        ),
         webRatingKeyConfigured: safeBoolean(
           value.settings.auxiliary.web_rating_key_configured, 'web-rating key state',
         ),

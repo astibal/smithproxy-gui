@@ -783,7 +783,6 @@ private:
             *relative != "/api/v1/admin/administrators/password" &&
             *relative != "/api/v1/admin/administrators/enabled" &&
             *relative != "/api/v1/admin/administrators/remove" &&
-            *relative != "/api/v1/admin/authentication" &&
             *relative != "/api/v1/auth/logout") {
             return relative->starts_with("/api/")
                 ? Response{404, "application/json; charset=utf-8", "{\"error\":\"API endpoint not found\"}"}
@@ -806,9 +805,6 @@ private:
             return publish_gui_configuration(connection, body);
         }
         if(relative->starts_with("/api/v1/admin/administrators/")) {
-            return mutate_administrator(connection, *relative, body);
-        }
-        if(*relative == "/api/v1/admin/authentication") {
             return mutate_administrator(connection, *relative, body);
         }
         if(archive_upload) {
@@ -1751,27 +1747,6 @@ private:
         }
 
         const auto document = nlohmann::json::parse(body, nullptr, false);
-        if(route == "/api/v1/admin/authentication") {
-            const bool valid_document = document.is_object() && document.size() == 2U &&
-                document.contains("socket_enabled") &&
-                document["socket_enabled"].is_boolean() &&
-                document.contains("socket_path") &&
-                (document["socket_path"].is_null() || document["socket_path"].is_string());
-            if(!valid_document) {
-                return {400, "application/json; charset=utf-8",
-                        "{\"error\":\"invalid administrator authentication request\"}"};
-            }
-            const auto upstream = monitor_.administrator_api(
-                "PUT", "/api/admin/authentication", document.dump(),
-                {"X-Smithproxy-Expected-Revision: " + std::string(revision),
-                 "X-Smithproxy-Archive-SHA256: " + std::string(archive_hash)});
-            if(!upstream.transport_ok) {
-                return {502, "application/json; charset=utf-8",
-                        "{\"error\":\"Smithproxy administrator API unavailable\"}"};
-            }
-            return {static_cast<unsigned>(upstream.status),
-                    "application/json; charset=utf-8", upstream.body};
-        }
         const bool has_name = document.is_object() &&
             document.contains("name") && document["name"].is_string();
         const auto name = has_name
@@ -1984,6 +1959,7 @@ private:
         std::string revision;
         std::string archive_hash;
         bool administrators_configured{};
+        bool pam_login_available{};
     };
 
     std::optional<EnrollmentPreflight> enrollment_preflight() const {
@@ -2003,6 +1979,7 @@ private:
             .revision = revision,
             .archive_hash = archive_hash,
             .administrators_configured = !document["administrators"].empty(),
+            .pam_login_available = document.value("pam_login_available", false),
         };
     }
 
@@ -2015,6 +1992,7 @@ private:
         const bool authenticated = gateway_request || administrator.has_value();
         const auto preflight = enrollment_preflight();
         const bool administrator_exists = preflight && preflight->administrators_configured;
+        const bool pam_login_available = preflight && preflight->pam_login_available;
         const bool enrollment_ready = !gateway && preflight.has_value();
         const bool initial_enrollment_ready = enrollment_ready && !administrator_exists;
         return {200, "application/json; charset=utf-8",
@@ -2022,6 +2000,8 @@ private:
                     ",\"authenticated\":" + (authenticated ? "true" : "false") +
                     ",\"administrators_configured\":" +
                     (administrator_exists ? "true" : "false") +
+                    ",\"pam_login_available\":" +
+                    (pam_login_available ? "true" : "false") +
                     ",\"enrollment_ready\":" +
                     (enrollment_ready ? "true" : "false") +
                     ",\"initial_enrollment_ready\":" +
@@ -2686,9 +2666,20 @@ private:
                        (value.payload_file_suffix_configured ? "true" : "false") +
                        ",\"payload_file_suffix\":" + json_string(value.payload_file_suffix) +
                        ",\"cli_port\":" + std::to_string(value.cli_port) +
+                       ",\"cli_address\":" + json_string(value.cli_address) +
+                       ",\"cli_bind_interface_configured\":" +
+                       (value.cli_bind_interface_configured ? "true" : "false") +
+                       ",\"cli_bind_interface\":" + json_string(value.cli_bind_interface) +
                        ",\"cli_password_configured\":" +
                        (value.cli_password_configured ? "true" : "false") +
                        ",\"cli_password\":" + json_string(value.cli_password) +
+                       ",\"cli_ssh_enabled\":" + (value.cli_ssh_enabled ? "true" : "false") +
+                       ",\"cli_ssh_address\":" + json_string(value.cli_ssh_address) +
+                       ",\"cli_ssh_port\":" + std::to_string(value.cli_ssh_port) +
+                       ",\"cli_ssh_bind_interface_configured\":" +
+                       (value.cli_ssh_bind_interface_configured ? "true" : "false") +
+                       ",\"cli_ssh_bind_interface\":" +
+                       json_string(value.cli_ssh_bind_interface) +
                        ",\"web_rating_key_configured\":" +
                        (value.web_rating_key_configured ? "true" : "false") +
                        ",\"web_rating_key\":" + json_string(value.web_rating_key) +

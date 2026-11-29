@@ -297,7 +297,11 @@ struct ConfigSystemSettings {
     bool payload_file_prefix_configured{};
     bool payload_file_suffix_configured{};
     std::uint64_t cli_port{};
+    bool cli_bind_interface_configured{};
     bool cli_password_configured{};
+    bool cli_ssh_enabled{};
+    std::uint64_t cli_ssh_port{};
+    bool cli_ssh_bind_interface_configured{};
     bool web_rating_key_configured{};
     bool admin_group_configured{};
     std::uint64_t tuning_host_buffer_min{};
@@ -372,7 +376,11 @@ struct ConfigSystemSettings {
     std::string messages_directory;
     std::string payload_file_prefix;
     std::string payload_file_suffix;
+    std::string cli_address;
+    std::string cli_bind_interface;
     std::string cli_password;
+    std::string cli_ssh_address;
+    std::string cli_ssh_bind_interface;
     std::string web_rating_key;
     std::string admin_group;
     std::vector<std::string> api_keys;

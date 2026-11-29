@@ -72,6 +72,7 @@ export interface GatewaySession {
   authenticated: boolean;
   administrator: string | null;
   administratorsConfigured: boolean;
+  pamLoginAvailable: boolean;
   enrollmentReady: boolean;
   initialEnrollmentReady: boolean;
 }
@@ -125,7 +126,7 @@ export interface GuiConfiguration {
     previousBrowserGatewayCredentialLoaded: boolean;
     cliBrokerConfigured: boolean;
   };
-  schemaVersion?: 1 | 2 | 3 | 4 | 5;
+  schemaVersion?: 1 | 2 | 3 | 4 | 5 | 6;
   backend?: {
     bindAddress: string;
     port: number;
@@ -164,19 +165,7 @@ export interface AdministratorInventory {
   revision: string;
   contentHash: string;
   restartRequired: boolean;
-  authentication: {
-    socketEnabled: boolean;
-    socketPath: string | null;
-  };
   administrators: ReadonlyArray<AdministratorRecord>;
-}
-
-export interface AdministratorAuthenticationMutation {
-  state: 'authentication_changed';
-  revision: string;
-  contentHash: string;
-  changed: boolean;
-  restartRequired: boolean;
 }
 
 export interface AdministratorMutation {
@@ -720,6 +709,7 @@ function parseGatewaySession(value: unknown): GatewaySession {
   if (!isObject(value) || (value.mode !== 'gateway' && value.mode !== 'standalone') ||
       typeof value.authenticated !== 'boolean' ||
       typeof value.administrators_configured !== 'boolean' ||
+      typeof value.pam_login_available !== 'boolean' ||
       typeof value.enrollment_ready !== 'boolean' ||
       typeof value.initial_enrollment_ready !== 'boolean' ||
       (value.administrator !== null &&
@@ -733,6 +723,7 @@ function parseGatewaySession(value: unknown): GatewaySession {
     mode: value.mode, authenticated: value.authenticated,
     administrator: value.administrator,
     administratorsConfigured: value.administrators_configured,
+    pamLoginAvailable: value.pam_login_available,
     enrollmentReady: value.enrollment_ready,
     initialEnrollmentReady: value.initial_enrollment_ready,
   };
@@ -1405,11 +1396,6 @@ function parseAdministratorRevision(value: unknown): string {
 function parseAdministratorInventory(value: unknown): AdministratorInventory {
   if (!isObject(value) || value.state !== 'ready' ||
       typeof value.restart_required !== 'boolean' ||
-      !isObject(value.authentication) ||
-      typeof value.authentication.socket_enabled !== 'boolean' ||
-      !(value.authentication.socket_path === null ||
-        (typeof value.authentication.socket_path === 'string' &&
-          validUnixSocketPath(value.authentication.socket_path))) ||
       !Array.isArray(value.administrators) || value.administrators.length > 64) {
     throw new Error('Invalid administrator inventory.');
   }
@@ -1427,27 +1413,7 @@ function parseAdministratorInventory(value: unknown): AdministratorInventory {
     revision: parseAdministratorRevision(value.revision),
     contentHash: parseArchiveHash(value.content_hash),
     restartRequired: value.restart_required,
-    authentication: {
-      socketEnabled: value.authentication.socket_enabled,
-      socketPath: value.authentication.socket_path,
-    },
     administrators,
-  };
-}
-
-function parseAdministratorAuthenticationMutation(
-  value: unknown,
-): AdministratorAuthenticationMutation {
-  if (!isObject(value) || value.state !== 'authentication_changed' ||
-      typeof value.changed !== 'boolean' || typeof value.restart_required !== 'boolean') {
-    throw new Error('Invalid administrator authentication response.');
-  }
-  return {
-    state: 'authentication_changed',
-    revision: parseAdministratorRevision(value.revision),
-    contentHash: parseArchiveHash(value.content_hash),
-    changed: value.changed,
-    restartRequired: value.restart_required,
   };
 }
 
@@ -1598,7 +1564,7 @@ function parseGuiConfiguration(value: unknown): GuiConfiguration {
   };
   if (value.schema_version !== 1 && value.schema_version !== 2 &&
       value.schema_version !== 3 && value.schema_version !== 4 &&
-      value.schema_version !== 5) {
+      value.schema_version !== 5 && value.schema_version !== 6) {
     throw new Error('Unsupported GUI configuration schema.');
   }
   const backend = parseBackend(value.backend, 'backend');
@@ -1716,10 +1682,6 @@ function validApiUrl(value: string): boolean {
 
 function validAbsolutePath(value: string): boolean {
   return value.startsWith('/') && value.length <= 4096 && !/[\u0000-\u001f\u007f]/u.test(value);
-}
-
-function validUnixSocketPath(value: string): boolean {
-  return validAbsolutePath(value) && new TextEncoder().encode(value).length < 108;
 }
 
 function credentialDirectory(value: string): string {
@@ -2045,29 +2007,6 @@ export class SystemClient {
     if (!validAdministratorName(name)) throw new Error('Invalid administrator name.');
     return await this.#administratorMutation(
       'remove', {name}, name, expectedRevision, contentHash);
-  }
-
-  async setAdministratorAuthentication(
-    socketEnabled: boolean,
-    socketPath: string | null,
-    expectedRevision: string,
-    contentHash: string,
-  ): Promise<AdministratorAuthenticationMutation> {
-    if (socketPath !== null && !validUnixSocketPath(socketPath)) {
-      throw new Error('Administrator authentication socket must use a bounded absolute path.');
-    }
-    parseAdministratorRevision(expectedRevision);
-    parseArchiveHash(contentHash);
-    const value = await this.#jsonMutation(
-      '/admin/authentication',
-      {socket_enabled: socketEnabled, socket_path: socketPath},
-      'Administrator authentication configuration',
-      {
-        'X-Smithproxy-Expected-Revision': expectedRevision,
-        'X-Smithproxy-Archive-SHA256': contentHash,
-      },
-    );
-    return parseAdministratorAuthenticationMutation(value);
   }
 
   async publishGuiConfiguration(
