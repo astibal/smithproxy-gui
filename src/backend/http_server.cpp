@@ -1494,19 +1494,28 @@ private:
             {"port", config_.port},
             {"base_path", config_.base_path},
         };
-        // Report only whether boot credentials were loaded. Secret values and
-        // their runtime-file contents must never cross the browser boundary.
+        // Report only whether boot credentials were configured and loaded.
+        // Secret values and runtime-file contents never cross the browser boundary.
+        const bool smithproxy_api_credential_configured =
+            config_.smithproxy && config_.smithproxy->api_credential;
+        const bool browser_gateway_credential_configured =
+            config_.gateway_credential != nullptr;
         const nlohmann::json active_runtime{
+            {"smithproxy_api_credential_configured",
+             smithproxy_api_credential_configured},
             {"smithproxy_api_credential_loaded",
-             config_.smithproxy && config_.smithproxy->api_credential &&
+             smithproxy_api_credential_configured &&
                  config_.smithproxy->api_credential->loaded()},
             {"previous_smithproxy_api_credential_loaded",
-             config_.smithproxy && config_.smithproxy->api_credential &&
+             smithproxy_api_credential_configured &&
                  config_.smithproxy->api_credential->previous_loaded()},
+            {"browser_gateway_credential_configured",
+             browser_gateway_credential_configured},
             {"browser_gateway_credential_loaded",
-             config_.gateway_credential && config_.gateway_credential->loaded()},
+             browser_gateway_credential_configured && config_.gateway_credential->loaded()},
             {"previous_browser_gateway_credential_loaded",
-             config_.gateway_credential && config_.gateway_credential->previous_loaded()},
+             browser_gateway_credential_configured &&
+                 config_.gateway_credential->previous_loaded()},
             {"cli_broker_configured", config_.smithproxy_cli.has_value()},
         };
         const auto upstream = monitor_.archive_api(
@@ -1638,6 +1647,8 @@ private:
                         "{\"error\":\"invalid GUI frontend configuration\"}"};
             }
             replacement.asset_root = frontend["asset_root"].get<std::string>();
+        } else {
+            replacement.asset_root.reset();
         }
         if(!document["smithproxy"].is_null()) {
             const auto& upstream = document["smithproxy"];

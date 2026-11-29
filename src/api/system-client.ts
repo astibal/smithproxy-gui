@@ -120,8 +120,10 @@ export interface GuiConfiguration {
     basePath: string;
   };
   activeRuntime?: {
+    smithproxyApiCredentialConfigured: boolean;
     smithproxyApiCredentialLoaded: boolean;
     previousSmithproxyApiCredentialLoaded: boolean;
+    browserGatewayCredentialConfigured: boolean;
     browserGatewayCredentialLoaded: boolean;
     previousBrowserGatewayCredentialLoaded: boolean;
     cliBrokerConfigured: boolean;
@@ -1541,17 +1543,21 @@ function parseGuiConfiguration(value: unknown): GuiConfiguration {
   const activeRuntime = value.active_runtime === undefined ? undefined : (() => {
     const runtime = value.active_runtime;
     if (!isObject(runtime) ||
+        typeof runtime.smithproxy_api_credential_configured !== 'boolean' ||
         typeof runtime.smithproxy_api_credential_loaded !== 'boolean' ||
         typeof runtime.previous_smithproxy_api_credential_loaded !== 'boolean' ||
+        typeof runtime.browser_gateway_credential_configured !== 'boolean' ||
         typeof runtime.browser_gateway_credential_loaded !== 'boolean' ||
         typeof runtime.previous_browser_gateway_credential_loaded !== 'boolean' ||
         typeof runtime.cli_broker_configured !== 'boolean') {
       throw new Error('Invalid GUI active runtime configuration.');
     }
     return {
+      smithproxyApiCredentialConfigured: runtime.smithproxy_api_credential_configured,
       smithproxyApiCredentialLoaded: runtime.smithproxy_api_credential_loaded,
       previousSmithproxyApiCredentialLoaded:
         runtime.previous_smithproxy_api_credential_loaded,
+      browserGatewayCredentialConfigured: runtime.browser_gateway_credential_configured,
       browserGatewayCredentialLoaded: runtime.browser_gateway_credential_loaded,
       previousBrowserGatewayCredentialLoaded: runtime.previous_browser_gateway_credential_loaded,
       cliBrokerConfigured: runtime.cli_broker_configured,
@@ -1760,10 +1766,13 @@ export function guiBootstrapConfigurationIssue(
     }
   }
   if (value.gateway) {
-    for (const timing of [value.gateway.bootstrapFreshnessSeconds,
-      value.gateway.rotationSeconds, value.gateway.overlapSeconds]) {
+    for (const [field, timing] of [
+      ['gateway.bootstrapFreshnessSeconds', value.gateway.bootstrapFreshnessSeconds],
+      ['gateway.rotationSeconds', value.gateway.rotationSeconds],
+      ['gateway.overlapSeconds', value.gateway.overlapSeconds],
+    ] as const) {
       if (!Number.isSafeInteger(timing) || timing < 1 || timing > 31536000) {
-        return issue('gateway.secretFile', 'Credential timing must use 1 through 31536000 seconds.');
+        return issue(field, 'Credential timing must use 1 through 31536000 seconds.');
       }
     }
     if (!validAbsolutePath(value.gateway.secretFile)) {

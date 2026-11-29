@@ -669,6 +669,8 @@ export class SmithproxyApp extends LitElement {
   private settingsApiAllowedIpDraft: string[] | undefined;
   private readonly touchedSettingsWorkers = new Set<string>();
   private readonly settingsResolutionDrafts = new Map<SettingsResolutionList, string[]>();
+  private pendingSettingsGroup: SettingsGroup | undefined;
+  private focusedSettingsGroup: SettingsGroup | undefined;
   private readonly networkingListDrafts = new Map<NetworkingList, string[]>();
   private readonly tlsSniBypassDrafts = new Map<string, string[]>();
   private readonly tlsWarningPortDrafts = new Map<string, string[]>();
@@ -1268,8 +1270,9 @@ export class SmithproxyApp extends LitElement {
       margin: 0 0 16px; padding: 10px 0; border-bottom: 1px solid var(--app-border); background: var(--app-surface); }
     .settings-section-nav > span { align-self: center; margin-right: 3px; color: var(--app-muted); font-size: 11px;
       font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
-    .settings-section-nav button { padding: 5px 8px; border: 1px solid var(--app-border); border-radius: 3px;
-      background: var(--app-canvas); color: var(--app-muted); font: inherit; font-size: 11px; cursor: pointer; }
+    .settings-section-nav button { display: block; width: auto; padding: 5px 8px; border: 1px solid var(--app-border);
+      border-radius: 3px; background: var(--app-canvas); color: var(--app-muted); font: inherit; font-size: 11px;
+      text-align: center; cursor: pointer; }
     .settings-section-nav button:hover, .settings-section-nav button:focus-visible {
       border-color: var(--app-brand); color: var(--app-text); }
     .form-span { grid-column: 1 / -1; margin: var(--sp-space-3, 1rem) 0 0; }
@@ -5164,30 +5167,22 @@ export class SmithproxyApp extends LitElement {
         (kind === 'captures' && !this.snapshot?.captures)) return;
     const title = kind === 'settings' ? 'System settings' :
       kind === 'networking' ? 'Network interception' : 'Capture settings';
+    this.focusedSettingsGroup = kind === 'settings' ? settingsGroup : undefined;
+    this.pendingSettingsGroup = this.focusedSettingsGroup;
     this.openObjectDrawer({kind, id: kind, title}, origin);
-    if (kind !== 'settings' || settingsGroup === undefined) return;
-    // The shared settings drawer remains read-only until Edit is selected. We
-    // only position its existing scroll container at the task the admin chose.
-    void this.updateComplete.then(() => requestAnimationFrame(() => {
-      const body = this.renderRoot.querySelector<HTMLElement>('.drawer:not([inert]) .drawer-body');
-      const target = body?.querySelector<HTMLElement>(`[data-settings-group="${settingsGroup}"]`);
-      if (!body || !target) return;
-      const bodyTop = body.getBoundingClientRect().top;
-      body.scrollTop += target.getBoundingClientRect().top - bodyTop - 12;
-    }));
+    if (this.pendingSettingsGroup !== undefined) this.requestUpdate();
   }
 
-  private scrollToSettingsGroup(group: SettingsGroup): void {
+  private scrollToSettingsGroup(group: SettingsGroup, behavior: ScrollBehavior = 'smooth'): void {
     const body = this.renderRoot.querySelector<HTMLElement>('.drawer:not([inert]) .drawer-body');
     const target = body?.querySelector<HTMLElement>(`[data-settings-group="${group}"]`);
     if (!body || !target) return;
+    this.focusedSettingsGroup = group;
     if (target instanceof HTMLDetailsElement) target.open = true;
-    const navigation = body.querySelector<HTMLElement>('.settings-section-nav');
-    const offset = (navigation?.getBoundingClientRect().height ?? 0) + 12;
     const bodyTop = body.getBoundingClientRect().top;
     body.scrollTo({
-      top: body.scrollTop + target.getBoundingClientRect().top - bodyTop - offset,
-      behavior: 'smooth',
+      top: body.scrollTop + target.getBoundingClientRect().top - bodyTop - 12,
+      behavior,
     });
   }
 
@@ -5261,6 +5256,7 @@ export class SmithproxyApp extends LitElement {
     if (this.drawerStartsEditable(entry) || this.editingDrawerKeys.has(key)) return;
     const body = this.renderRoot.querySelector<HTMLElement>('.drawer:not([inert]) .drawer-body');
     const scrollTop = body?.scrollTop ?? 0;
+    const focusedSettingsGroup = entry.kind === 'settings' ? this.focusedSettingsGroup : undefined;
     if (entry.kind === 'settings' && this.snapshot?.settings) {
       this.settingsApiKeyDraft = [...this.persistentListValue(
         'settings.http_api.keys', this.snapshot.settings.httpApi.keys, 'string',
@@ -5311,7 +5307,12 @@ export class SmithproxyApp extends LitElement {
     this.editingDrawerKeys = new Set(this.editingDrawerKeys).add(key);
     void this.updateComplete.then(() => {
       const nextBody = this.renderRoot.querySelector<HTMLElement>('.drawer:not([inert]) .drawer-body');
-      if (nextBody) nextBody.scrollTop = scrollTop;
+      if (focusedSettingsGroup !== undefined) {
+        this.scrollToSettingsGroup(focusedSettingsGroup, 'auto');
+        this.focusedSettingsGroup = undefined;
+      } else if (nextBody) {
+        nextBody.scrollTop = scrollTop;
+      }
       // Editing must never drop focus into a live configuration field. Keep
       // keyboard users on a harmless drawer control after the view rerenders.
       this.renderRoot.querySelector<HTMLElement>('.drawer:not([inert]) [data-close-drawer]')
@@ -5388,6 +5389,14 @@ export class SmithproxyApp extends LitElement {
   protected updated(): void {
     this.syncDrawerEditLocks();
     this.syncSensitiveConfigurationVisibility();
+    // Resolve task-specific shortcuts only after the newly opened drawer is
+    // present. Reading updateComplete from the click handler can still refer
+    // to the update that preceded the route change.
+    if (this.pendingSettingsGroup !== undefined) {
+      const group = this.pendingSettingsGroup;
+      this.pendingSettingsGroup = undefined;
+      this.scrollToSettingsGroup(group, 'auto');
+    }
   }
 
   private draftScalarsEqual(left: DraftScalar, right: DraftScalar): boolean {
@@ -11920,7 +11929,9 @@ export class SmithproxyApp extends LitElement {
           <div><h3>Interface roles</h3><p>Ordered name and address selectors used by policy matching</p></div>
           <button class="secondary" type="button"
             ?disabled=${!this.snapshot?.settings}
-            @click=${(event: MouseEvent) => this.openSystemDrawer('settings', event.currentTarget as HTMLElement)}>
+            @click=${(event: MouseEvent) => this.openSystemDrawer(
+              'settings', event.currentTarget as HTMLElement, 'interfaces',
+            )}>
             Edit role rules
           </button>
         </div>
@@ -12992,8 +13003,11 @@ export class SmithproxyApp extends LitElement {
         }
       }}></label>`;
     const secondsField = (
+      field: GuiBootstrapConfigurationField,
       label: string, current: number, update: (next: number) => void,
     ) => html`<label><span>${label}</span><input type="number" min="1" max="31536000"
+      aria-invalid=${validationIssue?.field === field ? 'true' : 'false'}
+      aria-describedby=${validationIssue?.field === field ? 'gui-configuration-error' : nothing}
       .value=${String(current)} @input=${(event: Event) => {
         const input = event.currentTarget;
         if (input instanceof HTMLInputElement) update(Number(input.value));
@@ -13087,15 +13101,27 @@ export class SmithproxyApp extends LitElement {
                 ${textField('smithproxy.previousApiTokenFile', 'Previous GUI API credential file', draft.smithproxy.previousApiTokenFile, next => {
                   this.guiConfigurationDraft = {...draft, smithproxy: {...draft.smithproxy!, previousApiTokenFile: next}};
                 }, '/run/smithproxy/gui-api.previous.key')}
-                ${secondsField('Accepted launcher seed age (seconds)', draft.smithproxy.bootstrapFreshnessSeconds, next => {
-                  this.guiConfigurationDraft = {...draft, smithproxy: {...draft.smithproxy!, bootstrapFreshnessSeconds: next}};
-                })}
-                ${secondsField('Credential rotation interval (seconds)', draft.smithproxy.rotationSeconds, next => {
-                  this.guiConfigurationDraft = {...draft, smithproxy: {...draft.smithproxy!, rotationSeconds: next}};
-                })}
-                ${secondsField('Previous credential overlap (seconds)', draft.smithproxy.overlapSeconds, next => {
-                  this.guiConfigurationDraft = {...draft, smithproxy: {...draft.smithproxy!, overlapSeconds: next}};
-                })}
+                ${secondsField(
+                  'smithproxy.bootstrapFreshnessSeconds', 'Accepted launcher seed age (seconds)',
+                  draft.smithproxy.bootstrapFreshnessSeconds, next => {
+                    this.guiConfigurationDraft = {
+                      ...draft, smithproxy: {...draft.smithproxy!, bootstrapFreshnessSeconds: next},
+                    };
+                  })}
+                ${secondsField(
+                  'smithproxy.rotationSeconds', 'Credential rotation interval (seconds)',
+                  draft.smithproxy.rotationSeconds, next => {
+                    this.guiConfigurationDraft = {
+                      ...draft, smithproxy: {...draft.smithproxy!, rotationSeconds: next},
+                    };
+                  })}
+                ${secondsField(
+                  'smithproxy.overlapSeconds', 'Previous credential overlap (seconds)',
+                  draft.smithproxy.overlapSeconds, next => {
+                    this.guiConfigurationDraft = {
+                      ...draft, smithproxy: {...draft.smithproxy!, overlapSeconds: next},
+                    };
+                  })}
                 ${textField('smithproxy.cliSocket', 'CLI broker Unix socket', draft.smithproxy.cliSocket, next => {
                   this.guiConfigurationDraft = {...draft, smithproxy: {...draft.smithproxy!, cliSocket: next}};
                 }, '/run/smithproxy-cli.sock')}
@@ -13137,15 +13163,27 @@ export class SmithproxyApp extends LitElement {
                 ${textField('gateway.previousSecretFile', 'Previous gateway credential file', draft.gateway.previousSecretFile, next => {
                   this.guiConfigurationDraft = {...draft, gateway: {...draft.gateway!, previousSecretFile: next}};
                 }, '/run/smithproxy/gui-gateway.previous.key')}
-                ${secondsField('Launcher seed freshness (seconds)', draft.gateway.bootstrapFreshnessSeconds, next => {
-                  this.guiConfigurationDraft = {...draft, gateway: {...draft.gateway!, bootstrapFreshnessSeconds: next}};
-                })}
-                ${secondsField('Credential rotation interval (seconds)', draft.gateway.rotationSeconds, next => {
-                  this.guiConfigurationDraft = {...draft, gateway: {...draft.gateway!, rotationSeconds: next}};
-                })}
-                ${secondsField('Previous credential overlap (seconds)', draft.gateway.overlapSeconds, next => {
-                  this.guiConfigurationDraft = {...draft, gateway: {...draft.gateway!, overlapSeconds: next}};
-                })}
+                ${secondsField(
+                  'gateway.bootstrapFreshnessSeconds', 'Launcher seed freshness (seconds)',
+                  draft.gateway.bootstrapFreshnessSeconds, next => {
+                    this.guiConfigurationDraft = {
+                      ...draft, gateway: {...draft.gateway!, bootstrapFreshnessSeconds: next},
+                    };
+                  })}
+                ${secondsField(
+                  'gateway.rotationSeconds', 'Credential rotation interval (seconds)',
+                  draft.gateway.rotationSeconds, next => {
+                    this.guiConfigurationDraft = {
+                      ...draft, gateway: {...draft.gateway!, rotationSeconds: next},
+                    };
+                  })}
+                ${secondsField(
+                  'gateway.overlapSeconds', 'Previous credential overlap (seconds)',
+                  draft.gateway.overlapSeconds, next => {
+                    this.guiConfigurationDraft = {
+                      ...draft, gateway: {...draft.gateway!, overlapSeconds: next},
+                    };
+                  })}
               ` : html`<p>Direct standalone browser authentication is used on a loopback listener.</p>`}
             </div>
           </fieldset>
@@ -13180,13 +13218,17 @@ export class SmithproxyApp extends LitElement {
           <dt>Smithproxy API CA certificate</dt><dd>${value?.smithproxy?.caCert || 'System trust store'}</dd>
           <dt>Saved API credential reference</dt><dd>${value?.smithproxy?.apiTokenFile ?? 'Not configured'}</dd>
           <dt>Current API credential</dt><dd>${activeRuntime
-            ? html`<span class="runtime-state ${activeRuntime.smithproxyApiCredentialLoaded ? 'success' : ''}">
-                ● ${activeRuntime.smithproxyApiCredentialLoaded ? 'Loaded' : 'Disabled'}
+            ? html`<span class="runtime-state ${activeRuntime.smithproxyApiCredentialLoaded
+              ? 'success' : activeRuntime.smithproxyApiCredentialConfigured ? 'warning' : ''}">
+                ● ${activeRuntime.smithproxyApiCredentialLoaded ? 'Loaded'
+                  : activeRuntime.smithproxyApiCredentialConfigured ? 'Configured, not loaded' : 'Disabled'}
               </span>`
             : 'Not reported'}</dd>
           <dt>Previous API credential</dt><dd>${activeRuntime
             ? activeRuntime.previousSmithproxyApiCredentialLoaded
-              ? 'Loaded for rotation overlap' : 'Disabled'
+              ? 'Loaded for rotation overlap'
+              : activeRuntime.smithproxyApiCredentialConfigured
+                ? 'No overlap credential loaded' : 'Disabled'
             : 'Not reported'}</dd>
           <dt>Saved CLI broker</dt><dd>${value?.smithproxy?.cliSocket || 'Disabled'}</dd>
           <dt>CLI broker this boot</dt><dd>${activeRuntime
@@ -13195,12 +13237,17 @@ export class SmithproxyApp extends LitElement {
           <dt>Saved browser gateway</dt><dd>${value?.gateway?.secretFile ?? 'Not configured'}</dd>
           <dt>Saved previous gateway credential</dt><dd>${value?.gateway?.previousSecretFile || 'Not configured'}</dd>
           <dt>Gateway credential this boot</dt><dd>${activeRuntime
-            ? html`<span class="runtime-state ${activeRuntime.browserGatewayCredentialLoaded ? 'success' : ''}">
-                ● ${activeRuntime.browserGatewayCredentialLoaded ? 'Loaded' : 'Disabled'}
+            ? html`<span class="runtime-state ${activeRuntime.browserGatewayCredentialLoaded
+              ? 'success' : activeRuntime.browserGatewayCredentialConfigured ? 'warning' : ''}">
+                ● ${activeRuntime.browserGatewayCredentialLoaded ? 'Loaded'
+                  : activeRuntime.browserGatewayCredentialConfigured ? 'Configured, not loaded' : 'Disabled'}
               </span>`
             : 'Not reported'}</dd>
           <dt>Previous gateway credential</dt><dd>${activeRuntime
-            ? activeRuntime.previousBrowserGatewayCredentialLoaded ? 'Loaded for rotation overlap' : 'Disabled'
+            ? activeRuntime.previousBrowserGatewayCredentialLoaded
+              ? 'Loaded for rotation overlap'
+              : activeRuntime.browserGatewayCredentialConfigured
+                ? 'No overlap credential loaded' : 'Disabled'
             : 'Not reported'}</dd>
           <dt>Activation</dt><dd>${value?.restartRequired
             ? 'Saved startup settings activate after a controlled restart.'
@@ -13227,6 +13274,8 @@ export class SmithproxyApp extends LitElement {
     const enabledCount = inventory?.administrators.filter(item => item.enabled).length ?? 0;
     const editorNameValid = editor !== undefined &&
       /^[A-Za-z0-9._@-]{1,64}$/u.test(editor.name.trim());
+    const editorPasswordLengthInvalid = editor !== undefined && editor.password.length > 0 &&
+      (editor.password.length < 14 || editor.password.length > 1024);
     const editorPasswordValid = editor !== undefined && editor.password.length >= 14 &&
       editor.password.length <= 1024 && editor.password === editor.confirmation;
     const editorConfirmationMismatch = editor !== undefined && editor.confirmation.length > 0 &&
@@ -13264,6 +13313,7 @@ export class SmithproxyApp extends LitElement {
           </label>
           <label><span>${editor.mode === 'create' ? 'Password' : 'New password'}</span>
             <input type="password" autocomplete="new-password" maxlength="1024"
+              aria-invalid=${editorPasswordLengthInvalid ? 'true' : 'false'}
               aria-describedby="administrator-password-help"
               .value=${editor.password}
               @input=${(event: Event) => {
@@ -13918,7 +13968,9 @@ export class SmithproxyApp extends LitElement {
                 </summary>
                 <div class="diagnostic-content">
                   <div class="diagnostic-actions">${this.renderPendingBadge('settings', 'settings')}
-                    <button class="secondary" type="button" @click=${(event: Event) => this.openSystemDrawer('settings', event.currentTarget as HTMLElement)}>Edit debug settings</button>
+                    <button class="secondary" type="button" @click=${(event: Event) => this.openSystemDrawer(
+                      'settings', event.currentTarget as HTMLElement, 'debug',
+                    )}>Edit debug settings</button>
                   </div>
                   <dl>
                     <dt>Payload CRC</dt><dd>${debugSetting('log_data_crc', debug.logDataCrc) ? 'Enabled' : 'Disabled'}</dd>
@@ -15978,15 +16030,18 @@ export class SmithproxyApp extends LitElement {
     ): ReadonlyArray<T> => this.persistentListValue(
       `networking.${path}`, fallback, itemType,
     );
+    const locked = (path: string): boolean => this.originReadOnly(`networking.${path}`, false);
     const booleanField = (path: string, id: string, label: string, fallback: boolean) => html`
-      <label for="networking-${id}">${label}</label><select id="networking-${id}">
+      <label for="networking-${id}">${label}</label><select id="networking-${id}"
+        ?disabled=${locked(path)}>
         <option value="true" ?selected=${scalar(path, fallback)}>Enabled</option>
         <option value="false" ?selected=${!scalar(path, fallback)}>Disabled</option>
       </select>`;
     const numberField = (path: string, id: string, label: string, fallback: number,
       minimum: number, maximum: number) => html`
       <label for="networking-${id}">${label}</label><input id="networking-${id}" type="number"
-        min=${String(minimum)} max=${String(maximum)} step="1" .value=${String(scalar(path, fallback))} />`;
+        min=${String(minimum)} max=${String(maximum)} step="1" .value=${String(scalar(path, fallback))}
+        .readOnly=${locked(path)} />`;
     const chooseInterfaceSelector = (selector: '*' | '+' | '-') => {
       this.setNetworkingList('interfaces', [selector]);
     };
@@ -15997,33 +16052,39 @@ export class SmithproxyApp extends LitElement {
           Apply them during a controlled Networkd restart so the old owned state can be released cleanly.</div>
         <div class="form-grid">
           <label for="networking-table">Table name</label><input id="networking-table" maxlength="40"
-            .value=${scalar('table', networking.table)} />
+            .value=${scalar('table', networking.table)} .readOnly=${locked('table')} />
           <label for="networking-control-socket">Control socket override</label>
           <span><input id="networking-control-socket" maxlength="4096"
               placeholder="Packaged tenant default"
-              .value=${scalar('control_socket', networking.controlSocket)} />
+              .value=${scalar('control_socket', networking.controlSocket)}
+              .readOnly=${locked('control_socket')} />
             <small class="muted">Packaged deployments derive this path from the tenant identity.</small></span>
           <label for="networking-tenant-index">Tenant index</label>
           <input id="networking-tenant-index" type="number" min="0" max="65534" step="1"
-            .value=${String(scalar('tenant_index', networking.tenantIndex))} />
+            .value=${String(scalar('tenant_index', networking.tenantIndex))}
+            .readOnly=${locked('tenant_index')} />
           <span class="form-label">Tenant ranges</span>
           <div>${this.renderNetworkingList('tenant-ranges', 'Tenant ranges',
-            list('tenant_ranges', networking.tenantRanges, 'string'))}
+            list('tenant_ranges', networking.tenantRanges, 'string'), locked('tenant_ranges'))}
             <small class="muted">Use explicit IPv4 or IPv6 CIDR ranges for non-default tenants.</small>
           </div>
-          <label for="networking-placement">Rule placement</label><select id="networking-placement">
+          <label for="networking-placement">Rule placement</label><select id="networking-placement"
+            ?disabled=${locked('placement')}>
             <option value="before" ?selected=${scalar('placement', networking.placement) === 'before'}>Before existing rules</option>
             <option value="after" ?selected=${scalar('placement', networking.placement) === 'after'}>After existing rules</option>
           </select>
           <span class="form-label">Interface selectors</span>
           <div>${this.renderNetworkingList('interfaces', 'Interface selectors',
-            list('interfaces', networking.interfaces, 'string'))}
+            list('interfaces', networking.interfaces, 'string'), locked('interfaces'))}
             <span class="inline-actions section">
               <button class="secondary" type="button" data-edit-control="true"
+                ?disabled=${locked('interfaces')}
                 @click=${() => chooseInterfaceSelector('-')}>Internal routes (−)</button>
               <button class="secondary" type="button" data-edit-control="true"
+                ?disabled=${locked('interfaces')}
                 @click=${() => chooseInterfaceSelector('+')}>Default routes (+)</button>
               <button class="secondary" type="button" data-edit-control="true"
+                ?disabled=${locked('interfaces')}
                 @click=${() => chooseInterfaceSelector('*')}>All addressed (*)</button>
             </span>
             <small class="muted">A topology selector stands alone. Otherwise add each explicit interface separately.
@@ -16038,19 +16099,19 @@ export class SmithproxyApp extends LitElement {
           ${booleanField('ipv6_udp', 'ipv6-udp', 'Intercept IPv6 UDP', networking.ipv6Udp)}
           <span class="form-label">Plain TCP ports</span>
           ${this.renderNetworkingList('tcp-ports', 'Plain TCP ports',
-            list('tcp_ports', networking.tcpPorts, 'number'))}
+            list('tcp_ports', networking.tcpPorts, 'number'), locked('tcp_ports'))}
           <span class="form-label">TLS ports</span>
           ${this.renderNetworkingList('tls-ports', 'TLS ports',
-            list('tls_ports', networking.tlsPorts, 'number'))}
+            list('tls_ports', networking.tlsPorts, 'number'), locked('tls_ports'))}
           <span class="form-label">UDP ports</span>
           ${this.renderNetworkingList('udp-ports', 'UDP ports',
-            list('udp_ports', networking.udpPorts, 'number'))}
+            list('udp_ports', networking.udpPorts, 'number'), locked('udp_ports'))}
           <span class="form-label">DTLS ports</span>
           ${this.renderNetworkingList('dtls-ports', 'DTLS ports',
-            list('dtls_ports', networking.dtlsPorts, 'number'))}
+            list('dtls_ports', networking.dtlsPorts, 'number'), locked('dtls_ports'))}
           <span class="form-label">Dropped UDP ports</span>
           ${this.renderNetworkingList('drop-udp-ports', 'Dropped UDP ports',
-            list('drop_udp_ports', networking.dropUdpPorts, 'number'))}
+            list('drop_udp_ports', networking.dropUdpPorts, 'number'), locked('drop_udp_ports'))}
         </div>
       </fieldset>
       <fieldset class="editor-group"><legend>Redirect targets and exemptions</legend><div class="form-grid">
@@ -16059,7 +16120,8 @@ export class SmithproxyApp extends LitElement {
         ${numberField('redirect_dns_port', 'redirect-dns-port', 'DNS proxy port', networking.redirectDnsPort, 1, 65535)}
         <span class="form-label">Exempt user IDs</span>
         ${this.renderNetworkingList('redirect-exempt-uids', 'Exempt user IDs',
-          list('redirect_exempt_uids', networking.redirectExemptUids, 'number'))}
+          list('redirect_exempt_uids', networking.redirectExemptUids, 'number'),
+          locked('redirect_exempt_uids'))}
         ${booleanField('redirect_exempt_lan', 'redirect-exempt-lan', 'Exempt local networks', networking.redirectExemptLan)}
       </div></fieldset>
       <fieldset class="editor-group"><legend>Routing and host tuning</legend>

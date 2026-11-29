@@ -114,6 +114,15 @@ const debugProvenanceFields = new Set([
   'log_data_crc', 'log_sockets', 'log_online_cx_name', 'log_srclines', 'log_srclines_always',
 ]);
 
+const networkingProvenanceFields = new Set([
+  'table', 'control_socket', 'placement', 'interfaces', 'tenant_index', 'tenant_ranges',
+  'tcp_all', 'udp_all', 'ipv6_udp', 'tcp_ports', 'tls_ports', 'udp_ports', 'dtls_ports',
+  'drop_udp_ports', 'redirect_tcp_port', 'redirect_tls_port', 'redirect_dns_port',
+  'redirect_exempt_uids', 'redirect_exempt_lan', 'manage_routing', 'manage_sysctls',
+  'routing_table', 'routing_priority', 'forwarding', 'nonlocal_bind', 'tcp_low_latency',
+  'tcp_syn_retries', 'mark', 'mask', 'blackhole_max_ttl_ms',
+]);
+
 function isObject(value: unknown): value is JsonObject {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -135,6 +144,12 @@ function parseConfigSave(value: unknown): ConfigSaveResult {
 function provenancePathAllowed(path: string): boolean {
   if (path.startsWith('settings.')) return settingsProvenanceFields.has(path.slice(9));
   if (path.startsWith('captures.')) return captureProvenanceFields.has(path.slice(9));
+  if (path.startsWith('networking.')) {
+    const field = path.slice('networking.'.length);
+    if (networkingProvenanceFields.has(field)) return true;
+    const nested = /^bypass\.\[(0|[1-9][0-9]{0,3})\]\.(source|destination|port)$/u.exec(field);
+    return nested !== null && Number(nested[1]) < MAX_OBJECTS;
+  }
   if (path.startsWith('debug.')) {
     const field = path.slice(6);
     return debugProvenanceFields.has(field) || /^log\.[A-Za-z0-9_-]+$/u.test(field);
