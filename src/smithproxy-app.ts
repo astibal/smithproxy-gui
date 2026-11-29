@@ -871,6 +871,14 @@ export class SmithproxyApp extends LitElement {
     .enrollment-card small { color: var(--app-muted); line-height: 1.45; }
     .enrollment-card code { color: var(--app-text); }
     .enrollment-card .error { color: var(--app-danger); }
+    .trust-failure-card { width: min(680px, 100%); }
+    .trust-failure-summary { margin: 0; border-collapse: collapse; }
+    .trust-failure-summary th, .trust-failure-summary td {
+      padding: 8px 12px; border-bottom: 1px solid var(--app-border); text-align: left;
+    }
+    .trust-failure-summary th { color: var(--app-muted); font-weight: 500; }
+    .trust-failure-summary td { color: var(--app-text); }
+    .trust-failure-detail { color: var(--app-danger); }
     @keyframes config-attention { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
     .config-toast { position: fixed; z-index: 20; top: 16px; left: 50%; width: min(440px, calc(100vw - 32px)); overflow: hidden; translate: -50% 0; border: 1px solid var(--app-warning); border-radius: 4px; background: var(--app-surface); box-shadow: 0 10px 32px #0008; }
     .config-toast-content { display: flex; gap: 14px; align-items: center; padding: 11px 13px; }
@@ -17831,6 +17839,42 @@ export class SmithproxyApp extends LitElement {
     }
   }
 
+  /** Replaces the administrator workspace when the GUI backend cannot authenticate to Core. */
+  private renderBackendTrustFailure() {
+    const checkedAt = this.systemStatus.checkedAtUnixMs ?? this.capabilityCheckedAtUnixMs;
+    const credentialUnavailable = this.systemStatus.detail.includes(
+      'runtime credential is unavailable',
+    );
+    const coreStatus = credentialUnavailable ? 'Not checked' : 'Reachable';
+    const authenticationStatus = credentialUnavailable ? 'Credential unavailable' : 'Rejected';
+    const coreResponse = credentialUnavailable ? 'Request not attempted' : '401/403 Unauthorized';
+    return html`<main class="enrollment-shell">
+      <section class="enrollment-card trust-failure-card" role="alert">
+        <div class="brand"><span class="brand-mark">S</span><span>Smithproxy</span></div>
+        <h1>Backend-to-Core authentication failed</h1>
+        <p>${credentialUnavailable
+          ? 'The GUI backend cannot load its Smithproxy Core management credential.'
+          : 'The GUI backend can reach Smithproxy Core, but its management credential was rejected.'}
+          The administrator workspace is hidden until trust is restored.</p>
+        <table class="trust-failure-summary" aria-label="Backend-to-Core trust status">
+          <tbody>
+            <tr><th scope="row">GUI backend</th><td>Running</td></tr>
+            <tr><th scope="row">Smithproxy Core</th><td>${coreStatus}</td></tr>
+            <tr><th scope="row">Authentication</th><td class="trust-failure-detail">${authenticationStatus}</td></tr>
+            <tr><th scope="row">Core response</th><td>${coreResponse}</td></tr>
+            <tr><th scope="row">Last check</th><td>${this.timeLabel(checkedAt)}</td></tr>
+          </tbody>
+        </table>
+        <p>Check Smithproxy GUI logs for the credential file or Core rejection details.</p>
+        <button class="primary" type="button"
+          ?disabled=${this.capabilityBootstrapState === 'refreshing'}
+          @click=${() => { void this.loadCapabilities(); }}>
+          ${this.capabilityBootstrapState === 'refreshing' ? 'Retrying…' : 'Retry connection'}
+        </button>
+      </section>
+    </main>`;
+  }
+
   protected render() {
     if (this.loadingError) return html`<div class="error" role="alert">${this.loadingError}</div>`;
     if (this.gatewaySession?.mode === 'standalone' && !this.gatewaySession.authenticated) {
@@ -17969,6 +18013,9 @@ export class SmithproxyApp extends LitElement {
             memory-hard password verifier in CFtar; the browser receives an HttpOnly runtime session.</p>
         </form>
       </main>`;
+    }
+    if (this.systemStatus.smithproxy === 'unauthorized') {
+      return this.renderBackendTrustFailure();
     }
     const controlFreshness = classifyFreshness(this.systemStatus.lastSuccessAtUnixMs, 5_000);
     const activeAlertCount = this.operationalAlerts.alerts.length;

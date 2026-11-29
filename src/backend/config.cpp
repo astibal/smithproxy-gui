@@ -1,5 +1,6 @@
 #include "config.hpp"
 
+#include "log.hpp"
 #include "path.hpp"
 
 #include <arpa/inet.h>
@@ -14,6 +15,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <charconv>
+#include <cstring>
 #include <cstdlib>
 #include <fstream>
 #include <initializer_list>
@@ -115,7 +117,19 @@ ProtectedFileResult read_protected_file(
     const std::filesystem::path& path, const std::string_view label,
     const std::size_t maximum_size = 4096U, const bool secret = true) {
     const int descriptor = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
-    if (descriptor < 0) return {std::nullopt, std::string(label) + " is not readable"};
+    if (descriptor < 0) {
+        const bool missing = errno == ENOENT;
+        const bool permission_denied = errno == EACCES;
+        std::string reason;
+        if(missing) {
+            reason = " does not exist";
+        } else if(permission_denied) {
+            reason = " is not readable: permission denied";
+        } else {
+            reason = " is not readable: " + std::string(std::strerror(errno));
+        }
+        return {std::nullopt, std::string(label) + " " + path.string() + reason};
+    }
     struct stat metadata {};
     if (::fstat(descriptor, &metadata) != 0) {
         ::close(descriptor);
@@ -285,14 +299,22 @@ bool RuntimeCredentialPair::refresh(const bool force) const {
         auto loaded = read_protected_file(path, label, 258U);
         const bool valid_size = loaded.value && loaded.value->size() >= 32U &&
             loaded.value->size() <= 256U;
-        if(!valid_size) cleanse_secret(loaded.value);
-        return loaded.value;
+        if(!valid_size) {
+            cleanse_secret(loaded.value);
+            if(loaded.error.empty()) {
+                loaded.error = std::string(label) + " " + path.string() +
+                    " must contain 32 to 256 bytes";
+            }
+        }
+        return loaded;
     };
-    auto current = load_credential(current_path_, "GUI Smithproxy runtime credential");
+    auto current_result = load_credential(
+        current_path_, "GUI Smithproxy runtime credential");
+    auto current = std::move(current_result.value);
     std::optional<std::string> previous;
     if(previous_path_) {
-        previous = load_credential(
-            *previous_path_, "Previous GUI Smithproxy runtime credential");
+        previous = std::move(load_credential(
+            *previous_path_, "Previous GUI Smithproxy runtime credential").value);
     }
     if(previous && current && *previous == *current) cleanse_secret(previous);
 
@@ -300,6 +322,16 @@ bool RuntimeCredentialPair::refresh(const bool force) const {
     cleanse_secret(previous_);
     current_ = std::move(current);
     previous_ = std::move(previous);
+    if(current_result.error != load_error_) {
+        if(current_result.error.empty() && !load_error_.empty()) {
+            write_log(LogLevel::Info,
+                "Backend-to-Core runtime credential is readable again");
+        } else if(!current_result.error.empty()) {
+            write_log(LogLevel::Error,
+                "Backend-to-Core authentication unavailable: " + current_result.error);
+        }
+        load_error_ = std::move(current_result.error);
+    }
     return current_.has_value();
 }
 

@@ -38,6 +38,7 @@ private:
     mutable std::mutex mutex_;
     mutable std::optional<std::string> current_;
     mutable std::optional<std::string> previous_;
+    mutable std::string load_error_;
     mutable std::chrono::steady_clock::time_point checked_at_{};
     mutable std::chrono::steady_clock::time_point rejected_checked_at_{};
 };

@@ -1,5 +1,6 @@
 #include "smithproxy_client.hpp"
 
+#include "log.hpp"
 #include "revision.hpp"
 
 #include <curl/curl.h>
@@ -1142,8 +1143,13 @@ void SmithproxyMonitor::run(const std::stop_token stop_token) {
                 next_config_sample = std::chrono::steady_clock::now() + interval;
             }
         }
+        bool authentication_failed = false;
+        bool authentication_restored = false;
+        std::string authentication_detail;
         {
             std::scoped_lock lock(mutex_);
+            const auto previous_state = status_.state;
+            const auto previous_detail = status_.detail;
             latest.total_probes = status_.total_probes + 1U;
             latest.last_success_at = status_.last_success_at;
             latest.consecutive_failures = status_.consecutive_failures + 1U;
@@ -1328,6 +1334,18 @@ void SmithproxyMonitor::run(const std::stop_token stop_token) {
             });
             if (latest.history.size() > 60U) latest.history.erase(latest.history.begin());
             status_ = std::move(latest);
+            const bool diagnostic_changed = status_.state != previous_state ||
+                status_.detail != previous_detail;
+            authentication_failed = diagnostic_changed && status_.state == "unauthorized";
+            authentication_restored = diagnostic_changed && previous_state == "unauthorized" &&
+                status_.state == "ready";
+            if(authentication_failed) authentication_detail = status_.detail;
+        }
+        if(authentication_failed) {
+            write_log(LogLevel::Error,
+                "Backend-to-Core authentication failed: " + authentication_detail);
+        } else if(authentication_restored) {
+            write_log(LogLevel::Info, "Backend-to-Core authentication restored");
         }
         std::unique_lock lock(wakeup_mutex_);
         wakeup_.wait_for(lock, stop_token, std::chrono::seconds(5), [this] {
@@ -1338,6 +1356,12 @@ void SmithproxyMonitor::run(const std::stop_token stop_token) {
 
 SmithproxyStatus SmithproxyMonitor::ping() const {
     const auto started_at = std::chrono::steady_clock::now();
+    if(!config_->api_credential || !config_->api_credential->loaded()) {
+        return probe_result(
+            "unauthorized",
+            "Smithproxy management runtime credential is unavailable; check GUI logs",
+            started_at);
+    }
     std::unique_ptr<CURL, CurlCleanup> curl(curl_easy_init());
     if (!curl) return probe_result("error", "Cannot initialize the Smithproxy HTTP client", started_at);
 
