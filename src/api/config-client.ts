@@ -254,6 +254,8 @@ function safeBoolean(value: unknown, label: string): boolean {
   return value;
 }
 
+export const MAXIMUM_CAPTURE_QUOTA_MIB = 8_796_093_022_207;
+
 function nullableInteger(value: unknown, label: string): number | null {
   return value === null ? null : safeInteger(value, label, Number.MAX_SAFE_INTEGER);
 }
@@ -768,10 +770,10 @@ export function parseConfigSnapshot(value: unknown): ConfigSnapshot {
         httpConnect: rangedInteger(value.settings.ports.http_connect, 'HTTP CONNECT port', 1024, 65535),
       },
       ocspStatusTtl: safeInteger(
-        value.settings.ocsp_status_ttl, 'OCSP status TTL', Number.MAX_SAFE_INTEGER,
+        value.settings.ocsp_status_ttl, 'OCSP status TTL', 2_147_483_647,
       ),
       crlStatusTtl: safeInteger(
-        value.settings.crl_status_ttl, 'CRL status TTL', Number.MAX_SAFE_INTEGER,
+        value.settings.crl_status_ttl, 'CRL status TTL', 2_147_483_647,
       ),
       logging: {
         defaultWritePayload: safeBoolean(
@@ -784,7 +786,7 @@ export function parseConfigSnapshot(value: unknown): ConfigSnapshot {
           value.settings.logging.payload_directory_configured, 'payload directory state',
         ),
         pcapSingleQuota: safeInteger(
-          value.settings.logging.pcap_single_quota, 'single PCAP quota', Number.MAX_SAFE_INTEGER,
+          value.settings.logging.pcap_single_quota, 'single PCAP quota', MAXIMUM_CAPTURE_QUOTA_MIB,
         ),
         level: safeInteger(value.settings.logging.level, 'log level', 8),
         fileConfigured: safeBoolean(value.settings.logging.file_configured, 'log file state'),
@@ -1194,7 +1196,7 @@ export function parseConfigSnapshot(value: unknown): ConfigSnapshot {
         fileSuffix: optionalString(value.captures.local.file_suffix, 'local capture filename suffix', 255),
         format: localFormat as 'pcap_single' | 'pcap' | 'smcap',
         quotaMiB: safeInteger(
-          value.captures.local.quota_mib, 'local capture quota', Number.MAX_SAFE_INTEGER,
+          value.captures.local.quota_mib, 'local capture quota', MAXIMUM_CAPTURE_QUOTA_MIB,
         ),
       },
       remote: {

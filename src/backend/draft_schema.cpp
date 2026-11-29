@@ -404,7 +404,7 @@ Result validate_settings(const std::string_view field, const DraftScalar& value)
         IntegerRule{"socks_port", 1024, 65535}, IntegerRule{"http_connect_port", 1024, 65535},
         IntegerRule{"ssl_ocsp_status_ttl", 0, 2147483647},
         IntegerRule{"ssl_crl_status_ttl", 0, 2147483647},
-        IntegerRule{"write_pcap_single_quota", 0, 9007199254740991LL}, IntegerRule{"log_level", 0, 8},
+        IntegerRule{"write_pcap_single_quota", 0, 8796093022207LL}, IntegerRule{"log_level", 0, 8},
         IntegerRule{"syslog_port", 0, 65535}, IntegerRule{"syslog_facility", 0, 32},
         IntegerRule{"syslog_level", 0, 8}, IntegerRule{"syslog_family", 4, 6},
         IntegerRule{"cli.port", 1024, 65535}, IntegerRule{"cli.ssh.port", 1, 65535},
@@ -556,7 +556,7 @@ Result validate_capture(const std::string_view field, const DraftScalar& value) 
     if (field == "remote.gre_format") {
         return valid(enumerated(value, {"traffic", "pcapng", "spq1"}));
     }
-    if (field == "local.pcap_quota") return valid(bounded_integer(value, 0, 9007199254740991LL));
+    if (field == "local.pcap_quota") return valid(bounded_integer(value, 0, 8796093022207LL));
     if (field == "remote.tun_ttl") return valid(bounded_integer(value, 0, 255));
     constexpr std::array write_only{
         std::string_view{"local.dir"}, std::string_view{"local.file_prefix"},

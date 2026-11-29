@@ -1,7 +1,7 @@
 import {LitElement, css, html, nothing} from 'lit';
 import {customElement, property, state} from 'lit/decorators.js';
 import {keyed} from 'lit/directives/keyed.js';
-import {ApiConfigClient} from './api/config-client';
+import {ApiConfigClient, MAXIMUM_CAPTURE_QUOTA_MIB} from './api/config-client';
 import {isHttpStatusError} from './api/http-error';
 import {
   DraftClient,
@@ -298,7 +298,7 @@ const systemNumericFields = [
   ['http_connect_port', 'port-http-connect', 1024, 65535],
   ['ssl_ocsp_status_ttl', 'ocsp-status-ttl', 0, 2147483647],
   ['ssl_crl_status_ttl', 'crl-status-ttl', 0, 2147483647],
-  ['write_pcap_single_quota', 'logging-pcap-quota', 0, Number.MAX_SAFE_INTEGER],
+  ['write_pcap_single_quota', 'logging-pcap-quota', 0, MAXIMUM_CAPTURE_QUOTA_MIB],
   ['log_level', 'logging-level', 0, 8], ['syslog_port', 'logging-syslog-port', 0, 65535],
   ['syslog_facility', 'logging-syslog-facility', 0, 32],
   ['syslog_level', 'logging-syslog-level', 0, 8],
@@ -8731,9 +8731,9 @@ export class SmithproxyApp extends LitElement {
     if (!['traffic', 'pcapng', 'spq1'].includes(greFormat.value)) {
       return this.rejectConfigurationInput(greFormat, 'GRE payload format', 'is not supported');
     }
-    if (!Number.isSafeInteger(quotaValue) || quotaValue < 0 || quotaValue > Number.MAX_SAFE_INTEGER) {
+    if (!Number.isSafeInteger(quotaValue) || quotaValue < 0 || quotaValue > MAXIMUM_CAPTURE_QUOTA_MIB) {
       return this.rejectConfigurationInput(
-        quota, 'Local quota', `must be a whole number from 0 through ${Number.MAX_SAFE_INTEGER} MiB`,
+        quota, 'Local quota', `must be a whole number from 0 through ${MAXIMUM_CAPTURE_QUOTA_MIB} MiB`,
       );
     }
     if (!Number.isInteger(ttlValue) || ttlValue < 0 || ttlValue > 255) {
@@ -16391,7 +16391,10 @@ export class SmithproxyApp extends LitElement {
           <p>Controls operational logs, syslog delivery, and default payload retention.</p>
           <div class="form-grid">
         ${booleanField('logging-default-payload', 'Default payload capture', settings.logging.defaultWritePayload)}
-        ${numericField('logging-pcap-quota', 'Single PCAP quota', settings.logging.pcapSingleQuota, 0, Number.MAX_SAFE_INTEGER)}
+        ${numericField(
+          'logging-pcap-quota', 'Single PCAP quota (MiB)',
+          settings.logging.pcapSingleQuota, 0, MAXIMUM_CAPTURE_QUOTA_MIB,
+        )}
         ${numericField('logging-level', 'Log level', settings.logging.level, 0, 8)}
         ${booleanField('logging-console', 'Console logging', settings.logging.console)}
         ${numericField('logging-syslog-port', 'Syslog port', settings.logging.syslogPort, 0, 65535)}
@@ -16701,7 +16704,7 @@ export class SmithproxyApp extends LitElement {
           <option value="pcap_single">PCAP single</option><option value="pcap">PCAP</option><option value="smcap">SMCAP</option>
         </select>
         <label for="captures-local-quota">Local quota (MiB)</label>
-        <input id="captures-local-quota" type="number" min="0" max=${String(Number.MAX_SAFE_INTEGER)}
+        <input id="captures-local-quota" type="number" min="0" max=${String(MAXIMUM_CAPTURE_QUOTA_MIB)}
           .value=${String(scalar('captures.local.pcap_quota', captures.local.quotaMiB))}
           .readOnly=${locked('captures.local.pcap_quota')} />
         ${writeOnlyField('local-directory', 'Local directory', captures.local.directoryConfigured)}

@@ -1055,15 +1055,16 @@ ConfigSettingsParseResult parse_config_settings(const std::string_view payload) 
     const auto quic_port = optional_decimal(*value, "quic_port", 443U, 65535U);
     const auto socks_port = optional_decimal(*value, "socks_port", 1080U, 65535U);
     const auto http_connect_port = optional_decimal(*value, "http_connect_port", 3128U, 65535U);
-    constexpr std::uint64_t maximum_json_safe_integer = 9007199254740991ULL;
+    constexpr std::uint64_t maximum_status_ttl = 2147483647ULL;
     const auto ocsp_status_ttl = optional_decimal(
-        *value, "ssl_ocsp_status_ttl", 1800U, maximum_json_safe_integer);
+        *value, "ssl_ocsp_status_ttl", 1800U, maximum_status_ttl);
     const auto crl_status_ttl = optional_decimal(
-        *value, "ssl_crl_status_ttl", 86400U, maximum_json_safe_integer);
+        *value, "ssl_crl_status_ttl", 86400U, maximum_status_ttl);
     const auto default_write_payload = boolean_scalar(*value, "default_write_payload", false);
     const auto payload_directory = bounded_string(*value, "write_payload_dir", maximum_value_length, true);
+    constexpr std::uint64_t maximum_capture_quota_mib = 8796093022207ULL;
     const auto write_pcap_single_quota = optional_decimal(
-        *value, "write_pcap_single_quota", 100U, maximum_json_safe_integer);
+        *value, "write_pcap_single_quota", 100U, maximum_capture_quota_mib);
     const auto log_level = optional_decimal(*value, "log_level", 6U, 8U);
     const auto log_file = bounded_string(*value, "log_file", maximum_value_length, true);
     const auto log_console = boolean_scalar(*value, "log_console", true);
@@ -1595,9 +1596,9 @@ ConfigCapturesParseResult parse_config_captures(const std::string_view payload) 
     const auto configured_local_format = bounded_string(local, "format", 16U, true);
     const auto local_format = configured_local_format && configured_local_format->empty()
         ? std::optional<std::string>{"pcap_single"} : configured_local_format;
-    constexpr std::uint64_t maximum_json_safe_integer = 9007199254740991ULL;
+    constexpr std::uint64_t maximum_capture_quota_mib = 8796093022207ULL;
     const auto local_quota = optional_decimal(
-        local, "pcap_quota", 0U, maximum_json_safe_integer);
+        local, "pcap_quota", 0U, maximum_capture_quota_mib);
     const auto remote_enabled = boolean_scalar(remote, "enabled", false);
     const auto configured_tunnel_type = bounded_string(remote, "tun_type", 16U, true);
     const auto tunnel_type = configured_tunnel_type && configured_tunnel_type->empty()
