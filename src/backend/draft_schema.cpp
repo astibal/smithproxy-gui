@@ -270,7 +270,7 @@ Result validate_signature(const std::string_view field, const DraftScalar& value
         if (*nested == "side") return valid(enumerated(value, {"r", "w"}));
         if (*nested == "type") return valid(enumerated(value, {"regex", "simple"}));
         if (*nested == "bytes_start" || *nested == "bytes_max") {
-            return valid(bounded_integer(value, 0, 9007199254740991LL));
+            return valid(bounded_integer(value, 0, 2147483647));
         }
         if (*nested == "signature") return valid(opaque_text(value, 65536U));
         return Result::UnknownPath;
@@ -574,6 +574,20 @@ Result validate_debug(const std::string_view field, const DraftScalar& value) {
         std::string_view{"log_srclines_always"},
     };
     if (one_of(field, globals)) return valid(boolean(value));
+
+    constexpr std::array boolean_modules{
+        std::string_view{"log.mtrace"}, std::string_view{"log.openssl_mem_dbg"},
+    };
+    if (one_of(field, boolean_modules)) return valid(boolean(value));
+
+    constexpr std::array level_modules{
+        std::string_view{"log.sslcom"}, std::string_view{"log.sslmitmcom"},
+        std::string_view{"log.sslcertstore"}, std::string_view{"log.proxy"},
+        std::string_view{"log.epoll"}, std::string_view{"log.alg_dns"},
+        std::string_view{"log.pkt_dns"},
+    };
+    if (one_of(field, level_modules)) return valid(bounded_integer(value, 0, 10));
+
     if (!field.starts_with("log.") || field.size() <= 4U || field.find('.', 4U) != std::string_view::npos) {
         return Result::UnknownPath;
     }
