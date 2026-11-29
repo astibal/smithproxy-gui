@@ -2619,6 +2619,13 @@ int main() {
     assert(gui_bootstrap.config->smithproxy_cli);
     assert(gui_bootstrap.config->startup_bootstrap);
     assert(gui_bootstrap.config->gateway_credential->loaded());
+    std::filesystem::permissions(
+        gui_config_path, owner_only | std::filesystem::perms::group_write,
+        std::filesystem::perm_options::replace);
+    assert(!parse_gui_config_file(gui_config_path, "/srv/gui").config);
+    std::filesystem::permissions(
+        gui_config_path, owner_only,
+        std::filesystem::perm_options::replace);
     {
         const std::string rotated = "rotated-api-token-0123456789abcdef";
         const std::string previous = "boot-api-token-0123456789abcdef0";

@@ -111,8 +111,10 @@ std::optional<std::string> unknown_member(
     return std::nullopt;
 }
 
-// Opens a runtime credential without following links and rejects permissions
-// that would let another local account replace or read the secret.
+// Opens bootstrap material without following links. Secret files must belong
+// to this process or one of its trusted groups. Public configuration and CA
+// files may be owned by the Core process that publishes them, but must not be
+// writable by group members or other local accounts.
 ProtectedFileResult read_protected_file(
     const std::filesystem::path& path, const std::string_view label,
     const std::size_t maximum_size = 4096U, const bool secret = true) {
@@ -135,14 +137,18 @@ ProtectedFileResult read_protected_file(
         ::close(descriptor);
         return {std::nullopt, std::string(label) + " metadata is not readable"};
     }
-    const bool trusted_owner = metadata.st_uid == ::geteuid() ||
-        (!secret && metadata.st_uid == 0U) || (secret && trusted_group(metadata.st_gid));
+    const bool trusted_secret_owner = !secret || metadata.st_uid == ::geteuid() ||
+        trusted_group(metadata.st_gid);
+    const bool untrusted_owner = !trusted_secret_owner;
     const bool unsafe_mode = secret ? (metadata.st_mode & 0027) != 0 : (metadata.st_mode & 0022) != 0;
-    if (!S_ISREG(metadata.st_mode) || !trusted_owner || unsafe_mode ||
-        metadata.st_size <= 0 || static_cast<std::uintmax_t>(metadata.st_size) > maximum_size) {
+    const bool regular_file = S_ISREG(metadata.st_mode);
+    const bool valid_size = metadata.st_size > 0 &&
+        static_cast<std::uintmax_t>(metadata.st_size) <= maximum_size;
+    if (!regular_file || untrusted_owner || unsafe_mode || !valid_size) {
         ::close(descriptor);
         return {std::nullopt, std::string(label) +
-            (secret ? " must be a trusted 0600/0640 regular file" : " must be a trusted non-writable regular file")};
+            (secret ? " must be a trusted 0600/0640 regular file" :
+                      " must be a readable regular file without group or other write access")};
     }
     std::string value(static_cast<std::size_t>(metadata.st_size), '\0');
     std::size_t offset = 0U;
