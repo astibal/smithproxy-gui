@@ -275,16 +275,19 @@ describe('ApiConfigClient', () => {
     ]);
     expect(snapshot.presentCollections).toContain('script_profiles');
     expect(parseConfigSnapshot({
-      ...liveSnapshot, unmapped_sections: ['future_access_policy'],
-    }).unmappedSections).toEqual(['future_access_policy']);
+      ...liveSnapshot, unmapped_sections: ['future_access_policy', '*_internal_*'],
+    }).unmappedSections).toEqual(['future_access_policy', '*_internal_*']);
     expect(parseConfigSnapshot({
-      ...liveSnapshot, unmapped_paths: ['settings.future_control', 'networking.bypass[].label'],
-    }).unmappedPaths).toEqual(['settings.future_control', 'networking.bypass[].label']);
+      ...liveSnapshot,
+      unmapped_paths: ['settings.future_control', 'networking.bypass[].label', 'vendor path[*]'],
+    }).unmappedPaths).toEqual([
+      'settings.future_control', 'networking.bypass[].label', 'vendor path[*]',
+    ]);
     expect(() => parseConfigSnapshot({
-      ...liveSnapshot, unmapped_sections: ['unsafe section'],
+      ...liveSnapshot, unmapped_sections: ['duplicate', 'duplicate'],
     })).toThrow('Invalid unmapped configuration sections');
     expect(() => parseConfigSnapshot({
-      ...liveSnapshot, unmapped_paths: ['settings.bad field'],
+      ...liveSnapshot, unmapped_paths: ['duplicate.path', 'duplicate.path'],
     })).toThrow('Invalid unmapped configuration paths');
     expect(parseConfigSnapshot({
       ...liveSnapshot,
