@@ -46,10 +46,6 @@ NETWORKING_FIELDS = {
         "mark", "mask", "blackhole_max_ttl_ms",
 }
 
-NETWORKING_EDITABLE_FIELDS = NETWORKING_FIELDS - {
-    "table", "control_socket", "tenant_index", "tenant_ranges",
-}
-
 FULL_TYPED_FIELDS = {
     "settings": {
         "accept_tproxy", "accept_redirect", "accept_socks", "accept_http_connect",
@@ -65,7 +61,10 @@ FULL_TYPED_FIELDS = {
         "certs_path", "certs_ca_key_password", "certs_ctlog", "ca_bundle_path",
         "ca_bundle_file", "custom_cert_fallback_dir", "admin", "tuning",
         "interfaces.match.if_name", "interfaces.match.if_address", "interfaces.role", "messages_dir",
-        "write_payload_file_prefix", "write_payload_file_suffix", "cli", "web_rating",
+        "write_payload_file_prefix", "write_payload_file_suffix",
+        "cli.port", "cli.address", "cli.bind_interface", "cli.enable_password",
+        "cli.ssh.enabled", "cli.ssh.address", "cli.ssh.port", "cli.ssh.bind_interface",
+        "web_rating",
         "tpool_log", "socks", "http_connect", "ssl_autodetect_harder", "ssl_use_ktls", "nameservers",
         "http_api", "webhook",
     },
@@ -139,11 +138,12 @@ FULL_TYPED_FIELDS = {
         "gateway.credential_rotation_seconds", "gateway.credential_overlap_seconds",
     },
     "administrators": {"name", "enabled", "password_write_only"},
+    "networking": NETWORKING_FIELDS,
 }
 
-FULL_READ_FIELDS = {"networking": NETWORKING_FIELDS}
+FULL_READ_FIELDS = {}
 
-PARTIAL_EDIT_FIELDS = {"networking": NETWORKING_EDITABLE_FIELDS}
+PARTIAL_EDIT_FIELDS = {}
 
 PARTIAL_FIELDS = {}
 

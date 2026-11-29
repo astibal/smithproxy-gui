@@ -182,6 +182,7 @@ describe('SystemClient', () => {
   it('loads and validates the trusted gateway session', async () => {
     const fetcher = vi.fn(async () => jsonResponse({
       mode: 'gateway', authenticated: true, administrator: null, administrators_configured: false,
+      pam_login_available: false,
       enrollment_ready: false,
       initial_enrollment_ready: false,
     }));
@@ -189,6 +190,7 @@ describe('SystemClient', () => {
 
     await expect(client.authSession()).resolves.toEqual({
       mode: 'gateway', authenticated: true, administrator: null, administratorsConfigured: false,
+      pamLoginAvailable: false,
       enrollmentReady: false,
       initialEnrollmentReady: false,
     });
@@ -200,7 +202,8 @@ describe('SystemClient', () => {
   it('rejects contradictory or malformed gateway sessions', async () => {
     const client = new SystemClient('/api/v1', '/', async () =>
       jsonResponse({mode: 'standalone', authenticated: true, administrator: null,
-        administrators_configured: true, enrollment_ready: true, initial_enrollment_ready: false}));
+        administrators_configured: true, pam_login_available: true,
+        enrollment_ready: true, initial_enrollment_ready: false}));
     await expect(client.authSession()).rejects.toThrow('Invalid gateway session response');
 
     const malformed = new SystemClient('/api/v1', '/', async () =>
@@ -252,7 +255,6 @@ describe('SystemClient', () => {
     const responses = [
       {
         state: 'ready', revision, content_hash: contentHash, restart_required: false,
-        authentication: {socket_enabled: true, socket_path: '/run/smithproxy/admin-auth.sock'},
         administrators: [
           {name: 'security-admin', enabled: true},
           {name: 'disabled-admin', enabled: false},
@@ -266,8 +268,6 @@ describe('SystemClient', () => {
         content_hash: contentHash, changed: true, restart_required: false},
       {state: 'removed', administrator: 'operations-admin', revision,
         content_hash: contentHash, changed: true, restart_required: false},
-      {state: 'authentication_changed', revision,
-        content_hash: contentHash, changed: true, restart_required: true},
     ];
     const fetcher = vi.fn(async () => jsonResponse(responses.shift()));
     const client = new SystemClient('/api/v1', '/', fetcher);
@@ -291,10 +291,6 @@ describe('SystemClient', () => {
     await expect(client.removeAdministrator(
       'operations-admin', revision, contentHash,
     )).resolves.toMatchObject({state: 'removed'});
-    await expect(client.setAdministratorAuthentication(
-      true, '/run/smithproxy/admin-auth-next.sock', revision, contentHash,
-    )).resolves.toMatchObject({state: 'authentication_changed', restartRequired: true});
-
     expect(fetcher).toHaveBeenNthCalledWith(
       1, '/api/v1/admin/administrators', expect.objectContaining({credentials: 'same-origin'}));
     for (let index = 2; index <= 5; index += 1) {
@@ -308,14 +304,6 @@ describe('SystemClient', () => {
           }),
         }));
     }
-    expect(fetcher).toHaveBeenNthCalledWith(
-      6, '/api/v1/admin/authentication', expect.objectContaining({
-        method: 'POST', credentials: 'same-origin',
-        body: JSON.stringify({
-          socket_enabled: true,
-          socket_path: '/run/smithproxy/admin-auth-next.sock',
-        }),
-      }));
   });
 
   it('loads and validates the monitoring snapshot', async () => {
@@ -1148,11 +1136,13 @@ describe('SystemClient', () => {
 
   it('loads and serializes typed GUI bootstrap configuration without credential values', async () => {
     const fetcher = vi.fn(async () => jsonResponse({
-      state: 'ready', schema_version: 5, restart_required: false,
+      state: 'ready', schema_version: 6, restart_required: false,
       active_backend: {bind_address: '127.0.0.1', port: 18082, base_path: '/smithproxy-gui'},
       active_runtime: {
+        smithproxy_api_credential_configured: true,
         smithproxy_api_credential_loaded: true,
         previous_smithproxy_api_credential_loaded: true,
+        browser_gateway_credential_configured: true,
         browser_gateway_credential_loaded: true,
         previous_browser_gateway_credential_loaded: false,
         cli_broker_configured: true,
@@ -1176,11 +1166,13 @@ describe('SystemClient', () => {
     const client = new SystemClient('/api/v1', '/', fetcher);
     const value = await client.guiConfiguration();
     expect(value).toMatchObject({
-      state: 'ready', restartRequired: false, backend: {port: 18082},
+      state: 'ready', schemaVersion: 6, restartRequired: false, backend: {port: 18082},
       activeBackend: {port: 18082},
       activeRuntime: {
+        smithproxyApiCredentialConfigured: true,
         smithproxyApiCredentialLoaded: true,
         previousSmithproxyApiCredentialLoaded: true,
+        browserGatewayCredentialConfigured: true,
         browserGatewayCredentialLoaded: true,
         previousBrowserGatewayCredentialLoaded: false,
         cliBrokerConfigured: true,
@@ -1259,12 +1251,15 @@ describe('SystemClient', () => {
     }));
     await expect(malformed.guiConfiguration()).rejects.toThrow('backend configuration');
     const future = new SystemClient('/api/v1', '/', async () => jsonResponse({
-      state: 'ready', schema_version: 6, restart_required: true,
+      state: 'ready', schema_version: 7, restart_required: true,
     }));
     await expect(future.guiConfiguration()).rejects.toThrow('Unsupported GUI configuration schema');
     const malformedRuntime = new SystemClient('/api/v1', '/', async () => jsonResponse({
       state: 'absent', restart_required: true,
-      active_runtime: {smithproxy_api_credential_loaded: 'yes'},
+      active_runtime: {
+        smithproxy_api_credential_configured: true,
+        smithproxy_api_credential_loaded: 'yes',
+      },
     }));
     await expect(malformedRuntime.guiConfiguration()).rejects.toThrow('active runtime');
   });
@@ -1303,6 +1298,12 @@ describe('SystemClient', () => {
     })).toEqual({
       field: 'smithproxy.apiTokenFile',
       message: 'Smithproxy API token file must use an absolute safe path.',
+    });
+    expect(guiBootstrapConfigurationIssue({
+      ...valid, gateway: {...valid.gateway, rotationSeconds: 0},
+    })).toEqual({
+      field: 'gateway.rotationSeconds',
+      message: 'Credential timing must use 1 through 31536000 seconds.',
     });
     expect(validateGuiBootstrapConfiguration({
       ...valid, smithproxy: {

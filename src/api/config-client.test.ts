@@ -1,5 +1,9 @@
 import {describe, expect, it, vi} from 'vitest';
-import {ApiConfigClient, parseConfigSnapshot} from './config-client';
+import {
+  ApiConfigClient,
+  MAXIMUM_CAPTURE_QUOTA_MIB,
+  parseConfigSnapshot,
+} from './config-client';
 
 const liveSnapshot = {
   state: 'ready',
@@ -108,7 +112,8 @@ const liveSnapshot = {
       {id: 'interface-role-1', if_name: 'wan0', if_address: '', role: 'Outside'},
     ],
     present_groups: [
-      'cli', 'web_rating', 'admin', 'tuning', 'socks', 'http_connect', 'http_api', 'webhook',
+      'cli', 'cli.ssh', 'web_rating', 'admin', 'tuning', 'socks', 'http_connect', 'http_api',
+      'webhook',
     ],
     accept_tproxy: true, accept_redirect: true, accept_socks: false,
     accept_http_connect: true, accept_api: true,
@@ -139,7 +144,11 @@ const liveSnapshot = {
       messages_directory_configured: true, messages_directory: '/etc/smithproxy/messages',
       payload_file_prefix_configured: false, payload_file_prefix: '',
       payload_file_suffix_configured: false, payload_file_suffix: '',
-      cli_port: 50000, cli_password_configured: false, cli_password: '',
+      cli_port: 50000, cli_address: '127.0.0.1',
+      cli_bind_interface_configured: false, cli_bind_interface: '',
+      cli_password_configured: false, cli_password: '',
+      cli_ssh_enabled: false, cli_ssh_address: '127.0.0.1', cli_ssh_port: 2200,
+      cli_ssh_bind_interface_configured: false, cli_ssh_bind_interface: '',
       web_rating_key_configured: false, web_rating_key: '',
       admin_group_configured: true, admin_group: 'smithproxy-admin',
       tuning: {
@@ -261,7 +270,8 @@ describe('ApiConfigClient', () => {
       networking: {...liveSnapshot.networking, interfaces: [], tenant_index: 0, tenant_ranges: []},
     }).networking).toMatchObject({interfaces: [], tenantIndex: 0, tenantRanges: []});
     expect(snapshot.settings?.presentGroups).toEqual([
-      'cli', 'web_rating', 'admin', 'tuning', 'socks', 'http_connect', 'http_api', 'webhook',
+      'cli', 'cli.ssh', 'web_rating', 'admin', 'tuning', 'socks', 'http_connect', 'http_api',
+      'webhook',
     ]);
     expect(snapshot.presentCollections).toContain('script_profiles');
     expect(parseConfigSnapshot({
@@ -356,7 +366,9 @@ describe('ApiConfigClient', () => {
       crlStatusTtl: 86400,
       logging: {level: 6, pcapSingleQuota: 100, syslogFamily: 4},
       auxiliary: {
-        cliPort: 50000, socksAsyncDns: true, udpQuickPorts: ['0'],
+        cliPort: 50000, cliAddress: '127.0.0.1', cliSshEnabled: false,
+        cliSshAddress: '127.0.0.1', cliSshPort: 2200,
+        socksAsyncDns: true, udpQuickPorts: ['0'],
         socksProxyAuthorization: false, httpConnectProxyAuthorization: true,
       },
       nameservers: ['192.0.2.53', '2001:db8::53'],
@@ -392,6 +404,12 @@ describe('ApiConfigClient', () => {
           {id: 'default-source-ports', priority: 10, value: [], active: false},
           {id: 'restricted-source-ports', priority: 20, value: ['https'], active: true},
         ], editable: false,
+      }, {
+        path: 'networking.table', persistent_value: 'smithproxy_networkd',
+        effective_value: 'smithproxy_networkd',
+        layers: [{
+          id: 'networkd-runtime', priority: null, value: 'smithproxy_networkd', active: true,
+        }], editable: false,
       }],
     });
     expect(augmented.valueOrigins[0]).toMatchObject({
@@ -411,6 +429,9 @@ describe('ApiConfigClient', () => {
     expect(augmented.valueOrigins[2]).toMatchObject({
       path: 'policy.[0].sport', persistentValue: [], effectiveValue: ['https'],
     });
+    expect(augmented.valueOrigins[3]).toMatchObject({
+      path: 'networking.table', persistentValue: 'smithproxy_networkd', editable: false,
+    });
     expect(fetcher).toHaveBeenCalledWith(
       '/ws001/smithproxy-gui/api/v1/config/snapshot',
       expect.objectContaining({cache: 'no-store', credentials: 'same-origin', redirect: 'error'}),
@@ -422,36 +443,63 @@ describe('ApiConfigClient', () => {
       ...liveSnapshot,
       settings: {
         ...liveSnapshot.settings,
-        ocsp_status_ttl: Number.MAX_SAFE_INTEGER,
-        crl_status_ttl: Number.MAX_SAFE_INTEGER,
+        ocsp_status_ttl: 2_147_483_647,
+        crl_status_ttl: 2_147_483_647,
         ports: {
           plaintext: 1024, tls: 65535, udp: 1024, dtls: 65535,
           quic: 1, socks: 1024, http_connect: 65535,
         },
         logging: {
           ...liveSnapshot.settings.logging,
-          pcap_single_quota: Number.MAX_SAFE_INTEGER,
+          pcap_single_quota: MAXIMUM_CAPTURE_QUOTA_MIB,
           level: 8,
           syslog_facility: 32,
           syslog_level: 8,
         },
-        auxiliary: {...liveSnapshot.settings.auxiliary, cli_port: 1024},
-        http_api: {...liveSnapshot.settings.http_api, port: 65535},
+        auxiliary: {
+          ...liveSnapshot.settings.auxiliary,
+          cli_port: 1024,
+          tuning: {
+            ...liveSnapshot.settings.auxiliary.tuning,
+            host_open_timeout: 65_535,
+            host_idle_timeout: 65_535,
+            neighbor_cache_size: 2_147_483_647,
+          },
+        },
+        http_api: {...liveSnapshot.settings.http_api, key_timeout: 4_294_967_295, port: 65535},
+        webhook: {
+          ...liveSnapshot.settings.webhook,
+          ping_interval: 2_147_483_647,
+          nbr_update_interval: 2_147_483_647,
+          nbr_tag_refresh_age: 2_147_483_647,
+        },
       },
       captures: {
         ...liveSnapshot.captures,
-        local: {...liveSnapshot.captures.local, quota_mib: Number.MAX_SAFE_INTEGER},
+        local: {...liveSnapshot.captures.local, quota_mib: MAXIMUM_CAPTURE_QUOTA_MIB},
       },
     });
     expect(boundary.settings).toMatchObject({
       ports: {plaintext: 1024, tls: 65535, quic: 1},
-      ocspStatusTtl: Number.MAX_SAFE_INTEGER,
-      crlStatusTtl: Number.MAX_SAFE_INTEGER,
-      logging: {pcapSingleQuota: Number.MAX_SAFE_INTEGER, level: 8, syslogFacility: 32},
-      auxiliary: {cliPort: 1024},
-      httpApi: {port: 65535},
+      ocspStatusTtl: 2_147_483_647,
+      crlStatusTtl: 2_147_483_647,
+      logging: {pcapSingleQuota: MAXIMUM_CAPTURE_QUOTA_MIB, level: 8, syslogFacility: 32},
+      auxiliary: {
+        cliPort: 1024,
+        tuning: {
+          hostOpenTimeout: 65_535,
+          hostIdleTimeout: 65_535,
+          neighborCacheSize: 2_147_483_647,
+        },
+      },
+      httpApi: {keyTimeout: 4_294_967_295, port: 65535},
+      webhook: {
+        pingInterval: 2_147_483_647,
+        neighborUpdateInterval: 2_147_483_647,
+        neighborTagRefreshAge: 2_147_483_647,
+      },
     });
-    expect(boundary.captures?.local.quotaMiB).toBe(Number.MAX_SAFE_INTEGER);
+    expect(boundary.captures?.local.quotaMiB).toBe(MAXIMUM_CAPTURE_QUOTA_MIB);
 
     const invalidSettings = [
       {
@@ -503,16 +551,44 @@ describe('ApiConfigClient', () => {
     }
     expect(() => parseConfigSnapshot({
       ...liveSnapshot,
+      settings: {...liveSnapshot.settings, ocsp_status_ttl: 2_147_483_648},
+    })).toThrow('Invalid OCSP status TTL');
+    expect(() => parseConfigSnapshot({
+      ...liveSnapshot,
       settings: {
         ...liveSnapshot.settings,
-        logging: {...liveSnapshot.settings.logging, pcap_single_quota: Number.MAX_SAFE_INTEGER + 1},
+        auxiliary: {
+          ...liveSnapshot.settings.auxiliary,
+          tuning: {...liveSnapshot.settings.auxiliary.tuning, host_open_timeout: 65_536},
+        },
+      },
+    })).toThrow('Invalid host open timeout');
+    expect(() => parseConfigSnapshot({
+      ...liveSnapshot,
+      settings: {
+        ...liveSnapshot.settings,
+        http_api: {...liveSnapshot.settings.http_api, key_timeout: 4_294_967_296},
+      },
+    })).toThrow('Invalid API key timeout');
+    expect(() => parseConfigSnapshot({
+      ...liveSnapshot,
+      settings: {
+        ...liveSnapshot.settings,
+        webhook: {...liveSnapshot.settings.webhook, ping_interval: 2_147_483_648},
+      },
+    })).toThrow('Invalid webhook ping interval');
+    expect(() => parseConfigSnapshot({
+      ...liveSnapshot,
+      settings: {
+        ...liveSnapshot.settings,
+        logging: {...liveSnapshot.settings.logging, pcap_single_quota: MAXIMUM_CAPTURE_QUOTA_MIB + 1},
       },
     })).toThrow('Invalid single PCAP quota');
     expect(() => parseConfigSnapshot({
       ...liveSnapshot,
       captures: {
         ...liveSnapshot.captures,
-        local: {...liveSnapshot.captures.local, quota_mib: Number.MAX_SAFE_INTEGER + 1},
+        local: {...liveSnapshot.captures.local, quota_mib: MAXIMUM_CAPTURE_QUOTA_MIB + 1},
       },
     })).toThrow('Invalid local capture quota');
   });

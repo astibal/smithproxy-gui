@@ -105,6 +105,7 @@ type MockState = {
   gatewayAuthenticated?: boolean;
   gatewayAdministrator?: string | null;
   administratorsConfigured?: boolean;
+  pamLoginAvailable?: boolean;
   enrollmentReady?: boolean;
   initialEnrollmentReady?: boolean;
   forceManagementCapabilities?: boolean;
@@ -333,6 +334,7 @@ async function mockSystemApi(
       authenticated: state.gatewayAuthenticated ?? true,
       administrator: state.gatewayAdministrator ?? null,
       administrators_configured: state.administratorsConfigured ?? false,
+      pam_login_available: state.pamLoginAvailable ?? false,
       enrollment_ready: state.enrollmentReady ?? state.initialEnrollmentReady ?? false,
       initial_enrollment_ready: state.initialEnrollmentReady ?? false,
     }});
@@ -7459,6 +7461,26 @@ test('blocks initial enrollment until the core publication preflight is ready', 
   await expect(page.getByText('Use 14 to 1024 characters for this managed administrator.')).toBeVisible();
 });
 
+test('offers PAM login before managed administrator enrollment', async ({page}) => {
+  const state: MockState = {
+    smithproxy: 'ready', gatewayMode: 'standalone', gatewayAuthenticated: false,
+    administratorsConfigured: false, pamLoginAvailable: true, enrollmentReady: true,
+  };
+  await mockSystemApi(page, state);
+  await page.goto('/');
+
+  await expect(page.getByRole('heading', {name: 'Administrator login'})).toBeVisible();
+  await expect(page.getByRole('button', {
+    name: 'Create managed administrator with CLI token',
+  })).toBeVisible();
+
+  await page.getByRole('button', {
+    name: 'Create managed administrator with CLI token',
+  }).click();
+  await expect(page.getByRole('heading', {name: 'Administrator enrollment'})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Back to sign in'})).toBeVisible();
+});
+
 test('recovers standalone access with a privilege-15 CLI enrollment token', async ({page}) => {
   const state: MockState = {
     smithproxy: 'ready', gatewayMode: 'standalone', gatewayAuthenticated: false,
@@ -8128,7 +8150,7 @@ test('projects pending listener settings into Network and opens their real edito
   await expect(editor.getByLabel('Require SOCKS authentication')).toHaveValue('true');
 });
 
-test('edits live-safe Networkd policy while protecting restart-only identity', async ({page}) => {
+test('edits the complete Networkd configuration through one controlled draft', async ({page}) => {
   const state: MockState = {
     smithproxy: 'ready', commitReady: true, draftMutationBatches: [],
   };
@@ -8148,13 +8170,26 @@ test('edits live-safe Networkd policy while protecting restart-only identity', a
   await expect(summary.getByRole('row', {name: /Current interface match/u})).not.toContainText('wan0');
   await summary.getByRole('button', {name: 'Edit interception'}).click();
   const editor = page.getByRole('dialog', {name: 'Edit Network interception'});
-  await expect(editor.locator('.scope-note').filter({hasText: 'restart-only identity'})).toBeVisible();
-  await expect(editor.getByLabel('Table name')).toHaveAttribute('readonly', '');
-  await expect(editor.getByLabel('Control socket override')).toHaveAttribute('readonly', '');
-  await expect(editor.getByLabel('Tenant index')).toHaveAttribute('readonly', '');
+  await expect(editor.locator('.scope-note').filter({hasText: 'controlled Networkd restart'})).toBeVisible();
+  await editor.getByLabel('Table name').fill('edge-networkd');
+  await editor.getByRole('button', {name: 'Save to draft'}).click();
+  await expect(editor.getByText(/letters, numbers, or underscores/u)).toBeVisible();
+  await expect.poll(() => state.draftMutationBatches).toHaveLength(0);
+  await editor.getByLabel('Table name').fill('edge_networkd');
+  await editor.getByLabel('Control socket override').fill('relative.sock');
+  await editor.getByRole('button', {name: 'Save to draft'}).click();
+  await expect(editor.getByText(/must be empty or an absolute path/u)).toBeVisible();
+  await expect.poll(() => state.draftMutationBatches).toHaveLength(0);
+  await editor.getByLabel('Control socket override').fill('/run/smithproxy-networkd/edge.sock');
+  await editor.getByLabel('Tenant index').fill('7');
   const tenantRanges = editor.getByRole('group', {name: 'Tenant ranges'});
-  await expect(tenantRanges.getByRole('textbox').first()).toHaveAttribute('readonly', '');
-  await expect(tenantRanges.getByRole('button', {name: 'Add tenant range'})).toBeDisabled();
+  await tenantRanges.getByRole('textbox').first().fill('not-a-network');
+  await editor.getByRole('button', {name: 'Save to draft'}).click();
+  await expect(editor.getByText(/must be an IPv4 or IPv6 network in CIDR notation/u)).toBeVisible();
+  await expect.poll(() => state.draftMutationBatches).toHaveLength(0);
+  await tenantRanges.getByRole('textbox').first().fill('10.7.0.0/16');
+  await tenantRanges.getByRole('button', {name: 'Add tenant range'}).click();
+  await tenantRanges.getByRole('textbox').nth(1).fill('2001:db8:7::/48');
   await editor.getByRole('button', {name: 'Default routes (+)', exact: true}).click();
   const interfaces = editor.getByRole('group', {name: 'Interface selectors'});
   await expect(interfaces.getByRole('textbox')).toHaveValue('+');
@@ -8191,17 +8226,15 @@ test('edits live-safe Networkd policy while protecting restart-only identity', a
 
   await expect.poll(() => state.draftMutationBatches).toHaveLength(1);
   expect(state.draftMutationBatches![0]).toEqual(expect.arrayContaining([
+    {path: 'networking.table', value: 'edge_networkd'},
+    {path: 'networking.control_socket', value: '/run/smithproxy-networkd/edge.sock'},
+    {path: 'networking.tenant_index', value: 7},
+    {path: 'networking.tenant_ranges', value: ['10.7.0.0/16', '2001:db8:7::/48']},
     {path: 'networking.placement', value: 'after'},
     {path: 'networking.interfaces', value: ['lan0', 'wan0']},
     {path: 'networking.tcp_ports', value: [80, 8080]},
     {path: 'networking.routing_table', value: 1000},
     {path: 'networking.bypass.[0].port', value: 8443},
-  ]));
-  expect(state.draftMutationBatches![0]).not.toEqual(expect.arrayContaining([
-    expect.objectContaining({path: 'networking.table'}),
-    expect.objectContaining({path: 'networking.control_socket'}),
-    expect.objectContaining({path: 'networking.tenant_index'}),
-    expect.objectContaining({path: 'networking.tenant_ranges'}),
   ]));
   await expect(summary.getByRole('row', {name: /Firewall table/u})).toContainText(
     'after existing rules',

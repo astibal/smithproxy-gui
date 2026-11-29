@@ -284,7 +284,6 @@ POST /api/v1/admin/administrators/create
 POST /api/v1/admin/administrators/password
 POST /api/v1/admin/administrators/enabled
 POST /api/v1/admin/administrators/remove
-POST /api/v1/admin/authentication
 GET  /api/v1/config/archive
 GET  /api/v1/config/archive/download?version=current|previous
 GET  /api/v1/config/archive/resource?path=...

@@ -76,6 +76,7 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
     administrator_login_requests = 0
     administrator_logout_requests = 0
     administrator_inventory_status = 200
+    pam_login_available = False
     revision_requests = 0
     state_requests = 0
     state_status = 200
@@ -238,6 +239,7 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
                     "socket_enabled": True,
                     "socket_path": "/run/smithproxy/admin-auth.sock",
                 },
+                "pam_login_available": FakeSmithproxy.pam_login_available,
                 "administrators": [
                     {"name": name, "enabled": record["enabled"]}
                     for name, record in FakeSmithproxy.administrators.items()
@@ -604,28 +606,6 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
         self.wfile.write(json.dumps({"success": {section: value}}).encode())
 
     def do_PUT(self):
-        if self.path == "/api/admin/authentication":
-            document = json.loads(
-                self.rfile.read(int(self.headers.get("Content-Length", "0"))))
-            valid_precondition = (
-                self.headers.get("X-Smithproxy-Expected-Revision") ==
-                FakeSmithproxy.config_revision and
-                self.headers.get("X-Smithproxy-Archive-SHA256") ==
-                FakeSmithproxy.archive_hash)
-            if not valid_precondition or set(document) != {"socket_enabled", "socket_path"}:
-                self.send_error(409)
-                return
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps({
-                "state": "authentication_changed",
-                "revision": FakeSmithproxy.config_revision,
-                "content_hash": FakeSmithproxy.archive_hash,
-                "changed": True,
-                "restart_required": True,
-            }).encode())
-            return
         if self.path == "/api/admin/administrators/password":
             self.administrator_mutation(
                 {"name": "operations-admin", "password": "rotated secure password"},
@@ -828,6 +808,7 @@ def main() -> int:
         assert json.loads(body) == {
             "mode": "standalone", "authenticated": False, "administrator": None,
             "administrators_configured": False, "enrollment_ready": False,
+            "pam_login_available": False,
             "initial_enrollment_ready": False}
         assert request(port, "/ws001/smithproxy-gui/api/v1/config/snapshot")[0] == 401
 
@@ -908,6 +889,7 @@ def main() -> int:
             assert json.loads(body) == {
                 "mode": "standalone", "authenticated": False,
                 "administrators_configured": False,
+                "pam_login_available": False,
                 "enrollment_ready": True,
                 "initial_enrollment_ready": True,
                 "administrator": None,
@@ -961,6 +943,7 @@ def main() -> int:
             assert json.loads(body) == {
                 "mode": "standalone", "authenticated": True,
                 "administrators_configured": True,
+                "pam_login_available": False,
                 "enrollment_ready": True,
                 "initial_enrollment_ready": False,
                 "administrator": "security-admin",
@@ -1311,8 +1294,16 @@ def main() -> int:
                 "payload_file_suffix_configured": True,
                 "payload_file_suffix": "private-suffix",
                 "cli_port": 50000,
+                "cli_address": "127.0.0.1",
+                "cli_bind_interface_configured": False,
+                "cli_bind_interface": "",
                 "cli_password_configured": True,
-                "cli_password": "private-cli-password",
+                "cli_password": "",
+                "cli_ssh_enabled": False,
+                "cli_ssh_address": "127.0.0.1",
+                "cli_ssh_port": 2200,
+                "cli_ssh_bind_interface_configured": False,
+                "cli_ssh_bind_interface": "",
                 "web_rating_key_configured": True,
                 "web_rating_key": "private-rating-key",
                 "admin_group_configured": True,
@@ -1411,7 +1402,7 @@ def main() -> int:
             # complete editable configuration, including configured secrets.
             assert b"backend-secret-value" in config_body
             assert b"private-ca-password" in config_body
-            assert b"private-cli-password" in config_body
+            assert b"private-cli-password" not in config_body
             assert b"private-rating-key" in config_body
             assert b"192.0.2.77" in config_body
             assert b"private-api0" in config_body
@@ -1488,6 +1479,7 @@ def main() -> int:
             assert json.loads(body) == {
                 "mode": "gateway", "authenticated": False, "administrator": None,
                 "administrators_configured": True, "enrollment_ready": False,
+                "pam_login_available": False,
                 "initial_enrollment_ready": False}
             status, _, body = request(
                 configured_port, "/api/v1/auth/session", headers=gateway_headers)
@@ -1495,6 +1487,7 @@ def main() -> int:
             assert json.loads(body) == {
                 "mode": "gateway", "authenticated": True, "administrator": None,
                 "administrators_configured": True, "enrollment_ready": False,
+                "pam_login_available": False,
                 "initial_enrollment_ready": False}
 
             status, _, body = request(
@@ -1509,6 +1502,7 @@ def main() -> int:
                     "socket_enabled": True,
                     "socket_path": "/run/smithproxy/admin-auth.sock",
                 },
+                "pam_login_available": False,
                 "administrators": [
                     {"name": "security-admin", "enabled": True},
                     {"name": "disabled-admin", "enabled": False},
@@ -1546,15 +1540,6 @@ def main() -> int:
                 assert response["state"] == expected_state
                 assert response["administrator"] == "operations-admin"
                 assert response["changed"] is True
-
-            status, _, body = request(
-                configured_port, "/api/v1/admin/authentication", "POST",
-                administrator_headers, json.dumps({
-                    "socket_enabled": True,
-                    "socket_path": "/run/smithproxy/admin-auth-next.sock",
-                }))
-            assert status == 200, body
-            assert json.loads(body)["state"] == "authentication_changed"
 
             # A launcher-bootstrapped GUI can create its first persistent
             # gui.cfg through Smithproxy core. Absence is not treated as an

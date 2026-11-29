@@ -7,7 +7,7 @@ describe('persistent configuration values', () => {
     const snapshot = await new ConfigFixtureClient().loadSnapshot();
     const values = persistentConfigurationValues(snapshot);
 
-    expect(values.size).toBe(313);
+    expect(values.size).toBe(319);
     expect(values.get('policy.[0].src')).toEqual(['office-net']);
     expect(values.get('address_objects.[0].value')).toBe('10.20.0.0/16');
     expect(values.get('content_profiles.[0].write_limit_client')).toBe(0);
@@ -26,6 +26,9 @@ describe('persistent configuration values', () => {
     expect(values.get('settings.extended_local_destination_protection')).toBe(true);
     expect(values.get('settings.socks.proxy_authorization')).toBe(false);
     expect(values.get('settings.http_connect.proxy_authorization')).toBe(false);
+    expect(values.get('settings.cli.address')).toBe('127.0.0.1');
+    expect(values.get('settings.cli.ssh.enabled')).toBe(false);
+    expect(values.get('settings.cli.ssh.port')).toBe(2200);
     expect(values.get('settings.nameservers')).toEqual(['192.0.2.53', '2001:db8::53']);
     expect(values.get('settings.custom_cert_fallback_dir'))
       .toBe('/var/lib/smithproxy/custom-certs');

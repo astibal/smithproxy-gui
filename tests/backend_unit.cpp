@@ -738,16 +738,16 @@ int main() {
     assert(validate_draft_schema({"networking.bypass.[0].port", std::int64_t{-1}}) ==
            DraftSchemaResult::InvalidValue);
     assert(validate_draft_schema({
-        "settings.write_pcap_single_quota", std::int64_t{9007199254740991LL},
+        "settings.write_pcap_single_quota", std::int64_t{8796093022207LL},
     }) == DraftSchemaResult::Valid);
     assert(validate_draft_schema({
-        "settings.write_pcap_single_quota", std::int64_t{9007199254740992LL},
+        "settings.write_pcap_single_quota", std::int64_t{8796093022208LL},
     }) == DraftSchemaResult::InvalidValue);
     assert(validate_draft_schema({
-        "captures.local.pcap_quota", std::int64_t{9007199254740991LL},
+        "captures.local.pcap_quota", std::int64_t{8796093022207LL},
     }) == DraftSchemaResult::Valid);
     assert(validate_draft_schema({
-        "captures.local.pcap_quota", std::int64_t{9007199254740992LL},
+        "captures.local.pcap_quota", std::int64_t{8796093022208LL},
     }) == DraftSchemaResult::InvalidValue);
     assert(schema_draft.upsert(0U, {"captures.remote.tun_type", std::string("vxlan")}) ==
            DraftMutationResult::InvalidValue);
@@ -2324,13 +2324,13 @@ int main() {
     assert(!parse_config_settings(
         R"({"success":{"settings":{"quic_workers":"-2"}}})").settings);
     const auto boundary_settings = parse_config_settings(
-        R"({"success":{"settings":{"plaintext_port":"1024","ssl_port":"1024","udp_port":"1024","dtls_port":"1024","quic_port":"1","socks_port":"1024","http_connect_port":"1024","ssl_ocsp_status_ttl":"9007199254740991","ssl_crl_status_ttl":"9007199254740991","write_pcap_single_quota":"9007199254740991","log_level":"8","syslog_facility":"32","syslog_level":"8","cli":{"port":"1024"},"http_api":{"port":"65535"}}}})");
+        R"({"success":{"settings":{"plaintext_port":"1024","ssl_port":"1024","udp_port":"1024","dtls_port":"1024","quic_port":"1","socks_port":"1024","http_connect_port":"1024","ssl_ocsp_status_ttl":"2147483647","ssl_crl_status_ttl":"2147483647","write_pcap_single_quota":"8796093022207","log_level":"8","syslog_facility":"32","syslog_level":"8","cli":{"port":"1024"},"http_api":{"port":"65535"}}}})");
     assert(boundary_settings.settings);
     assert(boundary_settings.settings->plaintext_port == 1024U);
     assert(boundary_settings.settings->quic_port == 1U);
-    assert(boundary_settings.settings->ocsp_status_ttl == 9007199254740991ULL);
-    assert(boundary_settings.settings->crl_status_ttl == 9007199254740991ULL);
-    assert(boundary_settings.settings->write_pcap_single_quota == 9007199254740991ULL);
+    assert(boundary_settings.settings->ocsp_status_ttl == 2147483647ULL);
+    assert(boundary_settings.settings->crl_status_ttl == 2147483647ULL);
+    assert(boundary_settings.settings->write_pcap_single_quota == 8796093022207ULL);
     assert(boundary_settings.settings->syslog_facility == 32U);
     assert(boundary_settings.settings->api_port == 65535U);
     assert(!parse_config_settings(
@@ -2346,9 +2346,9 @@ int main() {
     assert(!parse_config_settings(
         R"({"success":{"settings":{"http_api":{"port":"1023"}}}})").settings);
     assert(!parse_config_settings(
-        R"({"success":{"settings":{"write_pcap_single_quota":"9007199254740992"}}})").settings);
+        R"({"success":{"settings":{"write_pcap_single_quota":"8796093022208"}}})").settings);
     assert(!parse_config_settings(
-        R"({"success":{"settings":{"ssl_ocsp_status_ttl":"9007199254740992"}}})").settings);
+        R"({"success":{"settings":{"ssl_ocsp_status_ttl":"2147483648"}}})").settings);
     const auto networking = parse_config_networking(
         R"({"success":{"networking":{"table":"edge_proxy","control_socket":"/run/smithproxy-networkd/blue/control.sock","placement":"after","interfaces":["inside0","inside1"],"tenant_index":"7","tenant_ranges":["10.0.0.0/8"],"tcp_all":"false","udp_all":"true","ipv6_udp":"false","tcp_ports":["80"],"tls_ports":["443"],"udp_ports":["53"],"dtls_ports":["4433"],"drop_udp_ports":["443"],"redirect_tcp_port":"51080","redirect_tls_port":"51443","redirect_dns_port":"51053","redirect_exempt_uids":["0","1000"],"redirect_exempt_lan":"true","bypass":[{"source":"10.1.0.0/16","destination":"192.0.2.10","port":"443"}],"manage_routing":"false","manage_sysctls":"false","routing_table":"100","routing_priority":"10000","forwarding":"true","nonlocal_bind":"true","tcp_low_latency":"true","tcp_syn_retries":"3","mark":"1","mask":"255","blackhole_max_ttl_ms":"60000"}}})");
     assert(networking.networking);
@@ -2427,11 +2427,11 @@ int main() {
     assert(partial_captures.captures->remote_destination_configured);
     assert(partial_captures.captures->remote_ttl == 1U);
     const auto boundary_captures = parse_config_captures(
-        R"({"success":{"captures":{"local":{"enabled":"true","dir":"/tmp","format":"pcap_single","pcap_quota":"9007199254740991"},"remote":{"enabled":"false","tun_type":"gre","gre_format":"traffic","tun_dst":"","tun_ttl":"1"}}}})");
+        R"({"success":{"captures":{"local":{"enabled":"true","dir":"/tmp","format":"pcap_single","pcap_quota":"8796093022207"},"remote":{"enabled":"false","tun_type":"gre","gre_format":"traffic","tun_dst":"","tun_ttl":"1"}}}})");
     assert(boundary_captures.captures);
-    assert(boundary_captures.captures->local_quota_mib == 9007199254740991ULL);
+    assert(boundary_captures.captures->local_quota_mib == 8796093022207ULL);
     assert(!parse_config_captures(
-        R"({"success":{"captures":{"local":{"enabled":"true","dir":"/tmp","format":"pcap_single","pcap_quota":"9007199254740992"},"remote":{"enabled":"false","tun_type":"gre","gre_format":"traffic","tun_dst":"","tun_ttl":"1"}}}})").captures);
+        R"({"success":{"captures":{"local":{"enabled":"true","dir":"/tmp","format":"pcap_single","pcap_quota":"8796093022208"},"remote":{"enabled":"false","tun_type":"gre","gre_format":"traffic","tun_dst":"","tun_ttl":"1"}}}})").captures);
     assert(!parse_config_captures(
         R"({"success":{"captures":{"local":{"enabled":"true","dir":"/tmp","format":"raw"},"remote":{"enabled":"false","tun_type":"gre","gre_format":"traffic","tun_dst":"","tun_ttl":"1"}}}})").captures);
     const auto security_assets = parse_config_security_assets(
