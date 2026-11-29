@@ -1292,6 +1292,10 @@ ConfigSettingsParseResult parse_config_settings(const std::string_view payload) 
         if (value->contains(group)) present_groups.emplace_back(group);
     }
     if (ssh_value != cli.end()) present_groups.emplace_back("cli.ssh");
+
+    // The Core stores a one-way verifier. Preserve only its configured state;
+    // the browser receives a write-only field, never the verifier itself.
+    const std::string redacted_cli_password;
     return {ConfigSystemSettings{
                 *accept_tproxy, *accept_redirect, *accept_socks, *accept_http_connect, *accept_api,
                 *extended_local_destination_protection,
@@ -1337,7 +1341,7 @@ ConfigSettingsParseResult parse_config_settings(const std::string_view payload) 
                 *custom_certificate_fallback_directory, *ca_bundle_path,
                 *ca_bundle_file, *messages_directory, *payload_file_prefix,
                 *payload_file_suffix, *cli_address, *cli_bind_interface,
-                *cli_password, *cli_ssh_address, *cli_ssh_bind_interface,
+                redacted_cli_password, *cli_ssh_address, *cli_ssh_bind_interface,
                 *rating_key, *admin_group, *api_keys,
                 *bind_address, *bind_interface,
                 *webhook_url, *webhook_sift_url, *webhook_sift_tenant,

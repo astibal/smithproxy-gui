@@ -8082,6 +8082,10 @@ export class SmithproxyApp extends LitElement {
       if (!input) return undefined;
       const replacement = input.value;
       const empty = replacement.length === 0;
+      if (path === 'cli.enable_password' && empty && settings.auxiliary.cliPasswordConfigured) {
+        const clear = this.renderRoot.querySelector<HTMLInputElement>('#settings-cli-password-clear');
+        if (!clear?.checked) continue;
+      }
       let valid = replacement.length <= 1024 && !/[\u0000-\u001f\u007f]/u.test(replacement);
       if (!empty && kind === 'path') valid = valid && replacement.startsWith('/');
       if (kind === 'required-host') {
@@ -16295,15 +16299,18 @@ export class SmithproxyApp extends LitElement {
       <input id="settings-tuning-${id}" type="number" min=${String(minimum)} max=${String(maximum)}
         .value=${String(scalar(tuningPaths.get(id)!, value))} .readOnly=${locked(tuningPaths.get(id)!)} />
     `;
-    const administratorValueField = (id: string, label: string, _configured: boolean, sensitive = false) => {
+    const administratorValueField = (id: string, label: string, configured: boolean, sensitive = false) => {
       const fieldLocked = locked(writeOnlyPaths.get(id)!);
+      const placeholder = id === 'cli-password' && configured
+        ? 'Leave empty to keep the current password'
+        : 'Empty';
       return html`
       <label for="settings-write-${id}-value">${label}</label>
         <input id="settings-write-${id}-value" type=${sensitive ? 'password' : 'text'}
           data-sensitive-configuration=${sensitive ? 'true' : 'false'}
           aria-label=${label}
           .value=${scalar(writeOnlyPaths.get(id)!, currentTextValues.get(id) ?? '')}
-          placeholder="Empty" autocomplete="off" .readOnly=${fieldLocked} />
+          placeholder=${placeholder} autocomplete="off" .readOnly=${fieldLocked} />
     `;
     };
     const missingGroups: string[] = [
@@ -16483,7 +16490,15 @@ export class SmithproxyApp extends LitElement {
         ${administratorValueField('cli-address', 'CLI listen address', true)}
         ${numericField('aux-cli-port', 'CLI port', settings.auxiliary.cliPort, 1024, 65535)}
         ${administratorValueField('cli-bind-interface', 'CLI bind interface', settings.auxiliary.cliBindInterfaceConfigured)}
-        ${administratorValueField('cli-password', 'CLI password', settings.auxiliary.cliPasswordConfigured, true)}
+        ${administratorValueField(
+          'cli-password',
+          settings.auxiliary.cliPasswordConfigured ? 'New CLI enable password' : 'CLI enable password',
+          settings.auxiliary.cliPasswordConfigured,
+          true,
+        )}
+        <label for="settings-cli-password-clear">Remove CLI enable password</label>
+        <input id="settings-cli-password-clear" type="checkbox"
+          ?disabled=${locked('settings.cli.enable_password') || !settings.auxiliary.cliPasswordConfigured} />
         ${booleanField('aux-cli-ssh-enabled', 'SSH CLI', settings.auxiliary.cliSshEnabled)}
         ${administratorValueField('cli-ssh-address', 'SSH listen address', true)}
         ${numericField('aux-cli-ssh-port', 'SSH port', settings.auxiliary.cliSshPort, 1, 65535)}
