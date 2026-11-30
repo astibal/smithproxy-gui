@@ -106,6 +106,8 @@ struct ParseResult {
     bool show_help{};
 };
 
+// True for any address in the IPv4 loopback block.
+bool is_loopback_bind_address(const std::string& address);
 ParseResult parse_config(int argc, char** argv, const std::filesystem::path& default_asset_root);
 // Loads the Smithproxy-core-owned libconfig section exposed read-only from the
 // active CFtar. Secret values remain in protected runtime files referenced by

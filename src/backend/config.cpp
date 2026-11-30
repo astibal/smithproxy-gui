@@ -229,12 +229,6 @@ bool valid_bind_address(const std::string& address) {
     return ::inet_pton(AF_INET, address.c_str(), &parsed) == 1;
 }
 
-bool is_loopback_bind(const std::string& address) {
-    in_addr parsed{};
-    if (::inet_pton(AF_INET, address.c_str(), &parsed) != 1) return false;
-    return (ntohl(parsed.s_addr) & 0xff000000U) == 0x7f000000U;
-}
-
 std::optional<std::uint16_t> parse_port(const std::string_view value) {
     unsigned port{};
     const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), port);
@@ -263,14 +257,16 @@ bool validate_final_config(const AppConfig& config, std::string& error) {
         error = "asset root cannot be empty";
         return false;
     }
-    if (!is_loopback_bind(config.bind_address) && !config.gateway_credential) {
-        error = "non-loopback bind requires SMITHPROXY_GUI_GATEWAY_SECRET";
-        return false;
-    }
     return true;
 }
 
 } // namespace
+
+bool is_loopback_bind_address(const std::string& address) {
+    in_addr parsed{};
+    if (::inet_pton(AF_INET, address.c_str(), &parsed) != 1) return false;
+    return (ntohl(parsed.s_addr) & 0xff000000U) == 0x7f000000U;
+}
 
 RuntimeCredentialPair::RuntimeCredentialPair(
     std::filesystem::path current_path,
@@ -457,10 +453,12 @@ ParseResult parse_config(const int argc, char** argv, const std::filesystem::pat
     const auto configured_values = static_cast<unsigned>(url.has_value()) +
                                    static_cast<unsigned>(api_key.has_value()) +
                                    static_cast<unsigned>(ca.has_value());
-    if (configured_values != 0U && configured_values != 3U) {
+    const bool api_credential_enabled = !config.startup_bootstrap ||
+        config.startup_bootstrap->api_credential_enabled;
+    if (api_credential_enabled && configured_values != 0U && configured_values != 3U) {
         return failure("SMITHPROXY_API_URL, SMITHPROXY_API_KEY and SMITHPROXY_CA_CERT must be set together");
     }
-    if (configured_values == 3U) {
+    if (api_credential_enabled && configured_values == 3U) {
         if (!valid_api_url(*url)) {
             return failure("Smithproxy API URL must use HTTPS (HTTP is allowed only on loopback)");
         }
@@ -484,7 +482,9 @@ ParseResult parse_config(const int argc, char** argv, const std::filesystem::pat
             return failure("SMITHPROXY_CLI_SOCKET must use an absolute Unix socket path");
         }
     }
-    if (gateway_secret) {
+    const bool gateway_credential_enabled = !config.startup_bootstrap ||
+        config.startup_bootstrap->gateway_credential_enabled;
+    if (gateway_secret && gateway_credential_enabled) {
         if (gateway_secret->size() < 32U || gateway_secret->size() > 256U ||
             !valid_header_value(*gateway_secret)) {
             return failure("SMITHPROXY_GUI_GATEWAY_SECRET must contain 32..256 safe header characters");
@@ -501,7 +501,7 @@ ParseResult parse_config(const int argc, char** argv, const std::filesystem::pat
         config.gateway_credential = std::make_shared<RuntimeCredentialPair>(
             std::move(*gateway_secret), std::move(previous_gateway_secret));
     }
-    else if(previous_gateway_secret) {
+    else if(previous_gateway_secret && gateway_credential_enabled) {
         return failure("SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS requires the current secret");
     }
     std::string validation_error;
@@ -764,11 +764,6 @@ GuiBootstrapParseResult parse_gui_bootstrap(const std::string_view source) {
     }
     if (!valid_bind_address(config.bind_address)) {
         return bootstrap_failure("gui.backend.bind_address must be an IPv4 literal");
-    }
-    if (!is_loopback_bind(config.bind_address) &&
-        (!config.gateway_secret_file || !config.gateway_credential_enabled)) {
-        return bootstrap_failure(
-            "gui.backend non-loopback bind requires gui.gateway.secret_file");
     }
     if(config.api_token_file && config.gateway_secret_file &&
        (*config.api_token_file == *config.gateway_secret_file ||

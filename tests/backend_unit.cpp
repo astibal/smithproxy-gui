@@ -2725,7 +2725,7 @@ int main() {
         assert(!parse_gui_bootstrap(source).config);
     }
     assert(!parse_gui_bootstrap(
-        "gui = { backend = { bind_address = \"0.0.0.0\"; }; };\n").config);
+        "gui = { backend = { bind_address = \"not-an-address\"; }; };\n").config);
     assert(!parse_gui_bootstrap(
         "gui = { smithproxy = { api_url = \"https://127.0.0.1:55555\"; "
         "ca_cert = \"relative-ca.pem\"; api_token_file = \"/run/gui/token\"; }; };\n").config);
@@ -2769,6 +2769,33 @@ int main() {
         static_cast<int>(file_argv.size()), file_argv.data(), "/srv/gui");
     assert(configured_from_file.config);
     assert(configured_from_file.config->port == 19443U);
+
+    {
+        std::ofstream gui(gui_config_path, std::ios::trunc);
+        gui << "gui = {\n"
+               "  schema_version = 6;\n"
+               "  backend = { bind_address = \"127.0.0.1\"; port = 18443; base_path = \"/admin\"; };\n"
+               "  frontend = { asset_root = \"" << gui_config_root.string() << "\"; };\n"
+               "  smithproxy = { credential_enabled = false; api_url = \"https://127.0.0.1:55555/\"; ca_cert = \""
+            << ca_path.string() << "\"; api_token_file = \"" << api_token_path.string()
+            << "\"; previous_api_token_file = \"" << previous_api_token_path.string()
+            << "\"; };\n"
+               "  gateway = { credential_enabled = false; secret_file = \""
+            << gateway_secret_path.string() << "\"; previous_secret_file = \""
+            << previous_gateway_secret_path.string() << "\"; };\n"
+               "};\n";
+    }
+    setenv("SMITHPROXY_API_KEY", "ignored-incomplete-environment-value", 1);
+    setenv("SMITHPROXY_GUI_GATEWAY_SECRET", "0123456789abcdef0123456789abcdef", 1);
+    const auto disabled_gateway = parse_config(
+        static_cast<int>(file_argv.size()), file_argv.data(), "/srv/gui");
+    assert(disabled_gateway.config);
+    assert(disabled_gateway.config->smithproxy);
+    assert(!disabled_gateway.config->smithproxy->api_credential);
+    assert(!disabled_gateway.config->gateway_credential);
+    assert(std::getenv("SMITHPROXY_API_KEY") == nullptr);
+    assert(std::getenv("SMITHPROXY_GUI_GATEWAY_SECRET") == nullptr);
+
     std::vector<std::string> duplicate_file_arguments{
         "smithproxy-gui", "--config", gui_config_path.string(),
         "--config", gui_config_path.string(),
@@ -2782,11 +2809,10 @@ int main() {
     std::vector<std::string> remote_arguments{"smithproxy-gui", "--bind", "0.0.0.0"};
     std::vector<char*> remote_argv;
     for (auto& argument : remote_arguments) remote_argv.push_back(argument.data());
-    const auto unauthenticated_remote = parse_config(
+    const auto standalone_remote = parse_config(
         static_cast<int>(remote_argv.size()), remote_argv.data(), "/srv/gui");
-    assert(!unauthenticated_remote.config);
-    assert(unauthenticated_remote.error ==
-           "non-loopback bind requires SMITHPROXY_GUI_GATEWAY_SECRET");
+    assert(standalone_remote.config);
+    assert(!standalone_remote.config->gateway_credential);
 
     setenv("SMITHPROXY_GUI_GATEWAY_SECRET", "0123456789abcdef0123456789abcdef", 1);
     const auto authenticated_remote = parse_config(

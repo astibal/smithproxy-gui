@@ -1959,6 +1959,7 @@ private:
 
     bool request_host_allowed(MHD_Connection* connection) const {
         if (config_.gateway_credential) return true;
+        if (!is_loopback_bind_address(config_.bind_address)) return true;
         const auto* host = MHD_lookup_connection_value(
             connection, MHD_HEADER_KIND, MHD_HTTP_HEADER_HOST);
         return host != nullptr && loopback_authority(host);
