@@ -127,13 +127,9 @@ std::vector<std::string> unmapped_fixed_schema_paths(const Json& config) {
         });
         if (const auto rules = settings->find("interfaces"); rules != settings->end() && rules->is_array()) {
             for (const auto& rule : *rules) {
-                append_unmapped_fields(rule, "settings.interfaces[]", {"match", "role"}, paths);
-                if (rule.is_object()) {
-                    if (const auto match = rule.find("match"); match != rule.end()) {
-                        append_unmapped_fields(*match, "settings.interfaces[].match",
-                                               {"if_name", "if_address"}, paths);
-                    }
-                }
+                append_unmapped_fields(
+                    rule, "settings.interfaces[]",
+                    {"description", "match_type", "match", "role"}, paths);
             }
         }
     }
@@ -1029,16 +1025,26 @@ ConfigSettingsParseResult parse_config_settings(const std::string_view payload) 
         interface_roles.reserve(rules->size());
         for (std::size_t index = 0; index < rules->size(); ++index) {
             const auto& rule = (*rules)[index];
-            if (!rule.is_object() || !rule.contains("match") || !rule["match"].is_object()) {
+            if (!rule.is_object()) {
                 return {std::nullopt, "Smithproxy returned invalid interface role rule"};
             }
-            const auto role = bounded_string(rule, "role", maximum_name_length);
-            const auto if_name = bounded_string(rule["match"], "if_name", maximum_name_length, true);
-            const auto if_address = bounded_string(rule["match"], "if_address", maximum_name_length, true);
-            if (!role || !if_name || !if_address || (if_name->empty() && if_address->empty())) {
+            const auto description = bounded_string(
+                rule, "description", maximum_name_length, true);
+            const auto match_type = bounded_string(
+                rule, "match_type", maximum_name_length, true);
+            const auto match = bounded_string(rule, "match", maximum_name_length, true);
+            const auto role = bounded_string(rule, "role", maximum_name_length, true);
+            if (!description || !match_type || !match || !role) {
                 return {std::nullopt, "Smithproxy returned invalid interface role selector"};
             }
-            interface_roles.push_back({stable_id("interface-role", index), *if_name, *if_address, *role});
+            const bool known_match_type = match_type->empty() ||
+                                          *match_type == "if_name" ||
+                                          *match_type == "if_address";
+            if (!known_match_type) {
+                return {std::nullopt, "Smithproxy returned unknown interface role match type"};
+            }
+            interface_roles.push_back({
+                stable_id("interface-role", index), *description, *match_type, *match, *role});
         }
     }
     const auto plaintext_workers = optional_signed_decimal(*value, "plaintext_workers", 0, -1, 4096);

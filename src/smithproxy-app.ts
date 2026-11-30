@@ -7895,18 +7895,24 @@ export class SmithproxyApp extends LitElement {
       const value = (field: string) => this.renderRoot.querySelector<HTMLInputElement>(
         `#settings-interface-role-${index}-${field}`,
       )?.value.trim();
-      const ifName = value('name');
-      const ifAddress = value('address');
+      const description = value('description');
+      const match = value('match');
       const role = value('role');
-      if (ifName === undefined || ifAddress === undefined || role === undefined ||
-          (!ifName && !ifAddress) || !role ||
-          [ifName, ifAddress, role].some(item => item.length > 128 || /[\u0000-\u001f\u007f]/u.test(item))) {
-        this.draftError = 'Each interface role requires at least one selector and a bounded role name.';
+      const matchType = this.renderRoot.querySelector<HTMLSelectElement>(
+        `#settings-interface-role-${index}-match-type`,
+      )?.value;
+      if (description === undefined || matchType === undefined || match === undefined ||
+          role === undefined ||
+          !['', 'if_name', 'if_address'].includes(matchType) ||
+          [description, match, role].some(
+            item => item.length > 128 || /[\u0000-\u001f\u007f]/u.test(item))) {
+        this.draftError = 'Interface role fields must use a supported selector and bounded text.';
         return undefined;
       }
       const base = `settings.interfaces.[${index}]`;
-      changes.push({path: `${base}.match.if_name`, value: ifName});
-      changes.push({path: `${base}.match.if_address`, value: ifAddress});
+      changes.push({path: `${base}.description`, value: description});
+      changes.push({path: `${base}.match_type`, value: matchType});
+      changes.push({path: `${base}.match`, value: match});
       changes.push({path: `${base}.role`, value: role});
     }
     for (const [path, id] of systemBooleanFields) {
@@ -8816,14 +8822,17 @@ export class SmithproxyApp extends LitElement {
     const value = (field: string) => this.renderRoot.querySelector<HTMLInputElement>(
       `#settings-new-interface-role-${field}`,
     )?.value.trim();
-    const ifName = value('name');
-    const ifAddress = value('address');
+    const description = value('description');
+    const match = value('match');
     const role = value('role');
-    const values = [ifName ?? '', ifAddress ?? '', role ?? ''];
-    if (ifName === undefined || ifAddress === undefined || role === undefined ||
-        (!ifName && !ifAddress) || !role ||
+    const matchType = this.renderRoot.querySelector<HTMLSelectElement>(
+      '#settings-new-interface-role-match-type',
+    )?.value;
+    const values = [description ?? '', match ?? '', role ?? ''];
+    if (description === undefined || matchType === undefined || match === undefined ||
+        role === undefined || !['if_name', 'if_address'].includes(matchType) || !match || !role ||
         values.some(item => item.length > 128 || /[\u0000-\u001f\u007f]/u.test(item))) {
-      this.draftError = 'A role requires an interface name or address selector and a bounded role name.';
+      this.draftError = 'A role requires a selector type, match value, and bounded role name.';
       return;
     }
     this.draftSaving = true;
@@ -8834,7 +8843,7 @@ export class SmithproxyApp extends LitElement {
       const draft = await this.draftClient.upsertOperation(this.draftVersion, {
         op: 'create', localId, collection: 'settings.interfaces', clientId: localId,
         parentId: null, position: {kind: 'last', reference: null},
-        fields: {'match.if_name': ifName, 'match.if_address': ifAddress, role},
+        fields: {description, match_type: matchType, match, role},
       });
       if (!this.draftAccessIsCurrent(accessEpoch)) return;
       this.applyDraft(draft);
@@ -10449,7 +10458,7 @@ export class SmithproxyApp extends LitElement {
         group: 'interfaces', name: 'Interface roles',
         detail: 'Ordered interface name and address classification',
         values: ['interface', 'role', 'inside', 'outside', ...settings.interfaceRoles.flatMap(rule => [
-          rule.interfaceName, rule.interfaceAddress, rule.role,
+          rule.description, rule.matchType, rule.match, rule.role,
         ])],
       },
       {
@@ -11949,14 +11958,15 @@ export class SmithproxyApp extends LitElement {
         </div>
         <div class="table network-config-table" tabindex="0">
           <table class="listener-table" aria-label="Configured interface roles">
-            <thead><tr><th>Priority</th><th>Interface name</th><th>Address</th><th>Role</th></tr></thead>
+            <thead><tr><th>Priority</th><th>Description</th><th>Match type</th><th>Match</th><th>Role</th></tr></thead>
             <tbody>
               ${(this.snapshot?.settings?.interfaceRoles ?? []).map((rule, index) => html`<tr>
-                <td>${index + 1}</td><td><code>${rule.interfaceName || 'Any'}</code></td>
-                <td><code>${rule.interfaceAddress || 'Any'}</code></td><td><strong>${rule.role}</strong></td>
+                <td>${index + 1}</td><td>${rule.description || '—'}</td>
+                <td><code>${rule.matchType || 'Incomplete'}</code></td>
+                <td><code>${rule.match || '—'}</code></td><td><strong>${rule.role || '—'}</strong></td>
               </tr>`)}
               ${(this.snapshot?.settings?.interfaceRoles.length ?? 0) === 0 ? html`
-                <tr><td colspan="4">No interface role rules are configured.</td></tr>` : nothing}
+                <tr><td colspan="5">No interface role rules are configured.</td></tr>` : nothing}
             </tbody>
           </table>
         </div>
@@ -16361,23 +16371,32 @@ export class SmithproxyApp extends LitElement {
             const liveIndex = row.kind === 'live' ? row.configIndex : -1;
             const rule = row.kind === 'live' ? row.item : {
               id: row.id,
-              interfaceName: String(row.operation.fields['match.if_name'] ?? ''),
-              interfaceAddress: String(row.operation.fields['match.if_address'] ?? ''),
+              description: String(row.operation.fields['description'] ?? ''),
+              matchType: String(row.operation.fields['match_type'] ?? '') as InterfaceRoleRule['matchType'],
+              match: String(row.operation.fields['match'] ?? ''),
               role: String(row.operation.fields['role'] ?? ''),
             };
             const base = `settings.interfaces.[${liveIndex}]`;
             const pending = row.kind === 'create';
             return html`<div class="form-grid">
-              <label for="settings-interface-role-${rowIndex}-name">Interface name</label>
-              <input id=${pending ? nothing : `settings-interface-role-${liveIndex}-name`} maxlength="128"
-                .value=${pending ? rule.interfaceName : scalar(`${base}.match.if_name`, rule.interfaceName)}
-                .readOnly=${pending || locked(`${base}.match.if_name`)}
-                placeholder=${rule.interfaceName ? 'Exact interface name' : 'Not configured'} />
-              <label for="settings-interface-role-${rowIndex}-address">Interface address</label>
-              <input id=${pending ? nothing : `settings-interface-role-${liveIndex}-address`} maxlength="128"
-                .value=${pending ? rule.interfaceAddress : scalar(`${base}.match.if_address`, rule.interfaceAddress)}
-                .readOnly=${pending || locked(`${base}.match.if_address`)}
-                placeholder=${rule.interfaceAddress ? 'Address or CIDR' : 'Not configured'} />
+              <label for="settings-interface-role-${rowIndex}-description">Description</label>
+              <input id=${pending ? nothing : `settings-interface-role-${liveIndex}-description`} maxlength="128"
+                .value=${pending ? rule.description : scalar(`${base}.description`, rule.description)}
+                .readOnly=${pending || locked(`${base}.description`)}
+                placeholder="Optional administrator note" />
+              <label for="settings-interface-role-${rowIndex}-match-type">Match type</label>
+              <select id=${pending ? nothing : `settings-interface-role-${liveIndex}-match-type`}
+                .value=${pending ? rule.matchType : scalar(`${base}.match_type`, rule.matchType)}
+                ?disabled=${pending || locked(`${base}.match_type`)}>
+                <option value="">Incomplete</option>
+                <option value="if_name">Interface name</option>
+                <option value="if_address">Interface address</option>
+              </select>
+              <label for="settings-interface-role-${rowIndex}-match">Match</label>
+              <input id=${pending ? nothing : `settings-interface-role-${liveIndex}-match`} maxlength="128"
+                .value=${pending ? rule.match : scalar(`${base}.match`, rule.match)}
+                .readOnly=${pending || locked(`${base}.match`)}
+                placeholder=${rule.matchType === 'if_address' ? 'Address or CIDR' : 'Exact interface name'} />
               <label for="settings-interface-role-${rowIndex}-role">Assigned role</label>
               <input id=${pending ? nothing : `settings-interface-role-${liveIndex}-role`} maxlength="128" required
                 .value=${pending ? rule.role : scalar(`${base}.role`, rule.role)}
@@ -16402,10 +16421,17 @@ export class SmithproxyApp extends LitElement {
             </div>`;
           }) : html`<div class="metrics-message">No interface role rules are configured.</div>`}
           ${interfaceRoleStructural ? html`<div class="form-grid section">
-            <label for="settings-new-interface-role-name">New interface name</label>
-            <input id="settings-new-interface-role-name" maxlength="128" placeholder="Optional exact name" />
-            <label for="settings-new-interface-role-address">New interface address</label>
-            <input id="settings-new-interface-role-address" maxlength="128" placeholder="Optional address or CIDR" />
+            <label for="settings-new-interface-role-description">Description</label>
+            <input id="settings-new-interface-role-description" maxlength="128"
+              placeholder="Optional administrator note" />
+            <label for="settings-new-interface-role-match-type">Match type</label>
+            <select id="settings-new-interface-role-match-type">
+              <option value="if_name">Interface name</option>
+              <option value="if_address">Interface address</option>
+            </select>
+            <label for="settings-new-interface-role-match">Match</label>
+            <input id="settings-new-interface-role-match" maxlength="128"
+              placeholder="Exact name, address, or CIDR" />
             <label for="settings-new-interface-role-role">New assigned role</label>
             <input id="settings-new-interface-role-role" maxlength="128" required placeholder="Required role" />
             <span></span><span><button class="secondary" type="button"

@@ -827,7 +827,7 @@ int main() {
         "auth_profiles.[0].identities", std::vector<std::string>{},
     }) == DraftSchemaResult::Valid);
     assert(validate_draft_schema({
-        "settings.interfaces.[0].match.if_name", std::string("lan0"),
+        "settings.interfaces.[0].match", std::string("lan0"),
     }) == DraftSchemaResult::Valid);
     assert(validate_draft_schema({
         "policy.[0].src", std::vector<std::string>{},
@@ -1535,8 +1535,10 @@ int main() {
     }));
 
     transaction_snapshot.settings->interface_roles = {
-        {.id = "interface-role-0", .if_name = "lan0", .if_address = "", .role = "inside"},
-        {.id = "interface-role-1", .if_name = "wan0", .if_address = "", .role = "outside"},
+        {.id = "interface-role-0", .description = "LAN", .match_type = "if_name",
+         .match = "lan0", .role = "inside"},
+        {.id = "interface-role-1", .description = "WAN", .match_type = "if_name",
+         .match = "wan0", .role = "outside"},
     };
     v2_draft.changes = {
         {"settings.interfaces.[1].role", std::string("internet")},
@@ -1549,8 +1551,9 @@ int main() {
             .parent_id = std::nullopt,
             .position = {DraftPositionKind::Before, "interface-role-1"},
             .fields = {
-                {"match.if_name", std::string("dmz0")},
-                {"match.if_address", std::string("")},
+                {"description", std::string("DMZ")},
+                {"match_type", std::string("if_name")},
+                {"match", std::string("dmz0")},
                 {"role", std::string("dmz")},
             },
         },
@@ -1570,12 +1573,16 @@ int main() {
         },
         {{"op", "add"}, {"path", "settings.interfaces"}, {"name", ""}},
         {
-            {"op", "set"}, {"path", "settings.interfaces.[2].match.if_address"},
-            {"value", {{"type", "string"}, {"data", ""}}},
+            {"op", "set"}, {"path", "settings.interfaces.[2].description"},
+            {"value", {{"type", "string"}, {"data", "DMZ"}}},
         },
         {
-            {"op", "set"}, {"path", "settings.interfaces.[2].match.if_name"},
+            {"op", "set"}, {"path", "settings.interfaces.[2].match"},
             {"value", {{"type", "string"}, {"data", "dmz0"}}},
+        },
+        {
+            {"op", "set"}, {"path", "settings.interfaces.[2].match_type"},
+            {"value", {{"type", "string"}, {"data", "if_name"}}},
         },
         {
             {"op", "set"}, {"path", "settings.interfaces.[2].role"},
@@ -2266,6 +2273,16 @@ int main() {
     assert(settings.settings->thread_pool_logging);
     assert(!settings.settings->socks_ip_version_mixing);
     assert(settings.settings->socks_prefer_ipv6);
+    const auto interface_settings = parse_config_settings(
+        R"({"success":{"settings":{"interfaces":[{"description":"LAN","match_type":"if_name","match":"lan0","role":"Inside"},{"description":"","match_type":"","match":"","role":""}]}}})");
+    assert(interface_settings.settings);
+    assert(interface_settings.settings->interface_roles.size() == 2U);
+    assert(interface_settings.settings->interface_roles[0].description == "LAN");
+    assert(interface_settings.settings->interface_roles[0].match_type == "if_name");
+    assert(interface_settings.settings->interface_roles[0].match == "lan0");
+    assert(interface_settings.settings->interface_roles[1].match_type.empty());
+    assert(!parse_config_settings(
+        R"({"success":{"settings":{"interfaces":[{"description":"bad","match_type":"unknown","match":"lan0","role":"Inside"}]}}})").settings);
     assert(settings.settings->webhook_sift_enabled);
     assert(settings.settings->webhook_sift_url_configured);
     assert(settings.settings->webhook_sift_tenant_configured);

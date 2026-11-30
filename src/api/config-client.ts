@@ -9,6 +9,7 @@ import type {
   ConfigSnapshot,
   ConfigValue,
   ConfigUsage,
+  InterfaceRoleRule,
   PolicySummary,
   NetworkingSettings,
   PortObject,
@@ -734,14 +735,20 @@ export function parseConfigSnapshot(value: unknown): ConfigSnapshot {
     ).map(item => {
       if (!isObject(item)) throw new Error('Invalid interface role rule.');
       const id = safeString(item.id, 'interface role ID', 128);
-      const interfaceName = optionalString(item.if_name, 'interface role name selector');
-      const interfaceAddress = optionalString(item.if_address, 'interface role address selector');
-      const role = safeString(item.role, 'interface role', 128);
-      if (interfaceRoleIds.has(id) || (!interfaceName && !interfaceAddress)) {
+      const description = optionalString(item.description, 'interface role description');
+      const matchType = optionalString(item.match_type, 'interface role match type');
+      const match = optionalString(item.match, 'interface role selector');
+      const role = optionalString(item.role, 'interface role', 128);
+      if (interfaceRoleIds.has(id) ||
+          (matchType !== '' && matchType !== 'if_name' && matchType !== 'if_address')) {
         throw new Error('Invalid interface role rule.');
       }
       interfaceRoleIds.add(id);
-      return {id, interfaceName, interfaceAddress, role};
+      return {
+        id, description,
+        matchType: matchType as InterfaceRoleRule['matchType'],
+        match, role,
+      };
     });
     if (udpQuickPorts.some(port => !/^\d{1,5}$/u.test(port) || Number(port) > 65535) ||
         value.settings.nameserver_count !== nameservers.length ||

@@ -199,8 +199,9 @@ struct ConfigPolicy {
 
 struct ConfigInterfaceRole {
     std::string id;
-    std::string if_name;
-    std::string if_address;
+    std::string description;
+    std::string match_type;
+    std::string match;
     std::string role;
 };
 

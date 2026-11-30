@@ -2591,8 +2591,9 @@ private:
                 if (index != 0U) interface_roles += ',';
                 const auto& rule = value.interface_roles[index];
                 interface_roles += "{\"id\":" + json_string(rule.id) +
-                    ",\"if_name\":" + json_string(rule.if_name) +
-                    ",\"if_address\":" + json_string(rule.if_address) +
+                    ",\"description\":" + json_string(rule.description) +
+                    ",\"match_type\":" + json_string(rule.match_type) +
+                    ",\"match\":" + json_string(rule.match) +
                     ",\"role\":" + json_string(rule.role) + "}";
             }
             interface_roles += ']';

@@ -366,8 +366,14 @@ Result validate_indexed(const std::string_view path, const DraftScalar& value) {
 
 Result validate_settings(const std::string_view field, const DraftScalar& value) {
     if (const auto nested = indexed_suffix(field, "interfaces")) {
-        if (*nested == "role" || *nested == "match.if_name" || *nested == "match.if_address") {
-            return valid(bounded_text(value, 128U, *nested != "role"));
+        if (*nested == "description" || *nested == "match" || *nested == "role") {
+            return valid(bounded_text(value, 128U, true));
+        }
+        if (*nested == "match_type") {
+            const auto* match_type = text(value);
+            const bool valid_type = match_type != nullptr &&
+                (match_type->empty() || *match_type == "if_name" || *match_type == "if_address");
+            return valid(valid_type);
         }
         return Result::UnknownPath;
     }

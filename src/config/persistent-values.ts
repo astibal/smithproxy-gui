@@ -29,8 +29,9 @@ export function persistentConfigurationValues(snapshot: ConfigSnapshot): Readonl
   }
   snapshot.settings?.interfaceRoles.forEach((rule, index) => {
     const base = `settings.interfaces.[${index}]`;
-    set(`${base}.match.if_name`, rule.interfaceName);
-    set(`${base}.match.if_address`, rule.interfaceAddress);
+    set(`${base}.description`, rule.description);
+    set(`${base}.match_type`, rule.matchType);
+    set(`${base}.match`, rule.match);
     set(`${base}.role`, rule.role);
   });
   snapshot.addresses.forEach((item, index) => {

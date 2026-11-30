@@ -108,8 +108,10 @@ const liveSnapshot = {
   ],
   settings: {
     interface_roles: [
-      {id: 'interface-role-0', if_name: 'lan0', if_address: '10.0.0.1/24', role: 'Office'},
-      {id: 'interface-role-1', if_name: 'wan0', if_address: '', role: 'Outside'},
+      {id: 'interface-role-0', description: 'Office LAN', match_type: 'if_address',
+        match: '10.0.0.1/24', role: 'Office'},
+      {id: 'interface-role-1', description: 'Uplink', match_type: 'if_name',
+        match: 'wan0', role: 'Outside'},
     ],
     present_groups: [
       'cli', 'cli.ssh', 'web_rating', 'admin', 'tuning', 'socks', 'http_connect', 'http_api',
@@ -306,8 +308,10 @@ describe('ApiConfigClient', () => {
       sources: [{id: 'address-0', name: 'office'}],
     });
     expect(snapshot.settings?.interfaceRoles).toEqual([
-      {id: 'interface-role-0', interfaceName: 'lan0', interfaceAddress: '10.0.0.1/24', role: 'Office'},
-      {id: 'interface-role-1', interfaceName: 'wan0', interfaceAddress: '', role: 'Outside'},
+      {id: 'interface-role-0', description: 'Office LAN', matchType: 'if_address',
+        match: '10.0.0.1/24', role: 'Office'},
+      {id: 'interface-role-1', description: 'Uplink', matchType: 'if_name',
+        match: 'wan0', role: 'Outside'},
     ]);
     expect(snapshot.addresses[0]?.usedBy).toEqual([
       {id: 'policy-0', kind: 'policy', name: 'Policy 1'},

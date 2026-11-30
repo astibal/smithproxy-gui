@@ -24,8 +24,9 @@ export interface PolicySummary {
 
 export interface InterfaceRoleRule {
   id: string;
-  interfaceName: string;
-  interfaceAddress: string;
+  description: string;
+  matchType: '' | 'if_name' | 'if_address';
+  match: string;
   role: string;
 }
 
