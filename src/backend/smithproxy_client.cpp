@@ -27,6 +27,10 @@ struct HeaderCleanup {
     void operator()(curl_slist* headers) const { curl_slist_free_all(headers); }
 };
 
+struct CurlStringCleanup {
+    void operator()(char* value) const { curl_free(value); }
+};
+
 std::size_t discard_body(char*, const std::size_t size, const std::size_t count, void*) {
     return size * count;
 }
@@ -721,7 +725,8 @@ AdministratorLoginResponse SmithproxyMonitor::login_administrator(
 
     std::unique_ptr<CURL, CurlCleanup> curl(curl_easy_init());
     if(!curl) return {};
-    auto* raw_headers = curl_slist_append(nullptr, "Content-Type: application/json");
+    auto* raw_headers = curl_slist_append(
+        nullptr, "Content-Type: application/x-www-form-urlencoded");
     if(!raw_headers) return {};
     auto* updated_headers = curl_slist_append(raw_headers, "Accept: application/json");
     if(!updated_headers) {
@@ -729,10 +734,15 @@ AdministratorLoginResponse SmithproxyMonitor::login_administrator(
         return {};
     }
     std::unique_ptr<curl_slist, HeaderCleanup> headers(updated_headers);
-    const auto request = nlohmann::json{
-        {"username", administrator},
-        {"password", password},
-    }.dump();
+    std::unique_ptr<char, CurlStringCleanup> encoded_administrator(
+        curl_easy_escape(curl.get(), administrator.data(),
+                         static_cast<int>(administrator.size())));
+    std::unique_ptr<char, CurlStringCleanup> encoded_password(
+        curl_easy_escape(curl.get(), password.data(),
+                         static_cast<int>(password.size())));
+    if(!encoded_administrator || !encoded_password) return {};
+    const auto request = std::string("username=") + encoded_administrator.get() +
+        "&password=" + encoded_password.get();
     ResponseBuffer response{.limit = 4096U, .body = {}, .exceeded = false};
     configure_request(curl.get(), *config_, config_->api_url + "/api/login", headers.get());
     curl_easy_setopt(curl.get(), CURLOPT_POST, 1L);

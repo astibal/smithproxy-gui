@@ -12,6 +12,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.parse
 
 
 def free_port() -> int:
@@ -500,11 +501,20 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
             return
         if self.path == "/api/login":
             FakeSmithproxy.administrator_login_requests += 1
-            document = json.loads(
-                self.rfile.read(int(self.headers.get("Content-Length", "0"))))
-            administrator = document.get("username", "")
+            if self.headers.get("Content-Type") != "application/x-www-form-urlencoded":
+                self.send_error(415)
+                return
+            encoded = self.rfile.read(
+                int(self.headers.get("Content-Length", "0"))).decode()
+            fields = urllib.parse.parse_qs(
+                encoded, keep_blank_values=True, strict_parsing=True)
+            unique_fields = all(len(value) == 1 for value in fields.values())
+            if set(fields) != {"username", "password"} or not unique_fields:
+                self.send_error(400)
+                return
+            administrator = fields["username"][0]
             record = FakeSmithproxy.administrators.get(administrator)
-            accepted = record and record["enabled"] and record["password"] == document.get("password")
+            accepted = record and record["enabled"] and record["password"] == fields["password"][0]
             if not accepted:
                 self.send_error(401)
                 return
@@ -876,7 +886,7 @@ def main() -> int:
                     break
                 time.sleep(0.05)
             assert FakeSmithproxy.state_requests > enrollment_state_requests
-            enrollment_password = "one strong enrollment password"
+            enrollment_password = "one strong & enrollment=password+%"
             mutation_headers = {
                 "Host": f"127.0.0.1:{enrollment_port}",
                 "Origin": f"http://127.0.0.1:{enrollment_port}",
