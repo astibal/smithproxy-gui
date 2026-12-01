@@ -102,22 +102,23 @@ own owner-only copy, and invalidate the preceding key by restarting Smithproxy.
 The GUI reads its copy once during bootstrap and retains the resulting upstream
 session only in memory.
 
-The environment form below remains a compatibility bootstrap for deployments
-that have not adopted `gui.cfg` yet:
+Launchers may supply the deployment-specific Core address and CA without
+copying the runtime credential into their environment:
 
 ```text
 SMITHPROXY_API_URL=https://127.0.0.1:55555
-SMITHPROXY_API_KEY=...
 SMITHPROXY_CA_CERT=/path/to/ca-cert.pem
 SMITHPROXY_CLI_SOCKET=/run/smithproxy-cli.sock
 SMITHPROXY_GUI_GATEWAY_SECRET=at-least-32-random-characters
 SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS=optional-overlap-during-rotation
 ```
 
-The three Smithproxy variables must be provided together. Secret environment
-values are removed immediately after bootstrap. The API key is never accepted
-through command-line arguments, exposed to the browser, persisted by the GUI,
-or written to logs. For a
+The URL and CA variables must be provided together. The backend then follows
+Core's current and previous credentials in `/run/smithproxy/gui-api.key` and
+`/run/smithproxy/gui-api.previous.key`. `SMITHPROXY_API_KEY` remains a consumed,
+in-memory compatibility input for legacy launchers, but native deployments must
+use the rotating files. The API key is never accepted through command-line
+arguments, exposed to the browser, persisted by the GUI, or written to logs. For a
 deployment behind the Saslik gateway, use a base path such as
 `--base-path /ws001/smithproxy-gui/`.
 

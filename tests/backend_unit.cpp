@@ -2529,6 +2529,37 @@ int main() {
     assert(parsed.config->port == 18082);
     assert(!parsed.config->smithproxy_cli);
 
+    const auto environment_ca =
+        std::filesystem::temp_directory_path() / "smithproxy-gui-environment-ca.pem";
+    {
+        std::ofstream certificate(environment_ca);
+        certificate << "test-ca";
+    }
+    setenv("SMITHPROXY_API_URL", "https://127.0.0.1:55555/", 1);
+    setenv("SMITHPROXY_CA_CERT", environment_ca.c_str(), 1);
+    const auto file_backed_environment = parse_config(
+        static_cast<int>(argv.size()), argv.data(), "/srv/gui");
+    assert(file_backed_environment.config);
+    assert(file_backed_environment.config->smithproxy);
+    assert(file_backed_environment.config->smithproxy->api_url ==
+           "https://127.0.0.1:55555");
+    assert(file_backed_environment.config->smithproxy->api_credential);
+
+    setenv("SMITHPROXY_API_KEY", "legacy-api-token-0123456789abcdef", 1);
+    const auto legacy_environment = parse_config(
+        static_cast<int>(argv.size()), argv.data(), "/srv/gui");
+    assert(legacy_environment.config);
+    assert(legacy_environment.config->smithproxy->api_credential->accepts(
+        "legacy-api-token-0123456789abcdef"));
+
+    unsetenv("SMITHPROXY_CA_CERT");
+    const auto incomplete_environment = parse_config(
+        static_cast<int>(argv.size()), argv.data(), "/srv/gui");
+    assert(!incomplete_environment.config);
+    assert(std::getenv("SMITHPROXY_API_KEY") == nullptr);
+    unsetenv("SMITHPROXY_API_URL");
+    std::filesystem::remove(environment_ca);
+
     setenv("SMITHPROXY_CLI_SOCKET", "/run/smithproxy-cli.sock", 1);
     const auto cli_configured = parse_config(
         static_cast<int>(argv.size()), argv.data(), "/srv/gui");

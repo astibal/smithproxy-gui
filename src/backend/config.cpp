@@ -450,19 +450,22 @@ ParseResult parse_config(const int argc, char** argv, const std::filesystem::pat
 
     const auto url = environment("SMITHPROXY_API_URL");
     const auto ca = environment("SMITHPROXY_CA_CERT");
-    const auto configured_values = static_cast<unsigned>(url.has_value()) +
-                                   static_cast<unsigned>(api_key.has_value()) +
-                                   static_cast<unsigned>(ca.has_value());
     const bool api_credential_enabled = !config.startup_bootstrap ||
         config.startup_bootstrap->api_credential_enabled;
-    if (api_credential_enabled && configured_values != 0U && configured_values != 3U) {
-        return failure("SMITHPROXY_API_URL, SMITHPROXY_API_KEY and SMITHPROXY_CA_CERT must be set together");
+    const bool environment_connection_requested =
+        url.has_value() || ca.has_value() || api_key.has_value();
+    const bool environment_connection_complete = url.has_value() && ca.has_value();
+    if(api_credential_enabled && environment_connection_requested &&
+       !environment_connection_complete) {
+        return failure(
+            "SMITHPROXY_API_URL and SMITHPROXY_CA_CERT must be set together");
     }
-    if (api_credential_enabled && configured_values == 3U) {
+    if(api_credential_enabled && environment_connection_complete) {
         if (!valid_api_url(*url)) {
             return failure("Smithproxy API URL must use HTTPS (HTTP is allowed only on loopback)");
         }
-        if (!valid_header_value(*api_key)) return failure("SMITHPROXY_API_KEY contains invalid characters");
+        if(api_key && !valid_header_value(*api_key))
+            return failure("SMITHPROXY_API_KEY contains invalid characters");
         std::error_code error;
         if (!std::filesystem::is_regular_file(*ca, error) || error) {
             return failure("SMITHPROXY_CA_CERT is not a readable regular file");
@@ -471,9 +474,18 @@ ParseResult parse_config(const int argc, char** argv, const std::filesystem::pat
         if (!certificate) return failure("SMITHPROXY_CA_CERT is not readable");
         std::string normalized_url = *url;
         while (normalized_url.ends_with('/')) normalized_url.pop_back();
+        // URL and CA are deployment coordinates, not authentication authority.
+        // Native launchers omit the legacy secret and share Core's rotating
+        // runtime files; older launchers may still provide an in-memory key.
+        auto api_credential = api_key
+            ? std::make_shared<RuntimeCredentialPair>(std::move(*api_key))
+            : std::make_shared<RuntimeCredentialPair>(
+                std::filesystem::path{default_api_token_file},
+                std::filesystem::path{default_previous_api_token_file},
+                RuntimeCredentialPair::Source::Files);
         config.smithproxy = SmithproxyConfig{
             std::move(normalized_url),
-            std::make_shared<RuntimeCredentialPair>(*api_key),
+            std::move(api_credential),
             *ca};
     }
     if (const auto cli = environment("SMITHPROXY_CLI_SOCKET")) {
