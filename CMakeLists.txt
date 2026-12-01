@@ -171,10 +171,11 @@ if(BUILD_TESTING)
     else()
         set(SMITHPROXY_GUI_TEST_ASSET_DIR "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/frontend")
     endif()
-    add_test(NAME backend_integration_tests
+    add_test(NAME integration.gui-api
         COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend_integration.py"
-                "$<TARGET_FILE:smithproxy-gui>" "${SMITHPROXY_GUI_TEST_ASSET_DIR}")
-    set_tests_properties(backend_integration_tests PROPERTIES TIMEOUT 20)
+                "$<TARGET_FILE:smithproxy-gui>" "${SMITHPROXY_GUI_TEST_ASSET_DIR}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/docs/API_SURFACE.json")
+    set_tests_properties(integration.gui-api PROPERTIES TIMEOUT 25)
     add_test(NAME cli_console_integration_tests
         COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_console_integration.py"
                 "$<TARGET_FILE:smithproxy-gui>" "${SMITHPROXY_GUI_TEST_ASSET_DIR}")

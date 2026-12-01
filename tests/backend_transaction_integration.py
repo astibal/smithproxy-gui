@@ -11,7 +11,9 @@ import tempfile
 import threading
 import time
 
-from backend_integration import FakeSmithproxy, free_port, request, wait_for_config, wait_for_state
+from backend_integration import (
+    FakeSmithproxy, free_port, login_gui, request, wait_for_config, wait_for_state,
+)
 
 
 BASE_REVISION = "c" * 32
@@ -30,9 +32,13 @@ class TransactionSmithproxy(FakeSmithproxy):
 
     def do_GET(self):
         if self.path == "/api/config/v2/capabilities":
+            if not self.require_administrator():
+                return
             self.send_error(404)
             return
         if self.path == "/api/config/state":
+            if not self.require_administrator():
+                return
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
@@ -49,13 +55,7 @@ class TransactionSmithproxy(FakeSmithproxy):
 
     def do_POST(self):
         if self.path == "/api/config/save":
-            expected_cookie = (
-                f"__sx_api={FakeSmithproxy.auth_token}; "
-                f"__Host-csrf_token={FakeSmithproxy.csrf_token}")
-            if self.headers.get("Cookie") != expected_cookie or \
-                    self.headers.get("csrf_token") != FakeSmithproxy.csrf_token or \
-                    self.headers.get("X-API-Key") is not None:
-                self.send_error(401)
+            if not self.require_administrator():
                 return
             try:
                 length = int(self.headers.get("Content-Length", "0"))
@@ -83,13 +83,7 @@ class TransactionSmithproxy(FakeSmithproxy):
         if not self.path.startswith("/api/config/transaction/"):
             super().do_POST()
             return
-        expected_cookie = (
-            f"__sx_api={FakeSmithproxy.auth_token}; "
-            f"__Host-csrf_token={FakeSmithproxy.csrf_token}")
-        if self.headers.get("Cookie") != expected_cookie or \
-                self.headers.get("csrf_token") != FakeSmithproxy.csrf_token or \
-                self.headers.get("X-API-Key") is not None:
-            self.send_error(401)
+        if not self.require_administrator():
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
@@ -257,6 +251,7 @@ def main() -> int:
 
     port = free_port()
     api_key = "transaction-api-key-that-must-not-leak"
+    FakeSmithproxy.runtime_api_key = api_key
     gateway_secret = "transaction-gateway-secret-for-tests"
     environment = os.environ.copy()
     for key in (
@@ -280,8 +275,8 @@ def main() -> int:
         )
         try:
             wait_for_state(port, "ready")
-            wait_for_config(port, gateway_secret)
-            gateway_headers = {"X-Smithproxy-GUI-Gateway": gateway_secret}
+            gateway_headers = login_gui(port, gateway_secret)
+            wait_for_config(port, gateway_secret, gateway_headers)
             capabilities = wait_for_ready_capability(port, gateway_headers)
             assert capabilities["features"]["config_write"] is True
             assert capabilities["features"]["optional_group_materialization"] is True
