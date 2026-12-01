@@ -29,6 +29,7 @@ constexpr std::uint64_t maximum_config_integer = 2147483647U;
 bool valid_name(const std::string& value);
 
 constexpr std::size_t maximum_unmapped_paths = 128U;
+constexpr std::string_view internal_config_section = "*_internal_*";
 
 bool safe_config_field_name(const std::string_view value) {
     if (value.empty()) return false;
@@ -640,7 +641,12 @@ ConfigSnapshotParseResult parse_config_state(const std::string_view payload) {
     };
     std::vector<std::string> unmapped_sections;
     for (const auto& [name, ignored] : config.items()) {
-        if (!mapped_sections.contains(name)) unmapped_sections.push_back(name);
+        // Core owns this synthetic versioning/catalogue subtree. It is not an
+        // administrator-facing setting and therefore cannot be schema drift.
+        const bool core_internal = name == internal_config_section;
+        if (!mapped_sections.contains(name) && !core_internal) {
+            unmapped_sections.push_back(name);
+        }
     }
     std::sort(unmapped_sections.begin(), unmapped_sections.end());
     auto unmapped_paths = unmapped_fixed_schema_paths(config);

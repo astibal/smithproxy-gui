@@ -1430,7 +1430,10 @@ export function parseConfigSnapshot(value: unknown): ConfigSnapshot {
   }
   const unmappedSections = boundedArray(
     value.unmapped_sections, 'unmapped configuration sections', 64,
-  ).map(item => safeString(item, 'unmapped configuration section', 128));
+  ).map(item => safeString(item, 'unmapped configuration section', 128))
+    // Older Core/GUI backend combinations may still report this synthetic
+    // metadata tree. It is implemented by Core, not unsupported configuration.
+    .filter(section => section !== '*_internal_*');
   if (new Set(unmappedSections).size !== unmappedSections.length) {
     throw new Error('Invalid unmapped configuration sections.');
   }

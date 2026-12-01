@@ -278,7 +278,7 @@ describe('ApiConfigClient', () => {
     expect(snapshot.presentCollections).toContain('script_profiles');
     expect(parseConfigSnapshot({
       ...liveSnapshot, unmapped_sections: ['future_access_policy', '*_internal_*'],
-    }).unmappedSections).toEqual(['future_access_policy', '*_internal_*']);
+    }).unmappedSections).toEqual(['future_access_policy']);
     expect(parseConfigSnapshot({
       ...liveSnapshot,
       unmapped_paths: ['settings.future_control', 'networking.bypass[].label', 'vendor path[*]'],
