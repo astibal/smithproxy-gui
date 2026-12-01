@@ -2549,8 +2549,9 @@ int main() {
     const auto legacy_environment = parse_config(
         static_cast<int>(argv.size()), argv.data(), "/srv/gui");
     assert(legacy_environment.config);
-    assert(legacy_environment.config->smithproxy->api_credential->accepts(
+    assert(!legacy_environment.config->smithproxy->api_credential->accepts(
         "legacy-api-token-0123456789abcdef"));
+    assert(std::getenv("SMITHPROXY_API_KEY") == nullptr);
 
     unsetenv("SMITHPROXY_CA_CERT");
     const auto incomplete_environment = parse_config(
@@ -2576,35 +2577,23 @@ int main() {
     unsetenv("SMITHPROXY_CLI_SOCKET");
 
     setenv("SMITHPROXY_GUI_GATEWAY_SECRET", "short", 1);
-    const auto invalid_secret = parse_config(static_cast<int>(argv.size()), argv.data(), "/srv/gui");
-    assert(!invalid_secret.config);
+    const auto ignored_secret = parse_config(
+        static_cast<int>(argv.size()), argv.data(), "/srv/gui");
+    assert(ignored_secret.config);
+    assert(!ignored_secret.config->gateway_credential);
     assert(std::getenv("SMITHPROXY_GUI_GATEWAY_SECRET") == nullptr);
     setenv("SMITHPROXY_GUI_GATEWAY_SECRET", "0123456789abcdef0123456789abcdef", 1);
-    const auto authenticated = parse_config(static_cast<int>(argv.size()), argv.data(), "/srv/gui");
-    assert(authenticated.config);
-    assert(authenticated.config->gateway_credential->accepts(
-        "0123456789abcdef0123456789abcdef"));
+    const auto ignored_valid_secret = parse_config(
+        static_cast<int>(argv.size()), argv.data(), "/srv/gui");
+    assert(ignored_valid_secret.config);
+    assert(!ignored_valid_secret.config->gateway_credential);
     assert(std::getenv("SMITHPROXY_GUI_GATEWAY_SECRET") == nullptr);
 
     setenv("SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS", "previous-0123456789abcdef01234567", 1);
-    const auto previous_without_current = parse_config(
+    const auto ignored_previous = parse_config(
         static_cast<int>(argv.size()), argv.data(), "/srv/gui");
-    assert(!previous_without_current.config);
-    assert(std::getenv("SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS") == nullptr);
-    setenv("SMITHPROXY_GUI_GATEWAY_SECRET", "0123456789abcdef0123456789abcdef", 1);
-    setenv("SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS", "previous-0123456789abcdef01234567", 1);
-    const auto rotating = parse_config(static_cast<int>(argv.size()), argv.data(), "/srv/gui");
-    assert(rotating.config);
-    assert(rotating.config->gateway_credential->accepts(
-        "previous-0123456789abcdef01234567"));
-    assert(std::getenv("SMITHPROXY_GUI_GATEWAY_SECRET") == nullptr);
-    assert(std::getenv("SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS") == nullptr);
-    setenv("SMITHPROXY_GUI_GATEWAY_SECRET", "0123456789abcdef0123456789abcdef", 1);
-    setenv("SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS", "0123456789abcdef0123456789abcdef", 1);
-    const auto duplicate_secrets = parse_config(
-        static_cast<int>(argv.size()), argv.data(), "/srv/gui");
-    assert(!duplicate_secrets.config);
-    assert(std::getenv("SMITHPROXY_GUI_GATEWAY_SECRET") == nullptr);
+    assert(ignored_previous.config);
+    assert(!ignored_previous.config->gateway_credential);
     assert(std::getenv("SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS") == nullptr);
 
     setenv("SMITHPROXY_API_KEY", "boot-api-token-0123456789abcdef0", 1);
@@ -2791,7 +2780,8 @@ int main() {
     assert(parse_gui_config_file(gui_config_path, "/srv/gui").config);
     std::filesystem::permissions(api_token_path, owner_only, std::filesystem::perm_options::replace);
     std::vector<std::string> file_arguments{
-        "smithproxy-gui", "--config", gui_config_path.string(), "--port", "19443",
+        "smithproxy-gui", "--gui-config-file", gui_config_path.string(),
+        "--port", "19443",
     };
     std::vector<char*> file_argv;
     for (auto& argument : file_arguments) file_argv.push_back(argument.data());
@@ -2799,6 +2789,30 @@ int main() {
         static_cast<int>(file_argv.size()), file_argv.data(), "/srv/gui");
     assert(configured_from_file.config);
     assert(configured_from_file.config->port == 19443U);
+
+    const auto override_api_token_path = gui_config_root / "override-api.token";
+    const auto override_gateway_secret_path = gui_config_root / "override-gateway.secret";
+    {
+        std::ofstream token(override_api_token_path);
+        token << "override-api-token-0123456789abcdef";
+        std::ofstream gateway(override_gateway_secret_path);
+        gateway << "override-gateway-secret-0123456789abcdef";
+    }
+    std::filesystem::permissions(
+        override_api_token_path, owner_only, std::filesystem::perm_options::replace);
+    std::filesystem::permissions(
+        override_gateway_secret_path, owner_only, std::filesystem::perm_options::replace);
+    setenv("SMITHPROXY_GUI_RUNTIME_KEY_FILE", override_api_token_path.c_str(), 1);
+    setenv("SMITHPROXY_GUI_GATEWAY_SECRET_FILE", override_gateway_secret_path.c_str(), 1);
+    const auto location_overrides = parse_config(
+        static_cast<int>(file_argv.size()), file_argv.data(), "/srv/gui");
+    assert(location_overrides.config);
+    assert(location_overrides.config->smithproxy->api_credential->accepts(
+        "override-api-token-0123456789abcdef"));
+    assert(location_overrides.config->gateway_credential->accepts(
+        "override-gateway-secret-0123456789abcdef"));
+    unsetenv("SMITHPROXY_GUI_RUNTIME_KEY_FILE");
+    unsetenv("SMITHPROXY_GUI_GATEWAY_SECRET_FILE");
 
     {
         std::ofstream gui(gui_config_path, std::ios::trunc);
@@ -2827,7 +2841,7 @@ int main() {
     assert(std::getenv("SMITHPROXY_GUI_GATEWAY_SECRET") == nullptr);
 
     std::vector<std::string> duplicate_file_arguments{
-        "smithproxy-gui", "--config", gui_config_path.string(),
+        "smithproxy-gui", "--gui-config-file", gui_config_path.string(),
         "--config", gui_config_path.string(),
     };
     std::vector<char*> duplicate_file_argv;
@@ -2848,6 +2862,7 @@ int main() {
     const auto authenticated_remote = parse_config(
         static_cast<int>(remote_argv.size()), remote_argv.data(), "/srv/gui");
     assert(authenticated_remote.config);
+    assert(!authenticated_remote.config->gateway_credential);
     unsetenv("SMITHPROXY_GUI_GATEWAY_SECRET");
     return 0;
 }

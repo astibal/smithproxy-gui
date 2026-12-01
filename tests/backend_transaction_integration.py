@@ -10,9 +10,11 @@ import sys
 import tempfile
 import threading
 import time
+from pathlib import Path
 
 from backend_integration import (
     FakeSmithproxy, free_port, login_gui, request, wait_for_config, wait_for_state,
+    write_gui_bootstrap,
 )
 
 
@@ -256,25 +258,43 @@ def main() -> int:
     environment = os.environ.copy()
     for key in (
             "SMITHPROXY_API_URL", "SMITHPROXY_API_KEY", "SMITHPROXY_CA_CERT",
-            "SMITHPROXY_GUI_GATEWAY_SECRET", "SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS"):
+            "SMITHPROXY_GUI_RUNTIME_KEY_FILE",
+            "SMITHPROXY_GUI_PREVIOUS_RUNTIME_KEY_FILE",
+            "SMITHPROXY_GUI_GATEWAY_SECRET", "SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS",
+            "SMITHPROXY_GUI_GATEWAY_SECRET_FILE",
+            "SMITHPROXY_GUI_GATEWAY_PREVIOUS_SECRET_FILE"):
         environment.pop(key, None)
-    with tempfile.NamedTemporaryFile() as certificate:
-        environment.update({
-            "SMITHPROXY_API_URL": f"http://127.0.0.1:{fake_port}/",
-            "SMITHPROXY_API_KEY": api_key,
-            "SMITHPROXY_CA_CERT": certificate.name,
-            "SMITHPROXY_GUI_GATEWAY_SECRET": gateway_secret,
-            "HTTP_PROXY": "http://127.0.0.1:1",
-        })
+    with tempfile.NamedTemporaryFile() as certificate, \
+            tempfile.TemporaryDirectory(prefix="smithproxy-gui-transaction-") as credentials:
+        certificate.write(b"test-ca")
+        certificate.flush()
+        credential_root = Path(credentials)
+        runtime_key_file = credential_root / "gui-api.key"
+        runtime_key_file.write_text(api_key)
+        runtime_key_file.chmod(0o600)
+        gateway_secret_file = credential_root / "gui-gateway.key"
+        gateway_secret_file.write_text(gateway_secret)
+        gateway_secret_file.chmod(0o600)
+        gui_config_file = credential_root / "gui.cfg"
+        write_gui_bootstrap(
+            gui_config_file, f"http://127.0.0.1:{fake_port}",
+            certificate.name, runtime_key_file, gateway_secret_file)
+        environment.update({"HTTP_PROXY": "http://127.0.0.1:1"})
         process = subprocess.Popen(
-            [binary, "--port", str(port), "--assets", assets],
+            [binary, "--gui-config-file", str(gui_config_file),
+             "--port", str(port), "--assets", assets],
             env=environment,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
         )
         try:
-            wait_for_state(port, "ready")
+            try:
+                wait_for_state(port, "ready")
+            except AssertionError as error:
+                process.terminate()
+                stdout, stderr = process.communicate(timeout=4)
+                raise AssertionError(f"{error}\n{stdout}\n{stderr}") from error
             gateway_headers = login_gui(port, gateway_secret)
             wait_for_config(port, gateway_secret, gateway_headers)
             capabilities = wait_for_ready_capability(port, gateway_headers)

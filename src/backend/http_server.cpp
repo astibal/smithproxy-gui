@@ -47,6 +47,8 @@ struct RequestState final : lmh::ConnectionState {
         : ConnectionState(controller), request_id(std::move(id)) {}
     const std::string request_id;
     bool body_too_large{};
+    bool authentication_resolved{};
+    std::optional<AdminSessionStore::AuthenticatedSession> authenticated_session;
 };
 
 struct Response {
@@ -644,12 +646,13 @@ public:
         }
         auto& state = *static_cast<RequestState*>(*ptr);
         if (*upload_data_size > 0U) {
+            resolve_authenticated_session(state, connection);
             const auto relative = path_below_base(url, config_.base_path);
             const bool archive_upload = relative &&
                 (*relative == "/api/v1/config/archive/validate" ||
                  *relative == "/api/v1/config/archive/restore" ||
                  *relative == "/api/v1/config/archive/resource/write") &&
-                management_authenticated(connection);
+                management_authenticated(state);
             const auto body_limit = archive_upload ? maximum_archive_body : maximum_request_body;
             if (state.request_data.size() > body_limit ||
                 *upload_data_size > body_limit - state.request_data.size()) {
@@ -663,7 +666,7 @@ public:
         if (state.response_sent) return MHD_YES;
 
         const bool head = std::string_view(method) == "HEAD";
-        const auto delegated_session = authenticated_session(connection);
+        const auto& delegated_session = resolve_authenticated_session(state, connection);
         std::optional<CoreAdministratorScope> administrator_scope;
         if(delegated_session) {
             administrator_scope.emplace(delegated_session->upstream_access_token);
@@ -673,23 +676,23 @@ public:
         if (state.body_too_large) {
             response = {413, "application/json; charset=utf-8", "{\"error\":\"request body too large\"}"};
         } else if (std::string_view(method) == "POST") {
-            response = route_mutation(connection, url, state.request_data);
+            response = route_mutation(state, connection, url, state.request_data);
             record_mutation_audit(
-                connection, url, state.request_data, response, state.request_id);
+                state, url, state.request_data, response, state.request_id);
         } else if (std::string_view(method) != "GET" && !head) {
             response = {405, "application/json; charset=utf-8", "{\"error\":\"method not allowed\"}"};
         } else {
-            response = route(connection, url);
+            response = route(state, connection, url);
         }
         if (state.body_too_large && std::string_view(method) == "POST") {
             record_mutation_audit(
-                connection, url, state.request_data, response, state.request_id);
+                state, url, state.request_data, response, state.request_id);
         }
         return send(connection, state, std::move(response), head);
     }
 
 private:
-    void record_mutation_audit(MHD_Connection* connection, const std::string_view url,
+    void record_mutation_audit(const RequestState& state, const std::string_view url,
                                const std::string_view body, const Response& response,
                                const std::string& request_id) {
         const auto relative = path_below_base(url, config_.base_path);
@@ -709,7 +712,7 @@ private:
         }
         const auto outcome = response.status >= 200U && response.status < 300U ? "succeeded" :
                              response.status == 409U ? "conflict" : "rejected";
-        const auto authentication = session_administrator(connection)
+        const auto authentication = session_administrator(state)
             ? "administrator session"
             : "none";
         audit_.record(request_id, std::move(metadata.operation), outcome, authentication,
@@ -755,7 +758,8 @@ private:
                constant_time_equal(origin, expected_https);
     }
 
-    Response route_mutation(MHD_Connection* connection, const std::string_view url,
+    Response route_mutation(const RequestState& state, MHD_Connection* connection,
+                            const std::string_view url,
                             const std::string_view body) {
         if (url == "/healthz") {
             return {405, "application/json; charset=utf-8", "{\"error\":\"method not allowed\"}"};
@@ -771,9 +775,9 @@ private:
             return {401, "application/json; charset=utf-8",
                     "{\"error\":\"trusted gateway required\"}"};
         }
-        if(*relative == "/api/v1/auth/enroll") return enroll(connection, body);
+        if(*relative == "/api/v1/auth/enroll") return enroll(state, connection, body);
         if(*relative == "/api/v1/auth/login") return login(connection, body);
-        if (relative->starts_with("/api/") && !management_authenticated(connection)) {
+        if (relative->starts_with("/api/") && !management_authenticated(state)) {
             return {401, "application/json; charset=utf-8", "{\"error\":\"authentication required\"}"};
         }
         if (*relative != "/api/v1/config/draft/changes" &&
@@ -799,7 +803,7 @@ private:
                 ? Response{404, "application/json; charset=utf-8", "{\"error\":\"API endpoint not found\"}"}
                 : Response{405, "application/json; charset=utf-8", "{\"error\":\"method not allowed\"}"};
         }
-        if (!management_authenticated(connection)) {
+        if (!management_authenticated(state)) {
             return {401, "application/json; charset=utf-8", "{\"error\":\"authentication required\"}"};
         }
         const bool archive_upload =
@@ -1333,7 +1337,8 @@ private:
         return draft_snapshot();
     }
 
-    Response route(MHD_Connection* connection, const std::string_view url) {
+    Response route(const RequestState& state, MHD_Connection* connection,
+                   const std::string_view url) {
         if (url == "/healthz") return health();
         const auto relative = path_below_base(url, config_.base_path);
         if (!relative) return {404, "application/json; charset=utf-8", "{\"error\":\"not found\"}"};
@@ -1348,7 +1353,7 @@ private:
         const bool public_api_endpoint = *relative == "/api/v1/capabilities" ||
                                          *relative == "/api/v1/auth/session";
         if (relative->starts_with("/api/") && !public_api_endpoint &&
-            !management_authenticated(connection)) {
+            !management_authenticated(state)) {
             return {401, "application/json; charset=utf-8", "{\"error\":\"authentication required\"}"};
         }
         if (*relative == "/api/v1/status") return status();
@@ -1366,10 +1371,10 @@ private:
         if (relative->starts_with("/api/v1/jobs/")) {
             return job(relative->substr(std::string_view{"/api/v1/jobs/"}.size()));
         }
-        if (*relative == "/api/v1/capabilities") return capabilities(connection);
-        if (*relative == "/api/v1/auth/session") return auth_session(connection);
+        if (*relative == "/api/v1/capabilities") return capabilities(state);
+        if (*relative == "/api/v1/auth/session") return auth_session(state);
         if (*relative == "/api/v1/tools/dns/resolve") {
-            if (!management_authenticated(connection)) {
+            if (!management_authenticated(state)) {
                 return {401, "application/json; charset=utf-8", "{\"error\":\"authentication required\"}"};
             }
             const auto* requested = MHD_lookup_connection_value(
@@ -1392,31 +1397,31 @@ private:
             }.dump()};
         }
         if (*relative == "/api/v1/config/draft") {
-            if (!management_authenticated(connection)) {
+            if (!management_authenticated(state)) {
                 return {401, "application/json; charset=utf-8", "{\"error\":\"authentication required\"}"};
             }
             return draft_snapshot();
         }
         if (*relative == "/api/v1/config/draft/preflight") {
-            if (!management_authenticated(connection)) {
+            if (!management_authenticated(state)) {
                 return {401, "application/json; charset=utf-8", "{\"error\":\"authentication required\"}"};
             }
             return draft_preflight();
         }
         if (*relative == "/api/v1/config/snapshot") {
-            if (!management_authenticated(connection)) {
+            if (!management_authenticated(state)) {
                 return {401, "application/json; charset=utf-8", "{\"error\":\"authentication required\"}"};
             }
             return config_snapshot();
         }
         if (*relative == "/api/v1/config/gui") {
-            if (!management_authenticated(connection)) {
+            if (!management_authenticated(state)) {
                 return {401, "application/json; charset=utf-8", "{\"error\":\"authentication required\"}"};
             }
             return gui_configuration();
         }
         if (*relative == "/api/v1/admin/administrators") {
-            if (!management_authenticated(connection)) {
+            if (!management_authenticated(state)) {
                 return {401, "application/json; charset=utf-8",
                         "{\"error\":\"authentication required\"}"};
             }
@@ -1430,7 +1435,7 @@ private:
                     "application/json; charset=utf-8", upstream.body};
         }
         if (*relative == "/api/v1/config/archive") {
-            if (!management_authenticated(connection)) {
+            if (!management_authenticated(state)) {
                 return {401, "application/json; charset=utf-8", "{\"error\":\"authentication required\"}"};
             }
             const auto upstream = monitor_.archive_api(
@@ -1443,7 +1448,7 @@ private:
                     "application/json; charset=utf-8", upstream.body};
         }
         if (*relative == "/api/v1/config/archive/download") {
-            if (!management_authenticated(connection)) {
+            if (!management_authenticated(state)) {
                 return {401, "application/json; charset=utf-8", "{\"error\":\"authentication required\"}"};
             }
             const auto* version = MHD_lookup_connection_value(
@@ -1468,7 +1473,7 @@ private:
                         (previous ? "smithproxy.previous.cftar\"" : "smithproxy.cftar\"")}}};
         }
         if(*relative == "/api/v1/config/archive/resource") {
-            if(!management_authenticated(connection)) {
+            if(!management_authenticated(state)) {
                 return {401, "application/json; charset=utf-8", "{\"error\":\"authentication required\"}"};
             }
             const auto resource_path = archive_resource_query(MHD_lookup_connection_value(
@@ -1837,11 +1842,11 @@ private:
                 "application/json; charset=utf-8", upstream.body};
     }
 
-    Response capabilities(MHD_Connection* connection) {
-        const bool config_read = monitor_.config_enabled() && management_authenticated(connection);
+    Response capabilities(const RequestState& state) {
+        const bool config_read = monitor_.config_enabled() && management_authenticated(state);
         if (config_read) bind_empty_draft_revision();
         const auto status = monitor_.status();
-        const bool monitoring = management_authenticated(connection);
+        const bool monitoring = management_authenticated(state);
         const auto transaction_state = config_read
             ? status.transaction_capabilities.state
             : std::string{"unavailable"};
@@ -1953,7 +1958,7 @@ private:
         return config_.gateway_credential->accepts(supplied);
     }
 
-    std::optional<AdminSessionStore::AuthenticatedSession> authenticated_session(
+    std::optional<AdminSessionStore::AuthenticatedSession> load_authenticated_session(
         MHD_Connection* connection) const {
         const auto* supplied = MHD_lookup_connection_value(
             connection, MHD_COOKIE_KIND, admin_session_cookie.data());
@@ -1968,15 +1973,23 @@ private:
         return std::nullopt;
     }
 
-    std::optional<std::string> session_administrator(MHD_Connection* connection) const {
-        const auto session = authenticated_session(connection);
-        return session
-            ? std::optional<std::string>{session->administrator}
+    const std::optional<AdminSessionStore::AuthenticatedSession>& resolve_authenticated_session(
+        RequestState& state, MHD_Connection* connection) const {
+        if(!state.authentication_resolved) {
+            state.authenticated_session = load_authenticated_session(connection);
+            state.authentication_resolved = true;
+        }
+        return state.authenticated_session;
+    }
+
+    static std::optional<std::string> session_administrator(const RequestState& state) {
+        return state.authenticated_session
+            ? std::optional<std::string>{state.authenticated_session->administrator}
             : std::nullopt;
     }
 
-    bool management_authenticated(MHD_Connection* connection) const {
-        return session_administrator(connection).has_value();
+    static bool management_authenticated(const RequestState& state) {
+        return state.authenticated_session.has_value();
     }
 
     bool gateway_transport_allowed(MHD_Connection* connection) const {
@@ -2022,9 +2035,9 @@ private:
         };
     }
 
-    Response auth_session(MHD_Connection* connection) const {
+    Response auth_session(const RequestState& state) const {
         const bool gateway = config_.gateway_credential != nullptr;
-        const auto administrator = session_administrator(connection);
+        const auto administrator = session_administrator(state);
         const bool authenticated = administrator.has_value();
         const auto preflight = enrollment_preflight();
         const bool administrator_exists = preflight && preflight->administrators_configured;
@@ -2046,8 +2059,9 @@ private:
                     (administrator ? json_string(*administrator) : "null") + "}"};
     }
 
-    Response enroll(MHD_Connection* connection, const std::string_view body) {
-        const auto current_administrator = session_administrator(connection);
+    Response enroll(const RequestState& state, MHD_Connection* connection,
+                    const std::string_view body) {
+        const auto current_administrator = session_administrator(state);
         if(!same_origin_mutation(connection)) {
             return {403, "application/json; charset=utf-8",
                     "{\"error\":\"same-origin CSRF check failed\"}"};

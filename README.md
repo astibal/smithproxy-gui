@@ -90,7 +90,7 @@ cmake --install build --prefix ./package
 ```
 
 For a native deployment, Smithproxy core exposes the active `gui.cfg` resource
-read-only and starts the backend with `--config`. The persistent resource holds
+read-only and starts the backend with `--gui-config-file`. The persistent resource holds
 stable service settings and paths to protected runtime credentials; it never
 contains a live API key or gateway secret. Smithproxy core remains the sole
 CFtar writer, including when the GUI submits a typed `gui.cfg` change through
@@ -109,8 +109,10 @@ copying the runtime credential into their environment:
 SMITHPROXY_API_URL=https://127.0.0.1:55555
 SMITHPROXY_CA_CERT=/path/to/ca-cert.pem
 SMITHPROXY_CLI_SOCKET=/run/smithproxy-cli.sock
-SMITHPROXY_GUI_GATEWAY_SECRET=at-least-32-random-characters
-SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS=optional-overlap-during-rotation
+SMITHPROXY_GUI_RUNTIME_KEY_FILE=/run/smithproxy/gui-api.key
+SMITHPROXY_GUI_PREVIOUS_RUNTIME_KEY_FILE=/run/smithproxy/gui-api.previous.key
+SMITHPROXY_GUI_GATEWAY_SECRET_FILE=/run/smithproxy/gui-gateway.key
+SMITHPROXY_GUI_GATEWAY_PREVIOUS_SECRET_FILE=/run/smithproxy/gui-gateway.previous.key
 ```
 
 The URL and CA variables must be provided together. The backend then follows

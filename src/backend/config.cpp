@@ -401,19 +401,30 @@ std::filesystem::path resolve_default_asset_root(
 ParseResult parse_config(const int argc, char** argv, const std::filesystem::path& default_asset_root) {
     AppConfig config;
     config.asset_root = default_asset_root;
-    auto api_key = consume_environment_secret("SMITHPROXY_API_KEY");
-    auto gateway_secret = consume_environment_secret("SMITHPROXY_GUI_GATEWAY_SECRET");
-    auto previous_gateway_secret =
+    const auto legacy_api_key = consume_environment_secret("SMITHPROXY_API_KEY");
+    const auto legacy_gateway_secret =
+        consume_environment_secret("SMITHPROXY_GUI_GATEWAY_SECRET");
+    const auto legacy_previous_gateway_secret =
         consume_environment_secret("SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS");
 
     for (int i = 1; i < argc; ++i) {
         if (std::string_view(argv[i]) == "--help") return {std::nullopt, {}, true};
     }
+    // Legacy inline secrets are consumed so they do not leak to child
+    // processes, but they no longer carry policy or authentication authority.
+    static_cast<void>(legacy_api_key);
+    static_cast<void>(legacy_gateway_secret);
+    static_cast<void>(legacy_previous_gateway_secret);
     bool config_path_seen = false;
     for (int i = 1; i < argc; ++i) {
-        if (std::string_view(argv[i]) != "--config") continue;
-        if (i + 1 >= argc) return failure("--config requires a gui.cfg path");
-        if (config_path_seen) return failure("--config may be specified only once");
+        const std::string_view argument(argv[i]);
+        const bool gui_config_option =
+            argument == "--gui-config-file" || argument == "--config";
+        if(!gui_config_option) continue;
+        if(i + 1 >= argc)
+            return failure(std::string(argument) + " requires a gui.cfg path");
+        if(config_path_seen)
+            return failure("GUI configuration file may be specified only once");
         config_path_seen = true;
         const auto loaded = parse_gui_config_file(argv[i + 1], default_asset_root);
         if (!loaded.config) return loaded;
@@ -426,7 +437,8 @@ ParseResult parse_config(const int argc, char** argv, const std::filesystem::pat
         if (argument == "--help") {
             return {std::nullopt, {}, true};
         }
-        if (argument == "--config" && i + 1 < argc) {
+        if ((argument == "--gui-config-file" || argument == "--config") &&
+            i + 1 < argc) {
             ++i;
         } else if (argument == "--bind" && i + 1 < argc) {
             config.bind_address = argv[++i];
@@ -450,22 +462,35 @@ ParseResult parse_config(const int argc, char** argv, const std::filesystem::pat
 
     const auto url = environment("SMITHPROXY_API_URL");
     const auto ca = environment("SMITHPROXY_CA_CERT");
+    const auto api_key_file = environment("SMITHPROXY_GUI_RUNTIME_KEY_FILE");
+    const auto previous_api_key_file =
+        environment("SMITHPROXY_GUI_PREVIOUS_RUNTIME_KEY_FILE");
+    const auto gateway_secret_file =
+        environment("SMITHPROXY_GUI_GATEWAY_SECRET_FILE");
+    const auto previous_gateway_secret_file =
+        environment("SMITHPROXY_GUI_GATEWAY_PREVIOUS_SECRET_FILE");
+    for(const auto& [name, path] : {
+            std::pair{"SMITHPROXY_GUI_RUNTIME_KEY_FILE", api_key_file},
+            std::pair{"SMITHPROXY_GUI_PREVIOUS_RUNTIME_KEY_FILE", previous_api_key_file},
+            std::pair{"SMITHPROXY_GUI_GATEWAY_SECRET_FILE", gateway_secret_file},
+            std::pair{"SMITHPROXY_GUI_GATEWAY_PREVIOUS_SECRET_FILE",
+                      previous_gateway_secret_file}}) {
+        if(path && !valid_bootstrap_path(path))
+            return failure(std::string(name) + " must use an absolute safe path");
+    }
+
     const bool api_credential_enabled = !config.startup_bootstrap ||
         config.startup_bootstrap->api_credential_enabled;
-    const bool environment_connection_requested =
-        url.has_value() || ca.has_value() || api_key.has_value();
+    const bool environment_connection_requested = url.has_value() || ca.has_value();
     const bool environment_connection_complete = url.has_value() && ca.has_value();
-    if(api_credential_enabled && environment_connection_requested &&
-       !environment_connection_complete) {
+    if(environment_connection_requested && !environment_connection_complete) {
         return failure(
             "SMITHPROXY_API_URL and SMITHPROXY_CA_CERT must be set together");
     }
-    if(api_credential_enabled && environment_connection_complete) {
+    if(environment_connection_complete) {
         if (!valid_api_url(*url)) {
             return failure("Smithproxy API URL must use HTTPS (HTTP is allowed only on loopback)");
         }
-        if(api_key && !valid_header_value(*api_key))
-            return failure("SMITHPROXY_API_KEY contains invalid characters");
         std::error_code error;
         if (!std::filesystem::is_regular_file(*ca, error) || error) {
             return failure("SMITHPROXY_CA_CERT is not a readable regular file");
@@ -474,48 +499,91 @@ ParseResult parse_config(const int argc, char** argv, const std::filesystem::pat
         if (!certificate) return failure("SMITHPROXY_CA_CERT is not readable");
         std::string normalized_url = *url;
         while (normalized_url.ends_with('/')) normalized_url.pop_back();
-        // URL and CA are deployment coordinates, not authentication authority.
-        // Native launchers omit the legacy secret and share Core's rotating
-        // runtime files; older launchers may still provide an in-memory key.
-        auto api_credential = api_key
-            ? std::make_shared<RuntimeCredentialPair>(std::move(*api_key))
-            : std::make_shared<RuntimeCredentialPair>(
-                std::filesystem::path{default_api_token_file},
-                std::filesystem::path{default_previous_api_token_file},
-                RuntimeCredentialPair::Source::Files);
         config.smithproxy = SmithproxyConfig{
             std::move(normalized_url),
-            std::move(api_credential),
+            nullptr,
             *ca};
     }
+    const bool credential_location_override =
+        api_key_file.has_value() || previous_api_key_file.has_value();
+
+    if(credential_location_override && !config.smithproxy) {
+        return failure(
+            "GUI runtime credential file overrides require Smithproxy API coordinates");
+    }
+
+    if(config.smithproxy) {
+        if(!api_credential_enabled) {
+            config.smithproxy->api_credential.reset();
+        }
+        else {
+            auto current_path = std::filesystem::path(default_api_token_file);
+            auto previous_path = std::optional<std::filesystem::path>{
+                default_previous_api_token_file};
+
+            // gui.cfg owns whether the credential mechanism is enabled.
+            // Environment variables may only relocate its protected files.
+            if(config.startup_bootstrap) {
+                if(config.startup_bootstrap->api_token_file) {
+                    current_path = *config.startup_bootstrap->api_token_file;
+                }
+                if(config.startup_bootstrap->previous_api_token_file) {
+                    previous_path =
+                        *config.startup_bootstrap->previous_api_token_file;
+                }
+            }
+            if(api_key_file) current_path = *api_key_file;
+            if(previous_api_key_file) previous_path = *previous_api_key_file;
+
+            config.smithproxy->api_credential =
+                std::make_shared<RuntimeCredentialPair>(
+                    current_path, previous_path,
+                    RuntimeCredentialPair::Source::Files);
+        }
+    }
+
     if (const auto cli = environment("SMITHPROXY_CLI_SOCKET")) {
         config.smithproxy_cli = parse_cli_socket(*cli);
         if (!config.smithproxy_cli) {
             return failure("SMITHPROXY_CLI_SOCKET must use an absolute Unix socket path");
         }
     }
-    const bool gateway_credential_enabled = !config.startup_bootstrap ||
+    const bool gateway_credential_enabled = config.startup_bootstrap &&
         config.startup_bootstrap->gateway_credential_enabled;
-    if (gateway_secret && gateway_credential_enabled) {
-        if (gateway_secret->size() < 32U || gateway_secret->size() > 256U ||
-            !valid_header_value(*gateway_secret)) {
-            return failure("SMITHPROXY_GUI_GATEWAY_SECRET must contain 32..256 safe header characters");
+    const bool gateway_location_override =
+        gateway_secret_file.has_value() || previous_gateway_secret_file.has_value();
+
+    if(gateway_location_override && !gateway_credential_enabled) {
+        return failure(
+            "gateway credential file overrides require gateway credentials enabled in gui.cfg");
+    }
+
+    if(gateway_credential_enabled && gateway_location_override) {
+        auto current_path = std::filesystem::path{};
+        auto previous_path = std::optional<std::filesystem::path>{};
+
+        // The enabled policy comes from gui.cfg. Apply environment relocation
+        // only after taking the configured file locations as the baseline.
+        if(config.startup_bootstrap->gateway_secret_file) {
+            current_path = *config.startup_bootstrap->gateway_secret_file;
         }
-        if (previous_gateway_secret &&
-            (previous_gateway_secret->size() < 32U ||
-             previous_gateway_secret->size() > 256U ||
-             !valid_header_value(*previous_gateway_secret))) {
+        if(config.startup_bootstrap->gateway_previous_secret_file) {
+            previous_path = *config.startup_bootstrap->gateway_previous_secret_file;
+        }
+        if(gateway_secret_file) current_path = *gateway_secret_file;
+        if(previous_gateway_secret_file) {
+            previous_path = *previous_gateway_secret_file;
+        }
+
+        if(current_path.empty()) {
             return failure(
-                "SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS must contain 32..256 safe header characters");
+                "gateway credential policy requires a current secret file");
         }
-        if(previous_gateway_secret && *previous_gateway_secret == *gateway_secret)
-            return failure("current and previous gateway secrets must differ");
+
         config.gateway_credential = std::make_shared<RuntimeCredentialPair>(
-            std::move(*gateway_secret), std::move(previous_gateway_secret));
+            current_path, previous_path, RuntimeCredentialPair::Source::Files);
     }
-    else if(previous_gateway_secret && gateway_credential_enabled) {
-        return failure("SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS requires the current secret");
-    }
+
     std::string validation_error;
     if (!validate_final_config(config, validation_error)) return failure(std::move(validation_error));
     return {std::move(config), {}, false};
@@ -884,12 +952,12 @@ std::string usage() {
            "  --port N          listen port (18082)\n"
            "  --base-path PATH  public URL prefix (/)\n"
            "  --assets PATH     frontend asset directory (build/frontend)\n"
-           "  --config FILE     GUI configuration exposed from the active CFtar\n"
+           "  --gui-config-file FILE  materialized gui.cfg from the active CFtar\n"
+           "  --config FILE           deprecated alias for --gui-config-file\n"
            "\nNative deployments use core-owned gui.cfg plus protected boot-time\n"
-           "credential files. SMITHPROXY_API_URL, SMITHPROXY_API_KEY and\n"
-           "SMITHPROXY_CA_CERT remain a compatibility bootstrap. A trusted reverse proxy\n"
-           "must authenticate non-loopback browser APIs with SMITHPROXY_GUI_GATEWAY_SECRET.\n"
-           "SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS supports bounded rotation overlap.\n"
+           "credential files. Environment variables may override only deployment\n"
+           "locations such as SMITHPROXY_API_URL, SMITHPROXY_CA_CERT, and the\n"
+           "*_FILE credential paths; they cannot enable authentication policy.\n"
            "SMITHPROXY_CLI_SOCKET identifies the libcli2 broker Unix socket.\n"
            "gui.cfg may provide the same bootstrap settings while referencing protected\n"
            "boot-time credential files; it never contains the live tokens themselves.\n";

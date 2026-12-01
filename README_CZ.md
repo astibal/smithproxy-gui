@@ -49,7 +49,7 @@ cmake --build build --target smithproxy-gui
 ```
 
 Při nativním nasazení zpřístupní Smithproxy core aktivní `gui.cfg` pouze pro
-čtení a spustí backend s `--config`. V CFtaru jsou jen stabilní parametry služby
+čtení a spustí backend s `--gui-config-file`. V CFtaru jsou jen stabilní parametry služby
 a cesty k chráněným runtime credentials; nikdy samotný živý API klíč nebo
 gateway secret. Jediným zapisovatelem CFtaru zůstává Smithproxy core, i když
 administrátor odešle typovanou změnu `gui.cfg` z GUI přes CFG/archive API.

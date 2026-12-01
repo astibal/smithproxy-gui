@@ -22,6 +22,23 @@ def free_port() -> int:
         return listener.getsockname()[1]
 
 
+def write_gui_bootstrap(path, api_url, ca_file, runtime_key_file,
+                        gateway_secret_file=None):
+    gateway = ""
+    if gateway_secret_file is not None:
+        gateway = f'''  gateway = {{ credential_enabled = true;
+    secret_file = "{gateway_secret_file}";
+    previous_secret_file = "{gateway_secret_file}.previous"; }};\n'''
+    path.write_text(f'''gui = {{
+  schema_version = 6;
+  smithproxy = {{ credential_enabled = true; api_url = "{api_url}";
+    ca_cert = "{ca_file}"; api_token_file = "{runtime_key_file}";
+    previous_api_token_file = "{runtime_key_file}.previous"; }};
+{gateway}}};
+''')
+    path.chmod(0o600)
+
+
 def request(port: int, path: str, method: str = "GET", headers=None, body=None):
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
     connection.request(method, path, body=body, headers=headers or {})
@@ -169,6 +186,7 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
     administrator_session_sequence = 0
     administrator_login_requests = 0
     administrator_logout_requests = 0
+    administrator_session_requests = 0
     administrator_inventory_status = 200
     pam_login_available = False
     revision_requests = 0
@@ -394,6 +412,7 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
             }).encode())
             return
         if self.path == "/api/session":
+            FakeSmithproxy.administrator_session_requests += 1
             token = self.bearer_token()
             administrator = FakeSmithproxy.administrator_sessions.get(token)
             record = FakeSmithproxy.administrators.get(administrator)
@@ -766,15 +785,18 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
 
 
 def wait_for_state(port: int, expected: str):
+    last_body = None
     for _ in range(60):
         try:
             status, _, body = request(port, "/healthz")
+            last_body = body
             if status == 200 and json.loads(body)["smithproxy"]["state"] == expected:
                 return body
         except OSError:
             pass
         time.sleep(0.05)
-    raise AssertionError(f"server did not reach Smithproxy state {expected}")
+    raise AssertionError(
+        f"server did not reach Smithproxy state {expected}: {last_body!r}")
 
 
 def wait_for_snapshot_state(port: int, expected: str, headers=None):
@@ -851,7 +873,11 @@ def main() -> int:
     port = free_port()
     environment = os.environ.copy()
     for key in ("SMITHPROXY_API_URL", "SMITHPROXY_API_KEY", "SMITHPROXY_CA_CERT",
-                "SMITHPROXY_GUI_GATEWAY_SECRET"):
+                "SMITHPROXY_GUI_RUNTIME_KEY_FILE",
+                "SMITHPROXY_GUI_PREVIOUS_RUNTIME_KEY_FILE",
+                "SMITHPROXY_GUI_GATEWAY_SECRET",
+                "SMITHPROXY_GUI_GATEWAY_SECRET_FILE",
+                "SMITHPROXY_GUI_GATEWAY_PREVIOUS_SECRET_FILE"):
         environment.pop(key, None)
     process = subprocess.Popen(
         [binary, "--port", str(port), "--bind", "127.0.0.1", "--base-path",
@@ -978,15 +1004,32 @@ def main() -> int:
     FakeSmithproxy.runtime_api_key = secret
     gateway_secret = "gateway-secret-used-only-by-integration-tests"
     previous_gateway_secret = "previous-gateway-secret-used-by-tests"
-    with tempfile.NamedTemporaryFile() as certificate:
+    with tempfile.NamedTemporaryFile() as certificate, \
+            tempfile.TemporaryDirectory(prefix="smithproxy-gui-credentials-") as credentials:
+        certificate.write(b"test-ca")
+        certificate.flush()
+        credential_root = Path(credentials)
+        runtime_key_file = credential_root / "gui-api.key"
+        runtime_key_file.write_text(secret)
+        runtime_key_file.chmod(0o600)
+        gateway_secret_file = credential_root / "gui-gateway.key"
+        gateway_secret_file.write_text(gateway_secret)
+        gateway_secret_file.chmod(0o600)
+        previous_gateway_file = Path(str(gateway_secret_file) + ".previous")
+        previous_gateway_file.write_text(previous_gateway_secret)
+        previous_gateway_file.chmod(0o600)
+        configured_gui_file = credential_root / "gui.cfg"
+        write_gui_bootstrap(
+            configured_gui_file, f"http://127.0.0.1:{fake_port}",
+            certificate.name, runtime_key_file, gateway_secret_file)
         # Initial administrator enrollment creates admin.cfg through the typed
         # Core API. GUI core never serializes an administrator credential.
         enrollment_port = free_port()
         enrollment_environment = environment.copy()
         enrollment_environment.update({
             "SMITHPROXY_API_URL": f"http://127.0.0.1:{fake_port}/",
-            "SMITHPROXY_API_KEY": secret,
             "SMITHPROXY_CA_CERT": certificate.name,
+            "SMITHPROXY_GUI_RUNTIME_KEY_FILE": str(runtime_key_file),
             "HTTP_PROXY": "http://127.0.0.1:1",
         })
         FakeSmithproxy.published_gui_resource = None
@@ -1171,15 +1214,11 @@ def main() -> int:
         configured_port = free_port()
         configured_environment = environment.copy()
         configured_environment.update({
-            "SMITHPROXY_API_URL": f"http://127.0.0.1:{fake_port}/",
-            "SMITHPROXY_API_KEY": secret,
-            "SMITHPROXY_CA_CERT": certificate.name,
-            "SMITHPROXY_GUI_GATEWAY_SECRET": gateway_secret,
-            "SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS": previous_gateway_secret,
             "HTTP_PROXY": "http://127.0.0.1:1",
         })
         configured = subprocess.Popen(
-            [binary, "--port", str(configured_port), "--assets", assets],
+            [binary, "--gui-config-file", str(configured_gui_file),
+             "--port", str(configured_port), "--assets", assets],
             env=configured_environment,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -1235,6 +1274,11 @@ def main() -> int:
                 **gateway_transport_headers,
                 "Cookie": response_headers["Set-Cookie"].split(";", 1)[0],
             }
+            FakeSmithproxy.administrator_session_requests = 0
+            status, _, body = request(
+                configured_port, "/api/v1/capabilities", headers=gateway_headers)
+            assert status == 200, body
+            assert FakeSmithproxy.administrator_session_requests == 1
             assert_gui_api_contract(
                 configured_port, gateway_secret, gateway_headers, api_contract)
             delegated_access_token = next(iter(FakeSmithproxy.administrator_sessions))
@@ -2324,7 +2368,8 @@ def main() -> int:
         FakeSmithproxy.state_status = 503
         diagnostic_port = free_port()
         diagnostic = subprocess.Popen(
-            [binary, "--port", str(diagnostic_port), "--assets", assets],
+            [binary, "--gui-config-file", str(configured_gui_file),
+             "--port", str(diagnostic_port), "--assets", assets],
             env=configured_environment,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -2354,7 +2399,8 @@ def main() -> int:
         auth_profiles = FakeSmithproxy.config_sections.pop("auth_profiles")
         optional_port = free_port()
         optional_sections = subprocess.Popen(
-            [binary, "--port", str(optional_port), "--assets", assets],
+            [binary, "--gui-config-file", str(configured_gui_file),
+             "--port", str(optional_port), "--assets", assets],
             env=configured_environment,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -2384,13 +2430,13 @@ def main() -> int:
     fake_thread.join(timeout=2)
 
     invalid_environment = environment.copy()
-    invalid_environment["SMITHPROXY_API_KEY"] = secret
+    invalid_environment["SMITHPROXY_GUI_RUNTIME_KEY_FILE"] = "relative-key-file"
     invalid = subprocess.run(
         [binary, "--assets", assets], env=invalid_environment,
         capture_output=True, text=True, timeout=3,
     )
     assert invalid.returncode == 2
-    assert secret not in invalid.stdout + invalid.stderr
+    assert "relative-key-file" not in invalid.stdout + invalid.stderr
     return 0
 
 

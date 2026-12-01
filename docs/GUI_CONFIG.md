@@ -6,7 +6,7 @@ resource, exposes a read-only runtime copy for the GUI backend, and starts it
 with:
 
 ```text
-smithproxy-gui --config /run/smithproxy-gui/gui.cfg
+smithproxy-gui --gui-config-file /run/smithproxy-gui/gui.cfg
 ```
 
 The GUI never modifies this file or the archive directly. An administrator
@@ -97,10 +97,12 @@ The API-token file and both trusted-gateway credential files must also be
 distinct. They authenticate different trust boundaries and are rejected when a
 single configured path attempts to collapse those identities.
 
-Command-line options remain explicit deployment overrides. Existing environment
-variables and an external service launcher remain available for compatibility;
-their secret values are removed from the process environment immediately after
-bootstrap. The native owner is Smithproxy core: it materializes `gui.cfg`, issues
+Bootstrap precedence is `command line > allowlisted environment locations >
+gui.cfg > built-in defaults`. Environment variables may relocate deployment
+coordinates, credential files, or the external CLI socket; they cannot enable a
+credential mechanism or replace persistent security policy. Legacy inline
+secret variables are consumed and ignored. The native owner is Smithproxy core:
+it materializes `gui.cfg`, issues
 the boot credential, and starts the GUI. The GUI is never a sibling service that
 independently owns persistent startup state.
 

@@ -87,6 +87,17 @@ def main():
     gui_port = free_port()
     broker_root = tempfile.TemporaryDirectory(prefix="smithproxy-cli-")
     broker_socket = os.path.join(broker_root.name, "broker.sock")
+    gateway_secret = "0123456789abcdef0123456789abcdef"
+    gateway_secret_file = os.path.join(broker_root.name, "gateway.key")
+    with open(gateway_secret_file, "w", encoding="utf-8") as destination:
+        destination.write(gateway_secret)
+    os.chmod(gateway_secret_file, 0o600)
+    gui_config_file = os.path.join(broker_root.name, "gui.cfg")
+    with open(gui_config_file, "w", encoding="utf-8") as destination:
+        destination.write(
+            "gui = { schema_version = 6; gateway = { credential_enabled = true; "
+            f'secret_file = "{gateway_secret_file}"; ' + "}; };\n")
+    os.chmod(gui_config_file, 0o600)
     broker_received = []
     broker_ready = threading.Event()
 
@@ -111,12 +122,13 @@ def main():
     broker_ready.wait(2)
     environment = os.environ.copy()
     for name in ("SMITHPROXY_API_URL", "SMITHPROXY_API_KEY", "SMITHPROXY_CA_CERT",
+                 "SMITHPROXY_GUI_GATEWAY_SECRET",
                  "SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS"):
         environment.pop(name, None)
     environment["SMITHPROXY_CLI_SOCKET"] = broker_socket
-    environment["SMITHPROXY_GUI_GATEWAY_SECRET"] = "0123456789abcdef0123456789abcdef"
     process = subprocess.Popen(
-        [executable, "--port", str(gui_port), "--assets", assets],
+        [executable, "--gui-config-file", gui_config_file,
+         "--port", str(gui_port), "--assets", assets],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=environment)
     try:
         wait_ready(gui_port, process)

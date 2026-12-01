@@ -22,13 +22,13 @@ def function_body(source: str, start: str, end: str) -> str:
 def implemented_routes(source: str, console_source: str) -> dict[str, tuple[str, ...]]:
     read_router = function_body(
         source,
-        "Response route(MHD_Connection* connection, const std::string_view url)",
+        "Response route(const RequestState& state, MHD_Connection* connection,",
         "Response health() const",
     )
     mutation_router = function_body(
         source,
-        "Response route_mutation(MHD_Connection* connection, const std::string_view url,",
-        "Response route(MHD_Connection* connection, const std::string_view url)",
+        "Response route_mutation(const RequestState& state, MHD_Connection* connection,",
+        "Response route(const RequestState& state, MHD_Connection* connection,",
     )
 
     read_paths = set(re.findall(r'\*relative\s*==\s*"([^"]+)"', read_router))
