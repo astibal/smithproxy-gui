@@ -29,7 +29,7 @@
         "syslog_facility", "syslog_level", "syslog_family", "ssl_autodetect",
         "udp_quick_ports", "certs_path", "certs_ca_key_password", "certs_ctlog",
         "ca_bundle_path", "ca_bundle_file", "custom_cert_fallback_dir", "admin", "tuning",
-        "interfaces.match.if_name", "interfaces.match.if_address", "interfaces.role",
+        "interfaces.description", "interfaces.match_type", "interfaces.match", "interfaces.role",
         "messages_dir", "write_payload_file_prefix", "write_payload_file_suffix",
         "cli.port", "cli.address", "cli.bind_interface", "cli.enable_password",
         "cli.ssh.enabled", "cli.ssh.address", "cli.ssh.port", "cli.ssh.bind_interface",
