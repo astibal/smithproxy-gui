@@ -663,6 +663,12 @@ public:
         if (state.response_sent) return MHD_YES;
 
         const bool head = std::string_view(method) == "HEAD";
+        const auto delegated_session = authenticated_session(connection);
+        std::optional<CoreAdministratorScope> administrator_scope;
+        if(delegated_session) {
+            administrator_scope.emplace(delegated_session->upstream_access_token);
+            monitor_.refresh_authorized();
+        }
         Response response;
         if (state.body_too_large) {
             response = {413, "application/json; charset=utf-8", "{\"error\":\"request body too large\"}"};
@@ -703,8 +709,9 @@ private:
         }
         const auto outcome = response.status >= 200U && response.status < 300U ? "succeeded" :
                              response.status == 409U ? "conflict" : "rejected";
-        const auto authentication = gateway_authenticated(connection) ? "gateway" :
-                                    session_administrator(connection) ? "session" : "none";
+        const auto authentication = session_administrator(connection)
+            ? "administrator session"
+            : "none";
         audit_.record(request_id, std::move(metadata.operation), outcome, authentication,
                       metadata.target_count, std::move(metadata.targets), metadata.targets_truncated);
     }
@@ -759,6 +766,10 @@ private:
         }
         if (relative->starts_with("/api/") && !request_host_allowed(connection)) {
             return {421, "application/json; charset=utf-8", "{\"error\":\"invalid request host\"}"};
+        }
+        if(relative->starts_with("/api/") && !gateway_transport_allowed(connection)) {
+            return {401, "application/json; charset=utf-8",
+                    "{\"error\":\"trusted gateway required\"}"};
         }
         if(*relative == "/api/v1/auth/enroll") return enroll(connection, body);
         if(*relative == "/api/v1/auth/login") return login(connection, body);
@@ -1329,6 +1340,10 @@ private:
         if (*relative == "/healthz") return health();
         if (relative->starts_with("/api/") && !request_host_allowed(connection)) {
             return {421, "application/json; charset=utf-8", "{\"error\":\"invalid request host\"}"};
+        }
+        if(relative->starts_with("/api/") && !gateway_transport_allowed(connection)) {
+            return {401, "application/json; charset=utf-8",
+                    "{\"error\":\"trusted gateway required\"}"};
         }
         const bool public_api_endpoint = *relative == "/api/v1/capabilities" ||
                                          *relative == "/api/v1/auth/session";
@@ -1938,7 +1953,8 @@ private:
         return config_.gateway_credential->accepts(supplied);
     }
 
-    std::optional<std::string> session_administrator(MHD_Connection* connection) const {
+    std::optional<AdminSessionStore::AuthenticatedSession> authenticated_session(
+        MHD_Connection* connection) const {
         const auto* supplied = MHD_lookup_connection_value(
             connection, MHD_COOKIE_KIND, admin_session_cookie.data());
         if(!supplied) return std::nullopt;
@@ -1946,15 +1962,25 @@ private:
         if(!session) return std::nullopt;
         const bool current = monitor_.administrator_session_current(
             session->administrator,
-            session->upstream_auth_token,
-            session->upstream_csrf_token);
-        if(current) return session->administrator;
+            session->upstream_access_token);
+        if(current) return session;
         admin_sessions_.revoke(supplied);
         return std::nullopt;
     }
 
+    std::optional<std::string> session_administrator(MHD_Connection* connection) const {
+        const auto session = authenticated_session(connection);
+        return session
+            ? std::optional<std::string>{session->administrator}
+            : std::nullopt;
+    }
+
     bool management_authenticated(MHD_Connection* connection) const {
-        return gateway_authenticated(connection) || session_administrator(connection).has_value();
+        return session_administrator(connection).has_value();
+    }
+
+    bool gateway_transport_allowed(MHD_Connection* connection) const {
+        return !config_.gateway_credential || gateway_authenticated(connection);
     }
 
     bool request_host_allowed(MHD_Connection* connection) const {
@@ -1976,13 +2002,14 @@ private:
 
     std::optional<EnrollmentPreflight> enrollment_preflight() const {
         const auto inventory = monitor_.administrator_api(
-            "GET", "/api/admin/administrators");
+            "GET", "/api/admin/enrollment/status");
         if(!inventory.transport_ok || inventory.status != 200L) return std::nullopt;
         const auto document = nlohmann::json::parse(inventory.body, nullptr, false);
         const bool valid = !document.is_discarded() && document.is_object() &&
             document.contains("revision") && document["revision"].is_string() &&
             document.contains("content_hash") && document["content_hash"].is_string() &&
-            document.contains("administrators") && document["administrators"].is_array();
+            document.contains("administrators_configured") &&
+            document["administrators_configured"].is_boolean();
         if(!valid) return std::nullopt;
         const auto revision = document["revision"].get<std::string>();
         const auto archive_hash = document["content_hash"].get<std::string>();
@@ -1990,22 +2017,19 @@ private:
         return EnrollmentPreflight{
             .revision = revision,
             .archive_hash = archive_hash,
-            .administrators_configured = !document["administrators"].empty(),
+            .administrators_configured = document["administrators_configured"].get<bool>(),
             .pam_login_available = document.value("pam_login_available", false),
         };
     }
 
     Response auth_session(MHD_Connection* connection) const {
         const bool gateway = config_.gateway_credential != nullptr;
-        const bool gateway_request = gateway_authenticated(connection);
-        const auto administrator = gateway_request
-            ? std::optional<std::string>{}
-            : session_administrator(connection);
-        const bool authenticated = gateway_request || administrator.has_value();
+        const auto administrator = session_administrator(connection);
+        const bool authenticated = administrator.has_value();
         const auto preflight = enrollment_preflight();
         const bool administrator_exists = preflight && preflight->administrators_configured;
         const bool pam_login_available = preflight && preflight->pam_login_available;
-        const bool enrollment_ready = !gateway && preflight.has_value();
+        const bool enrollment_ready = preflight.has_value();
         const bool initial_enrollment_ready = enrollment_ready && !administrator_exists;
         return {200, "application/json; charset=utf-8",
                 "{\"mode\":" + json_string(gateway ? "gateway" : "standalone") +
@@ -2023,9 +2047,6 @@ private:
     }
 
     Response enroll(MHD_Connection* connection, const std::string_view body) {
-        if(config_.gateway_credential) {
-            return {404, "application/json; charset=utf-8", "{\"error\":\"not found\"}"};
-        }
         const auto current_administrator = session_administrator(connection);
         if(!same_origin_mutation(connection)) {
             return {403, "application/json; charset=utf-8",
@@ -2072,16 +2093,14 @@ private:
         const auto authenticated = monitor_.login_administrator(
             *enrollment.administrator, password);
         const bool login_ready = authenticated.transport_ok &&
-            authenticated.status == 200L && authenticated.auth_token &&
-            authenticated.csrf_token;
+            authenticated.status == 200L && authenticated.access_token;
         if(!login_ready) {
             return {503, "application/json; charset=utf-8",
                     "{\"error\":\"administrator was enrolled but its GUI session is unavailable\"}"};
         }
         auto session = admin_sessions_.issue(
             *enrollment.administrator,
-            *authenticated.auth_token,
-            *authenticated.csrf_token);
+            *authenticated.access_token);
         if(!session) {
             return {503, "application/json; charset=utf-8",
                     "{\"error\":\"administrator session unavailable\"}"};
@@ -2098,9 +2117,6 @@ private:
     }
 
     Response login(MHD_Connection* connection, const std::string_view body) {
-        if(config_.gateway_credential) {
-            return {404, "application/json; charset=utf-8", "{\"error\":\"not found\"}"};
-        }
         if(!same_origin_mutation(connection)) {
             return {403, "application/json; charset=utf-8",
                     "{\"error\":\"same-origin CSRF check failed\"}"};
@@ -2140,16 +2156,14 @@ private:
                     "{\"error\":\"login rate limit exceeded\"}"};
         }
         const bool accepted = authenticated.status == 200L &&
-            authenticated.administrator && authenticated.auth_token &&
-            authenticated.csrf_token;
+            authenticated.administrator && authenticated.access_token;
         if(!accepted) {
             return {403, "application/json; charset=utf-8",
                     "{\"error\":\"invalid administrator credentials\"}"};
         }
         auto session = admin_sessions_.issue(
             administrator_name,
-            *authenticated.auth_token,
-            *authenticated.csrf_token);
+            *authenticated.access_token);
         if(!session) {
             return {503, "application/json; charset=utf-8",
                     "{\"error\":\"administrator session unavailable\"}"};
@@ -2168,7 +2182,7 @@ private:
             const auto session = admin_sessions_.authenticate(supplied);
             if(session) {
                 (void)monitor_.logout_administrator(
-                    session->upstream_auth_token, session->upstream_csrf_token);
+                    session->upstream_access_token);
             }
             admin_sessions_.revoke(supplied);
         }

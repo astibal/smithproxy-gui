@@ -18,8 +18,7 @@ class AdminSessionStore {
 public:
     struct AuthenticatedSession {
         std::string administrator;
-        std::string upstream_auth_token;
-        std::string upstream_csrf_token;
+        std::string upstream_access_token;
     };
 
     struct IssuedSession {
@@ -32,8 +31,7 @@ public:
 
     [[nodiscard]] std::optional<IssuedSession> issue(
         std::string administrator,
-        std::string upstream_auth_token,
-        std::string upstream_csrf_token,
+        std::string upstream_access_token,
         std::int64_t now = unix_seconds());
     [[nodiscard]] std::optional<AuthenticatedSession> authenticate(
         std::string_view token,
@@ -47,8 +45,7 @@ public:
 private:
     struct Session {
         std::string administrator;
-        std::string upstream_auth_token;
-        std::string upstream_csrf_token;
+        std::string upstream_access_token;
         std::int64_t expires_at_unix_seconds{};
     };
 

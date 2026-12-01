@@ -22,6 +22,22 @@
 
 namespace smithproxy::gui {
 
+// Makes one Core-issued administrator bearer available only while handling
+// the browser session that owns it. Background workers and unrelated requests
+// never inherit delegated administrator authority.
+class CoreAdministratorScope {
+public:
+    explicit CoreAdministratorScope(std::string_view access_token);
+    CoreAdministratorScope(const CoreAdministratorScope&) = delete;
+    CoreAdministratorScope& operator=(const CoreAdministratorScope&) = delete;
+    ~CoreAdministratorScope();
+
+    [[nodiscard]] static std::optional<std::string> current_access_token();
+
+private:
+    std::optional<std::string> previous_;
+};
+
 struct ProbeSample {
     std::string state;
     std::chrono::system_clock::time_point checked_at{};
@@ -74,8 +90,7 @@ struct GuiEnrollmentResponse {
 struct AdministratorLoginResponse {
     long status{};
     std::optional<std::string> administrator;
-    std::optional<std::string> auth_token;
-    std::optional<std::string> csrf_token;
+    std::optional<std::string> access_token;
     bool transport_ok{};
 };
 
@@ -92,6 +107,9 @@ public:
 
     void start();
     void stop();
+    // Refreshes protected monitoring and configuration snapshots using only
+    // the bearer installed by the current browser request scope.
+    void refresh_authorized();
     [[nodiscard]] SmithproxyStatus status() const;
     [[nodiscard]] TransactionResponse validate_transaction(const DraftSnapshot& draft) const;
     [[nodiscard]] TransactionResponse commit_transaction(
@@ -119,11 +137,10 @@ public:
     [[nodiscard]] AdministratorLoginResponse login_administrator(
         std::string_view administrator, std::string_view password) const;
     [[nodiscard]] bool logout_administrator(
-        std::string_view auth_token, std::string_view csrf_token) const;
+        std::string_view access_token) const;
     [[nodiscard]] bool administrator_session_current(
         std::string_view administrator,
-        std::string_view auth_token,
-        std::string_view csrf_token) const;
+        std::string_view access_token) const;
     [[nodiscard]] bool configured() const noexcept { return config_.has_value(); }
     [[nodiscard]] bool config_enabled() const noexcept { return config_enabled_; }
 
@@ -135,8 +152,7 @@ private:
     };
 
     struct UpstreamSession {
-        std::string auth_token;
-        std::string csrf_token;
+        std::string access_token;
     };
 
     struct UpstreamSessionResult {
@@ -162,8 +178,6 @@ private:
     std::optional<SmithproxyConfig> config_;
     bool config_enabled_{};
     ReviewedTransactionSchemas reviewed_transaction_schemas_;
-    mutable std::mutex upstream_session_mutex_;
-    mutable std::optional<UpstreamSession> upstream_session_;
     mutable std::mutex mutex_;
     SmithproxyStatus status_;
     std::atomic_bool config_refresh_requested_{};
@@ -172,6 +186,8 @@ private:
     mutable std::mutex wakeup_mutex_;
     std::condition_variable_any wakeup_;
     std::jthread worker_;
+    mutable std::mutex authorized_refresh_mutex_;
+    std::chrono::steady_clock::time_point authorized_refresh_at_{};
 };
 
 } // namespace smithproxy::gui

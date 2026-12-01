@@ -41,11 +41,10 @@ bool valid_token(const std::string_view token) {
 
 std::optional<AdminSessionStore::IssuedSession> AdminSessionStore::issue(
     std::string administrator,
-    std::string upstream_auth_token,
-    std::string upstream_csrf_token,
+    std::string upstream_access_token,
     const std::int64_t now) {
     if(administrator.empty() || administrator.size() > 64U ||
-       upstream_auth_token.empty() || upstream_csrf_token.empty() ||
+       upstream_access_token.empty() ||
        now > std::numeric_limits<std::int64_t>::max() - ttl_seconds)
         return std::nullopt;
     auto token = random_token();
@@ -57,8 +56,7 @@ std::optional<AdminSessionStore::IssuedSession> AdminSessionStore::issue(
     const bool inserted = sessions_.emplace(
         *token, Session{
             std::move(administrator),
-            std::move(upstream_auth_token),
-            std::move(upstream_csrf_token),
+            std::move(upstream_access_token),
             expires_at,
         }).second;
     if(!inserted) return std::nullopt;
@@ -77,8 +75,7 @@ std::optional<AdminSessionStore::AuthenticatedSession> AdminSessionStore::authen
     }
     return AuthenticatedSession{
         .administrator = found->second.administrator,
-        .upstream_auth_token = found->second.upstream_auth_token,
-        .upstream_csrf_token = found->second.upstream_csrf_token,
+        .upstream_access_token = found->second.upstream_access_token,
     };
 }
 
