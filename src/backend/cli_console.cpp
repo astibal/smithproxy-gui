@@ -20,6 +20,7 @@
 #include <chrono>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -129,9 +130,66 @@ int set_nonblocking(const int socket) {
     return flags < 0 ? -1 : ::fcntl(socket, F_SETFL, flags | O_NONBLOCK);
 }
 
-// Resolve and connect before accepting the browser upgrade. A failed broker
-// therefore remains an ordinary HTTP 503 instead of a blank terminal.
-int connect_broker(const SmithproxyCliConfig& endpoint) {
+bool exchange_handoff(const int socket, const std::string_view handoff) {
+    constexpr std::string_view expected_ack{"SXAUTH1\n"};
+    const auto deadline = std::chrono::steady_clock::now() + connect_timeout;
+    std::size_t sent{};
+    std::array<char, expected_ack.size()> ack{};
+    std::size_t received{};
+
+    while(sent < handoff.size() || received < ack.size()) {
+        const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+            deadline - std::chrono::steady_clock::now());
+        if(remaining <= std::chrono::milliseconds::zero()) return false;
+
+        const bool data_pending = sent < handoff.size();
+        pollfd descriptor{
+            socket,
+            static_cast<short>(POLLIN | (data_pending ? POLLOUT : 0)),
+            0};
+        const int ready = ::poll(
+            &descriptor, 1, static_cast<int>(remaining.count()));
+        if(ready < 0 && errno == EINTR) continue;
+        if(ready <= 0 || (descriptor.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
+            return false;
+        }
+
+        if(data_pending && (descriptor.revents & POLLOUT) != 0) {
+            const auto written = ::send(
+                socket, handoff.data() + sent, handoff.size() - sent, MSG_NOSIGNAL);
+            if(written > 0) {
+                sent += static_cast<std::size_t>(written);
+            } else {
+                const bool would_block = written < 0 &&
+                    (errno == EAGAIN || errno == EWOULDBLOCK);
+                const bool interrupted = written < 0 && errno == EINTR;
+                if(!would_block && !interrupted) return false;
+            }
+        }
+
+        if((descriptor.revents & POLLIN) != 0) {
+            const auto read = ::recv(
+                socket, ack.data() + received, ack.size() - received, 0);
+            if(read > 0) {
+                received += static_cast<std::size_t>(read);
+            } else {
+                const bool would_block = read < 0 &&
+                    (errno == EAGAIN || errno == EWOULDBLOCK);
+                const bool interrupted = read < 0 && errno == EINTR;
+                if(!would_block && !interrupted) return false;
+            }
+        }
+    }
+
+    return constant_time_equal(
+        std::string_view(ack.data(), ack.size()), expected_ack);
+}
+
+// Authenticate the GUI component and administrator before accepting the
+// browser upgrade. A rejected preamble remains an ordinary HTTP 503.
+int connect_broker(
+    const SmithproxyCliConfig& endpoint,
+    const std::string_view handoff) {
     const auto path = endpoint.socket_path.string();
     sockaddr_un address {};
     address.sun_family = AF_UNIX;
@@ -145,22 +203,28 @@ int connect_broker(const SmithproxyCliConfig& endpoint) {
         ::close(socket);
         return -1;
     }
-    if (::connect(socket, reinterpret_cast<const sockaddr*>(&address), address_size) == 0) {
-        return socket;
-    }
-    if (errno != EINPROGRESS) {
+    const int connected_immediately = ::connect(
+        socket, reinterpret_cast<const sockaddr*>(&address), address_size);
+    if(connected_immediately != 0 && errno != EINPROGRESS) {
         ::close(socket);
         return -1;
     }
 
-    pollfd descriptor{socket, POLLOUT, 0};
-    const int ready = ::poll(
-        &descriptor, 1, static_cast<int>(connect_timeout.count() * 1000));
-    int error{};
-    socklen_t size = sizeof(error);
-    const bool connected = ready > 0 &&
-        ::getsockopt(socket, SOL_SOCKET, SO_ERROR, &error, &size) == 0 && error == 0;
-    if(connected) return socket;
+    if(connected_immediately != 0) {
+        pollfd descriptor{socket, POLLOUT, 0};
+        const int ready = ::poll(
+            &descriptor, 1, static_cast<int>(connect_timeout.count() * 1000));
+        int error{};
+        socklen_t size = sizeof(error);
+        const bool connected = ready > 0 &&
+            ::getsockopt(socket, SOL_SOCKET, SO_ERROR, &error, &size) == 0 && error == 0;
+        if(!connected) {
+            ::close(socket);
+            return -1;
+        }
+    }
+
+    if(exchange_handoff(socket, handoff)) return socket;
 
     ::close(socket);
     return -1;
@@ -269,8 +333,8 @@ void upgraded(void*, MHD_Connection*, void* request_state, const char* extra, co
     std::thread(bridge_session, std::move(context), socket, upgrade, std::move(initial)).detach();
 }
 
-// Validates the browser session against both the local GUI session store and
-// the authoritative administrator session held by Smithproxy Core.
+// Exchanges the browser's local session for Core's short-lived, single-use
+// CLI handoff. Core validates the administrator bearer while issuing it.
 class CliSessionValidator {
 public:
     CliSessionValidator(
@@ -278,14 +342,10 @@ public:
         SmithproxyMonitor& monitor)
         : sessions_(std::move(sessions)), monitor_(monitor) {}
 
-    bool operator()(const std::string_view token) const {
+    std::optional<std::string> operator()(const std::string_view token) const {
         const auto session = sessions_->authenticate(token);
-        if(!session) return false;
-
-        const bool current = monitor_.administrator_session_current(
-            session->administrator, session->upstream_access_token);
-        if(!current) sessions_->revoke(token);
-        return current;
+        if(!session) return std::nullopt;
+        return monitor_.cli_handoff(session->upstream_access_token);
     }
 
 private:
@@ -334,7 +394,7 @@ public:
         }
         const auto* session = MHD_lookup_connection_value(
             connection, MHD_COOKIE_KIND, admin_session_cookie.data());
-        if (session == nullptr || !session_validator_(session)) {
+        if(session == nullptr) {
             return send_error(connection, *state, MHD_HTTP_UNAUTHORIZED);
         }
         const auto* upgrade = MHD_lookup_connection_value(
@@ -354,12 +414,17 @@ public:
             return send_error(connection, *state, MHD_HTTP_BAD_REQUEST);
         }
 
+        const auto handoff = session_validator_(session);
+        if(!handoff) {
+            return send_error(connection, *state, MHD_HTTP_UNAUTHORIZED);
+        }
+
         auto active = sessions_->active.load(std::memory_order_relaxed);
         while (active < maximum_sessions &&
                !sessions_->active.compare_exchange_weak(active, active + 1U)) {}
         if (active >= maximum_sessions) return send_error(connection, *state, MHD_HTTP_TOO_MANY_REQUESTS);
         state->reserved = true;
-        const int broker = connect_broker(*config_.smithproxy_cli);
+        const int broker = connect_broker(*config_.smithproxy_cli, *handoff);
         if (broker < 0) {
             sessions_->active.fetch_sub(1U, std::memory_order_relaxed);
             state->reserved = false;

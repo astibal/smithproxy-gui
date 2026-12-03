@@ -112,6 +112,8 @@ def main():
     FakeSmithproxy.runtime_api_key = runtime_secret
     FakeSmithproxy.administrator_sessions = {}
     FakeSmithproxy.administrator_session_sequence = 0
+    FakeSmithproxy.cli_ticket_sequence = 0
+    FakeSmithproxy.cli_tickets = set()
     fake_thread.start()
     gui_config_file = Path(broker_root.name) / "gui.cfg"
     write_gui_bootstrap(
@@ -128,6 +130,19 @@ def main():
             for _ in range(2):
                 connection, _ = listener.accept()
                 with connection:
+                    handoff = b""
+                    while len(handoff) < 136:
+                        chunk = connection.recv(136 - len(handoff))
+                        if not chunk:
+                            break
+                        handoff += chunk
+                    assert handoff[:8] == b"\x00SXGUI1\n"
+                    assert handoff[8:72].decode() == hashlib.sha256(
+                        runtime_secret.encode()).hexdigest()
+                    ticket = handoff[72:].decode()
+                    assert ticket in FakeSmithproxy.cli_tickets
+                    FakeSmithproxy.cli_tickets.remove(ticket)
+                    connection.sendall(b"SXAUTH1\n")
                     connection.sendall(b"Username: ")
                     broker_received.append(connection.recv(4096))
                     connection.sendall(b"Password: ")

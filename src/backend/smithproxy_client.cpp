@@ -5,6 +5,7 @@
 
 #include <curl/curl.h>
 #include <nlohmann/json.hpp>
+#include <openssl/evp.h>
 
 #include <algorithm>
 #include <array>
@@ -199,6 +200,24 @@ bool valid_session_token(const std::string_view token) {
     return token.size() == 32U && std::all_of(token.begin(), token.end(), [](const char value) {
         return std::isxdigit(static_cast<unsigned char>(value)) != 0;
     });
+}
+
+std::optional<std::string> sha256_hex(const std::string_view value) {
+    std::array<unsigned char, 32> digest{};
+    unsigned int size = 0;
+    if(EVP_Digest(
+           value.data(), value.size(), digest.data(), &size,
+           EVP_sha256(), nullptr) != 1 || size != digest.size()) {
+        return std::nullopt;
+    }
+    constexpr char hex[] = "0123456789abcdef";
+    std::string result;
+    result.reserve(digest.size() * 2U);
+    for(const auto byte : digest) {
+        result += hex[byte >> 4];
+        result += hex[byte & 15];
+    }
+    return result;
 }
 
 curl_slist* append_session_headers(
@@ -626,8 +645,10 @@ AdministratorApiResponse SmithproxyMonitor::administrator_api(
         path == "/api/admin/administrators/password";
     const bool change_enabled = method == "PATCH" &&
         path == "/api/admin/administrators/enabled";
+    const bool cli_ticket = method == "POST" &&
+        path == "/api/admin/cli-ticket";
     const bool allowed = inventory || enrollment_status || enrollment || create_or_remove ||
-        change_password || change_enabled;
+        change_password || change_enabled || cli_ticket;
     if(!allowed || path.find_first_of("\r\n") != std::string_view::npos)
         return {};
 
@@ -895,6 +916,39 @@ bool SmithproxyMonitor::administrator_session_current(
         document.contains("capabilities") && document["capabilities"].is_object() &&
         document["capabilities"].value("administrator", false);
     return valid_document;
+}
+
+std::optional<std::string> SmithproxyMonitor::cli_handoff(
+    const std::string_view access_token) const {
+    if(!config_ || !config_enabled_ || !valid_session_token(access_token)) {
+        return std::nullopt;
+    }
+
+    const CoreAdministratorScope scope(access_token);
+    const auto response = administrator_api(
+        "POST", "/api/admin/cli-ticket", "{}");
+    if(!response.transport_ok || response.status != 200L) return std::nullopt;
+    const auto document = nlohmann::json::parse(response.body, nullptr, false);
+    if(document.is_discarded() || !document.is_object() ||
+       !document.contains("ticket") || !document["ticket"].is_string()) {
+        return std::nullopt;
+    }
+
+    const auto ticket = document["ticket"].get<std::string>();
+    const bool valid_ticket = ticket.size() == 64U &&
+        std::all_of(ticket.begin(), ticket.end(), [](const unsigned char value) {
+            return std::isdigit(value) || (value >= 'a' && value <= 'f');
+        });
+    const auto credential = runtime_api_key(*config_);
+    const auto proof = sha256_hex(credential);
+    if(!valid_ticket || !proof) return std::nullopt;
+
+    constexpr std::array<char, 8> magic{
+        '\0', 'S', 'X', 'G', 'U', 'I', '1', '\n'};
+    std::string handoff(magic.data(), magic.size());
+    handoff += *proof;
+    handoff += ticket;
+    return handoff;
 }
 
 TransactionResponse SmithproxyMonitor::execute_transaction(

@@ -187,6 +187,8 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
     administrator_login_requests = 0
     administrator_logout_requests = 0
     administrator_session_requests = 0
+    cli_ticket_sequence = 0
+    cli_tickets = set()
     administrator_inventory_status = 200
     pam_login_available = False
     revision_requests = 0
@@ -652,6 +654,19 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             self.wfile.write(json.dumps({"state": "logged_out"}).encode())
+            return
+        if self.path == "/api/admin/cli-ticket":
+            FakeSmithproxy.cli_ticket_sequence += 1
+            ticket = f"{FakeSmithproxy.cli_ticket_sequence:064x}"
+            FakeSmithproxy.cli_tickets.add(ticket)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({
+                "state": "ready",
+                "ticket": ticket,
+                "expires_in_seconds": 30,
+            }).encode())
             return
         if self.path == "/api/login":
             FakeSmithproxy.administrator_login_requests += 1

@@ -141,6 +141,10 @@ public:
     [[nodiscard]] bool administrator_session_current(
         std::string_view administrator,
         std::string_view access_token) const;
+    // Exchanges one live administrator bearer for the opaque, single-use
+    // preamble required by Core's public Unix CLI ingress.
+    [[nodiscard]] std::optional<std::string> cli_handoff(
+        std::string_view access_token) const;
     [[nodiscard]] bool configured() const noexcept { return config_.has_value(); }
     [[nodiscard]] bool config_enabled() const noexcept { return config_enabled_; }
 
