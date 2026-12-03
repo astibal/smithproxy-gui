@@ -69,7 +69,6 @@ struct Response {
 
 constexpr std::size_t maximum_request_body = 128U * 1024U;
 constexpr std::size_t maximum_archive_body = 272U * 1024U * 1024U;
-constexpr std::string_view admin_session_cookie{"__Host-smithproxy_gui_session"};
 
 std::optional<std::size_t> indexed_draft_path(
     const std::string_view path, const std::string_view collection, const std::string_view field) {
@@ -620,10 +619,14 @@ std::optional<std::string> archive_resource_query(const char* path) {
 
 class GuiController final : public lmh::Controller {
 public:
-    GuiController(const AppConfig& config, SmithproxyMonitor& monitor)
+    GuiController(
+        const AppConfig& config,
+        SmithproxyMonitor& monitor,
+        std::shared_ptr<AdminSessionStore> admin_sessions)
         : config_(config), monitor_(monitor), started_at_(std::chrono::steady_clock::now()),
           request_id_prefix_(request_id_prefix()), draft_("workspace-draft"),
-          commit_coordinator_(draft_), jobs_() {}
+          commit_coordinator_(draft_), jobs_(),
+          admin_sessions_(std::move(admin_sessions)) {}
 
     bool validPath(const char*, const char*) override { return true; }
     lmh::ConnectionState* create_state() override {
@@ -1963,13 +1966,13 @@ private:
         const auto* supplied = MHD_lookup_connection_value(
             connection, MHD_COOKIE_KIND, admin_session_cookie.data());
         if(!supplied) return std::nullopt;
-        const auto session = admin_sessions_.authenticate(supplied);
+        const auto session = admin_sessions_->authenticate(supplied);
         if(!session) return std::nullopt;
         const bool current = monitor_.administrator_session_current(
             session->administrator,
             session->upstream_access_token);
         if(current) return session;
-        admin_sessions_.revoke(supplied);
+        admin_sessions_->revoke(supplied);
         return std::nullopt;
     }
 
@@ -2112,7 +2115,7 @@ private:
             return {503, "application/json; charset=utf-8",
                     "{\"error\":\"administrator was enrolled but its GUI session is unavailable\"}"};
         }
-        auto session = admin_sessions_.issue(
+        auto session = admin_sessions_->issue(
             *enrollment.administrator,
             *authenticated.access_token);
         if(!session) {
@@ -2175,7 +2178,7 @@ private:
             return {403, "application/json; charset=utf-8",
                     "{\"error\":\"invalid administrator credentials\"}"};
         }
-        auto session = admin_sessions_.issue(
+        auto session = admin_sessions_->issue(
             administrator_name,
             *authenticated.access_token);
         if(!session) {
@@ -2193,12 +2196,12 @@ private:
     Response logout(MHD_Connection* connection) {
         if(const auto* supplied = MHD_lookup_connection_value(
                connection, MHD_COOKIE_KIND, admin_session_cookie.data())) {
-            const auto session = admin_sessions_.authenticate(supplied);
+            const auto session = admin_sessions_->authenticate(supplied);
             if(session) {
                 (void)monitor_.logout_administrator(
                     session->upstream_access_token);
             }
-            admin_sessions_.revoke(supplied);
+            admin_sessions_->revoke(supplied);
         }
         const auto cookie = std::string(admin_session_cookie) +
             "=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Strict";
@@ -3468,7 +3471,7 @@ private:
     JobStore jobs_;
     OperationalEventStore operational_events_;
     AuditStore audit_;
-    mutable AdminSessionStore admin_sessions_;
+    std::shared_ptr<AdminSessionStore> admin_sessions_;
     std::mutex login_mutex_;
     std::chrono::steady_clock::time_point next_login_attempt_{};
 };
@@ -3480,6 +3483,7 @@ int run_http_server(const AppConfig& config, SmithproxyMonitor& monitor, std::at
     // flag independently owned so a late bridge iteration cannot observe a
     // caller-owned atomic after run_http_server returns.
     const auto console_stop_requested = std::make_shared<std::atomic_bool>(false);
+    const auto admin_sessions = std::make_shared<AdminSessionStore>();
     lmh::WebServer server(config.port);
     server.options().bind_address = config.bind_address;
     server.options().thread_pool_size = 8;
@@ -3493,8 +3497,10 @@ int run_http_server(const AppConfig& config, SmithproxyMonitor& monitor, std::at
         if (stopping) console_stop_requested->store(true);
         return stopping;
     };
-    server.addController(make_cli_console_controller(config, console_stop_requested));
-    server.addController(std::make_shared<GuiController>(config, monitor));
+    server.addController(make_cli_console_controller(
+        config, console_stop_requested, admin_sessions, monitor));
+    server.addController(std::make_shared<GuiController>(
+        config, monitor, admin_sessions));
     const bool started = server.start();
     console_stop_requested->store(true);
     return started ? 0 : 1;

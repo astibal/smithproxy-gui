@@ -11,6 +11,9 @@
 
 namespace smithproxy::gui {
 
+inline constexpr std::string_view admin_session_cookie{
+    "__Host-smithproxy_gui_session"};
+
 // Owns authenticated standalone GUI sessions. Sessions are intentionally
 // process-local; a service restart requires authentication against persistent
 // administrator verifiers again.

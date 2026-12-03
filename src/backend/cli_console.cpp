@@ -1,5 +1,7 @@
 #include "cli_console.hpp"
 
+#include "admin_session.hpp"
+#include "smithproxy_client.hpp"
 #include "websocket.hpp"
 
 #include <lmhttpd.hpp>
@@ -267,13 +269,42 @@ void upgraded(void*, MHD_Connection*, void* request_state, const char* extra, co
     std::thread(bridge_session, std::move(context), socket, upgrade, std::move(initial)).detach();
 }
 
+// Validates the browser session against both the local GUI session store and
+// the authoritative administrator session held by Smithproxy Core.
+class CliSessionValidator {
+public:
+    CliSessionValidator(
+        std::shared_ptr<AdminSessionStore> sessions,
+        SmithproxyMonitor& monitor)
+        : sessions_(std::move(sessions)), monitor_(monitor) {}
+
+    bool operator()(const std::string_view token) const {
+        const auto session = sessions_->authenticate(token);
+        if(!session) return false;
+
+        const bool current = monitor_.administrator_session_current(
+            session->administrator, session->upstream_access_token);
+        if(!current) sessions_->revoke(token);
+        return current;
+    }
+
+private:
+    std::shared_ptr<AdminSessionStore> sessions_;
+    SmithproxyMonitor& monitor_;
+};
+
 class CliConsoleController final : public lmh::Controller {
 public:
-    CliConsoleController(const AppConfig& config, std::shared_ptr<std::atomic_bool> stop_requested)
+    CliConsoleController(
+        const AppConfig& config,
+        std::shared_ptr<std::atomic_bool> stop_requested,
+        std::shared_ptr<AdminSessionStore> admin_sessions,
+        SmithproxyMonitor& monitor)
         : config_(config), path_(config.base_path == "/"
               ? "/api/v1/console"
               : config.base_path + "/api/v1/console"),
-          sessions_(std::make_shared<SessionCounter>(std::move(stop_requested))) {}
+          sessions_(std::make_shared<SessionCounter>(std::move(stop_requested))),
+          session_validator_(std::move(admin_sessions), monitor) {}
 
     bool validPath(const char* path, const char* method) override {
         return config_.smithproxy_cli && path != nullptr && method != nullptr &&
@@ -299,6 +330,11 @@ public:
         auto* state = static_cast<ConsoleRequestState*>(*request_state);
         if (state->response_sent) return MHD_YES;
         if (!gateway_authenticated(connection, config_) || !same_origin(connection)) {
+            return send_error(connection, *state, MHD_HTTP_UNAUTHORIZED);
+        }
+        const auto* session = MHD_lookup_connection_value(
+            connection, MHD_COOKIE_KIND, admin_session_cookie.data());
+        if (session == nullptr || !session_validator_(session)) {
             return send_error(connection, *state, MHD_HTTP_UNAUTHORIZED);
         }
         const auto* upgrade = MHD_lookup_connection_value(
@@ -357,13 +393,17 @@ private:
     const AppConfig& config_;
     const std::string path_;
     std::shared_ptr<SessionCounter> sessions_;
+    CliSessionValidator session_validator_;
 };
 
 } // namespace
 
 std::shared_ptr<lmh::Controller> make_cli_console_controller(
-    const AppConfig& config, std::shared_ptr<std::atomic_bool> stop_requested) {
-    return std::make_shared<CliConsoleController>(config, std::move(stop_requested));
+    const AppConfig& config, std::shared_ptr<std::atomic_bool> stop_requested,
+    std::shared_ptr<AdminSessionStore> admin_sessions,
+    SmithproxyMonitor& monitor) {
+    return std::make_shared<CliConsoleController>(
+        config, std::move(stop_requested), std::move(admin_sessions), monitor);
 }
 
 } // namespace smithproxy::gui

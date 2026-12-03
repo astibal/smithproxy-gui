@@ -3,7 +3,9 @@
 
 import base64
 import hashlib
+import http.server
 import os
+from pathlib import Path
 import socket
 import struct
 import subprocess
@@ -11,6 +13,8 @@ import sys
 import tempfile
 import threading
 import time
+
+from backend_integration import FakeSmithproxy, login_gui, write_gui_bootstrap
 
 
 def free_port():
@@ -34,7 +38,8 @@ def wait_ready(port, process):
     raise AssertionError("GUI did not become ready")
 
 
-def handshake(port, *, origin=True, protocol="smithproxy-cli-v1", gateway=True):
+def handshake(port, *, origin=True, protocol="smithproxy-cli-v1", gateway=True,
+              cookie=None):
     client = socket.create_connection(("127.0.0.1", port), timeout=2)
     key = base64.b64encode(b"integration-key!").decode()
     headers = [
@@ -51,6 +56,8 @@ def handshake(port, *, origin=True, protocol="smithproxy-cli-v1", gateway=True):
         headers.append(f"Origin: http://127.0.0.1:{port}")
     if gateway:
         headers.append("X-Smithproxy-GUI-Gateway: 0123456789abcdef0123456789abcdef")
+    if cookie:
+        headers.append(f"Cookie: {cookie}")
     client.sendall(("\r\n".join(headers) + "\r\n\r\n").encode())
     response = b""
     while b"\r\n\r\n" not in response:
@@ -92,12 +99,24 @@ def main():
     with open(gateway_secret_file, "w", encoding="utf-8") as destination:
         destination.write(gateway_secret)
     os.chmod(gateway_secret_file, 0o600)
-    gui_config_file = os.path.join(broker_root.name, "gui.cfg")
-    with open(gui_config_file, "w", encoding="utf-8") as destination:
-        destination.write(
-            "gui = { schema_version = 6; gateway = { credential_enabled = true; "
-            f'secret_file = "{gateway_secret_file}"; ' + "}; };\n")
-    os.chmod(gui_config_file, 0o600)
+    runtime_secret = "runtime-key-used-by-cli-console-integration"
+    runtime_key_file = Path(broker_root.name) / "gui-api.key"
+    runtime_key_file.write_text(runtime_secret)
+    runtime_key_file.chmod(0o600)
+    certificate = Path(broker_root.name) / "test-ca.pem"
+    certificate.write_text("test-ca")
+    certificate.chmod(0o600)
+    fake_port = free_port()
+    fake = http.server.ThreadingHTTPServer(("127.0.0.1", fake_port), FakeSmithproxy)
+    fake_thread = threading.Thread(target=fake.serve_forever, daemon=True)
+    FakeSmithproxy.runtime_api_key = runtime_secret
+    FakeSmithproxy.administrator_sessions = {}
+    FakeSmithproxy.administrator_session_sequence = 0
+    fake_thread.start()
+    gui_config_file = Path(broker_root.name) / "gui.cfg"
+    write_gui_bootstrap(
+        gui_config_file, f"http://127.0.0.1:{fake_port}",
+        certificate, runtime_key_file, Path(gateway_secret_file))
     broker_received = []
     broker_ready = threading.Event()
 
@@ -133,17 +152,32 @@ def main():
     try:
         wait_ready(gui_port, process)
 
-        rejected, _, rejected_head, _ = handshake(gui_port, gateway=False)
+        rejected, _, rejected_head, _ = handshake(gui_port)
         assert b"401 Unauthorized" in rejected_head
         rejected.close()
-        rejected, _, rejected_head, _ = handshake(gui_port, origin=False)
+        rejected, _, rejected_head, _ = handshake(
+            gui_port, cookie="__Host-smithproxy_gui_session=" + "0" * 64)
         assert b"401 Unauthorized" in rejected_head
-        rejected.close()
-        rejected, _, rejected_head, _ = handshake(gui_port, protocol="wrong")
-        assert b"400 Bad Request" in rejected_head
         rejected.close()
 
-        client, key, head, extra = handshake(gui_port)
+        login_headers = login_gui(gui_port, gateway_secret)
+        cookie = login_headers["Cookie"]
+
+        rejected, _, rejected_head, _ = handshake(
+            gui_port, gateway=False, cookie=cookie)
+        assert b"401 Unauthorized" in rejected_head
+        rejected.close()
+        rejected, _, rejected_head, _ = handshake(
+            gui_port, origin=False, cookie=cookie)
+        assert b"401 Unauthorized" in rejected_head
+        rejected.close()
+        rejected, _, rejected_head, _ = handshake(
+            gui_port, protocol="wrong", cookie=cookie)
+        assert b"400 Bad Request" in rejected_head
+        rejected.close()
+        assert broker_received == []
+
+        client, key, head, extra = handshake(gui_port, cookie=cookie)
         expected = base64.b64encode(
             hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest())
         assert b"101 Switching Protocols" in head
@@ -157,10 +191,19 @@ def main():
         client.sendall(masked_frame(b"", opcode=8))
         client.close()
 
+        FakeSmithproxy.administrator_sessions.clear()
+        rejected, _, rejected_head, _ = handshake(gui_port, cookie=cookie)
+        assert b"401 Unauthorized" in rejected_head
+        rejected.close()
+
+        time.sleep(0.8)
+        replacement_cookie = login_gui(gui_port, gateway_secret)["Cookie"]
+
         # An upgraded request may still be active when the HTTP server receives
         # SIGTERM. The bridge must observe shutdown without retaining a pointer
         # to caller-owned state or delaying process termination.
-        active, _, active_head, active_extra = handshake(gui_port)
+        active, _, active_head, active_extra = handshake(
+            gui_port, cookie=replacement_cookie)
         assert b"101 Switching Protocols" in active_head
         opcode, payload = read_server_frame(active, active_extra)
         assert opcode == 2 and payload == b"Username: "
@@ -180,6 +223,9 @@ def main():
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait(timeout=2)
+        fake.shutdown()
+        fake.server_close()
+        fake_thread.join(2)
         broker_root.cleanup()
 
 
