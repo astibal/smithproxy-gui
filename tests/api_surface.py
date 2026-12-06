@@ -83,10 +83,8 @@ def main() -> None:
         require(isinstance(endpoint["csrf"], bool), f"invalid CSRF marker for {path}")
         require(endpoint["csrf"] == (methods == ["POST"]),
                 f"mutation CSRF policy drifted for {path}")
-        # Enrollment is intentionally the only unauthenticated mutation. Its
-        # one-time capability is validated atomically by Smithproxy core.
         if methods == ["POST"] and path not in {
-            "/api/v1/auth/enroll", "/api/v1/auth/login", "/api/v1/auth/logout",
+            "/api/v1/auth/login", "/api/v1/auth/logout",
         }:
             require(endpoint["authentication"] == "management",
                     f"mutation authentication weakened for {path}")
@@ -108,7 +106,7 @@ def main() -> None:
     }
     require(public_paths == {
         "/healthz", "/api/v1/capabilities", "/api/v1/auth/session",
-        "/api/v1/auth/enroll", "/api/v1/auth/login",
+        "/api/v1/auth/login",
     },
             "public endpoint boundary drifted")
     require(all(item["authentication"] == "management" for item in endpoints
@@ -120,7 +118,6 @@ def main() -> None:
         "/healthz": None,
         "/api/v1/capabilities": None,
         "/api/v1/auth/session": None,
-        "/api/v1/auth/enroll": None,
         "/api/v1/auth/login": None,
         "/api/v1/auth/logout": None,
         "/api/v1/console": "console",

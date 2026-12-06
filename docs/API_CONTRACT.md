@@ -90,7 +90,6 @@ without the endpoint remain readable but cannot produce a revision-bound draft.
 
 ```text
 GET /api/v1/auth/session
-POST /api/v1/auth/enroll
 POST /api/v1/auth/login
 POST /api/v1/auth/logout
 GET /api/v1/config/snapshot
@@ -108,16 +107,10 @@ returned addresses and never mutates the configuration. The result is an
 operator aid only; Smithproxy may observe different DNS data at runtime.
 
 The session endpoint reports gateway or standalone mode, authentication state,
-the current standalone administrator name, whether any administrator is active,
-and whether every prerequisite for initial enrollment is currently available.
-The readiness bit contains no resource path, revision, hash, or credential.
-Enrollment consumes a ten-minute CLI token in Smithproxy only after this
-preflight succeeds. Smithproxy Core publishes only a salted, memory-hard verifier
-to `admin.cfg`; the GUI never serializes administrator credentials. The verifier
-becomes active immediately and every older session for that identity is revoked.
-Initial enrollment issues one eight-hour HttpOnly GUI session backed by the
-new Core session. Login verifies the active verifier
-under a global derivation rate limit; logout revokes the session immediately.
+and the current standalone administrator name. Login verifies the Core-owned
+credential under the Core derivation rate limit and issues one eight-hour
+HttpOnly GUI session backed by the new Core session. Logout revokes the session
+immediately. The GUI never serializes administrator credentials.
 The snapshot endpoint requires either this session or the
 trusted gateway handoff described in `SECURITY.md`; missing or invalid
 credentials return HTTP 401. The response contains a bounded and validated
@@ -306,9 +299,7 @@ API with the same revision and archive-hash preconditions. The GUI process
 never opens CFtar for writing. Administrator identities live only in `admin.cfg`.
 The GUI reads their bounded inventory and requests create, password, enabled-state,
 and removal changes through typed Core endpoints with revision and archive-hash
-preconditions. Initial enrollment consumes a privilege-15 CLI capability through
-Core and never publishes a verifier through `gui.cfg`. Credential values are
-boot-scoped and remain outside both the archive and browser response.
+preconditions. Credential values remain outside `gui.cfg` and browser responses.
 In the native lifecycle Smithproxy core materializes the read-only resource,
 issues and registers the runtime-only GUI API credential, and starts the GUI
 backend. The GUI does not generate its own Smithproxy credential and cannot

@@ -634,10 +634,6 @@ AdministratorApiResponse SmithproxyMonitor::administrator_api(
     if(!config_ || !config_enabled_) return {};
 
     const bool inventory = method == "GET" && path == "/api/admin/administrators";
-    const bool enrollment_status = method == "GET" &&
-        path == "/api/admin/enrollment/status";
-    const bool enrollment = method == "POST" &&
-        path == "/api/admin/enrollment/consume";
     const bool create_or_remove =
         (method == "POST" || method == "DELETE") &&
         path == "/api/admin/administrators";
@@ -647,31 +643,20 @@ AdministratorApiResponse SmithproxyMonitor::administrator_api(
         path == "/api/admin/administrators/enabled";
     const bool cli_ticket = method == "POST" &&
         path == "/api/admin/cli-ticket";
-    const bool allowed = inventory || enrollment_status || enrollment || create_or_remove ||
+    const bool allowed = inventory || create_or_remove ||
         change_password || change_enabled || cli_ticket;
     if(!allowed || path.find_first_of("\r\n") != std::string_view::npos)
         return {};
 
     std::optional<std::string> rejected_auth_token;
     for(unsigned attempt = 0U; attempt < 2U; ++attempt) {
-        curl_slist* raw_headers = nullptr;
-        std::optional<UpstreamSession> session;
-        if(enrollment_status || enrollment) {
-            raw_headers = curl_slist_append(
-                nullptr, ("X-API-Key: " + runtime_api_key(*config_)).c_str());
+        const auto session_result = upstream_session(rejected_auth_token);
+        if(!session_result.session) {
+            return {.status = 401L, .body = {}, .transport_ok = false};
         }
-        else {
-            const auto session_result = upstream_session(rejected_auth_token);
-            if(!session_result.session) {
-                return {.status = 401L, .body = {}, .transport_ok = false};
-            }
-            session = *session_result.session;
-            raw_headers = append_session_headers(
-                nullptr, *config_, session->access_token);
-        }
-        // Enrollment bootstrap is deliberately limited to the GUI service
-        // credential. Inventory and every normal administrator operation use
-        // the administrator bearer of the active browser session.
+        const auto session = *session_result.session;
+        auto* raw_headers = append_session_headers(
+            nullptr, *config_, session.access_token);
 
         const std::vector<std::string> values{
             "Accept: application/json",
@@ -723,8 +708,9 @@ AdministratorApiResponse SmithproxyMonitor::administrator_api(
 
         long status{};
         curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &status);
-        if(session && (status == 401L || status == 403L) && attempt == 0U) {
-            rejected_auth_token = session->access_token;
+        const bool rejected = status == 401L || status == 403L;
+        if(rejected && attempt == 0U) {
+            rejected_auth_token = session.access_token;
             continue;
         }
         return {
@@ -734,43 +720,6 @@ AdministratorApiResponse SmithproxyMonitor::administrator_api(
         };
     }
     return {.status = 401L, .body = {}, .transport_ok = false};
-}
-
-GuiEnrollmentResponse SmithproxyMonitor::consume_gui_enrollment(
-    const std::string_view token,
-    const std::string_view password,
-    const std::string_view revision,
-    const std::string_view archive_hash) const {
-    const bool valid_token = token.size() == 64U &&
-        std::all_of(token.begin(), token.end(), [](const unsigned char value) {
-            return std::isdigit(value) || (value >= 'a' && value <= 'f');
-        });
-    if(!valid_token) return {.administrator = std::nullopt, .error = "invalid-token"};
-    const auto request = nlohmann::json{
-        {"enrollment_token", token},
-        {"password", password},
-    }.dump();
-    const auto response = administrator_api(
-        "POST", "/api/admin/enrollment/consume", request,
-        {"X-Smithproxy-Expected-Revision: " + std::string(revision),
-         "X-Smithproxy-Archive-SHA256: " + std::string(archive_hash)});
-    if(!response.transport_ok) return {.administrator = std::nullopt, .error = "unavailable"};
-    if(response.status == 403L) return {.administrator = std::nullopt, .error = "rejected"};
-    if(response.status != 200L) return {.administrator = std::nullopt, .error = "invalid-response"};
-    const auto document = nlohmann::json::parse(response.body, nullptr, false);
-    if(document.is_discarded() || !document.is_object() ||
-       !document.contains("administrator") || !document["administrator"].is_string()) {
-        return {.administrator = std::nullopt, .error = "invalid-response"};
-    }
-    auto administrator = document["administrator"].get<std::string>();
-    const bool valid_administrator = !administrator.empty() && administrator.size() <= 64U &&
-        std::all_of(administrator.begin(), administrator.end(), [](const unsigned char value) {
-            return std::isalnum(value) || value == '.' || value == '_' ||
-                   value == '-' || value == '@';
-        });
-    if(!valid_administrator)
-        return {.administrator = std::nullopt, .error = "invalid-response"};
-    return {.administrator = std::move(administrator), .error = {}};
 }
 
 AdministratorLoginResponse SmithproxyMonitor::login_administrator(

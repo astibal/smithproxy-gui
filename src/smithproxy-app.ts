@@ -557,12 +557,6 @@ export class SmithproxyApp extends LitElement {
   @state() private optionalGroupMaterializationAvailable = false;
   @state() private gatewaySession: GatewaySession | undefined;
   @state() private gatewaySessionError: string | undefined;
-  @state() private enrollmentToken = '';
-  @state() private enrollmentPassword = '';
-  @state() private enrollmentPasswordConfirmation = '';
-  @state() private enrollmentError: string | undefined;
-  @state() private enrollmentBusy = false;
-  @state() private recoveryEnrollmentRequested = false;
   @state() private administratorInventory: AdministratorInventory | undefined;
   @state() private administratorInventoryBusy = false;
   @state() private administratorError: string | undefined;
@@ -863,22 +857,87 @@ export class SmithproxyApp extends LitElement {
     .config-refresh { min-width: 28px; padding: 4px; border: 0; background: transparent; font-size: 19px; }
     .config-refresh:hover { background: transparent; color: var(--app-text); }
     .config-refresh.drift { color: var(--app-warning); animation: config-attention 2.4s ease-in-out infinite; }
-    .enrollment-shell { display: grid; min-height: 100dvh; place-items: center; padding: 24px; background: var(--app-canvas); }
-    .enrollment-card { display: grid; width: min(520px, 100%); gap: 18px; padding: 28px; border: 1px solid var(--app-border); border-radius: 5px; background: var(--app-surface); }
-    .enrollment-card h1, .enrollment-card p { margin: 0; }
-    .enrollment-card label { display: grid; gap: 7px; color: var(--app-muted); }
-    .enrollment-card input { width: 100%; min-height: 42px; padding: 8px 10px; border: 1px solid var(--app-border); border-radius: 3px; background: var(--app-input); color: var(--app-text); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
-    .enrollment-card small { color: var(--app-muted); line-height: 1.45; }
-    .enrollment-card code { color: var(--app-text); }
-    .enrollment-card .error { color: var(--app-danger); }
-    .trust-failure-card { width: min(680px, 100%); }
-    .trust-failure-summary { margin: 0; border-collapse: collapse; }
-    .trust-failure-summary th, .trust-failure-summary td {
-      padding: 8px 12px; border-bottom: 1px solid var(--app-border); text-align: left;
+    .auth-shell {
+      display: grid;
+      min-height: 100dvh;
+      place-items: center;
+      padding: 24px;
+      background: var(--app-canvas);
     }
-    .trust-failure-summary th { color: var(--app-muted); font-weight: 500; }
-    .trust-failure-summary td { color: var(--app-text); }
-    .trust-failure-detail { color: var(--app-danger); }
+
+    .auth-card {
+      display: grid;
+      width: min(520px, 100%);
+      gap: 18px;
+      padding: 28px;
+      border: 1px solid var(--app-border);
+      border-radius: 5px;
+      background: var(--app-surface);
+    }
+
+    .auth-card h1,
+    .auth-card p {
+      margin: 0;
+    }
+
+    .auth-card label {
+      display: grid;
+      gap: 7px;
+      color: var(--app-muted);
+    }
+
+    .auth-card input {
+      width: 100%;
+      min-height: 42px;
+      padding: 8px 10px;
+      border: 1px solid var(--app-border);
+      border-radius: 3px;
+      background: var(--app-input);
+      color: var(--app-text);
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    }
+
+    .auth-card small {
+      color: var(--app-muted);
+      line-height: 1.45;
+    }
+
+    .auth-card code {
+      color: var(--app-text);
+    }
+
+    .auth-card .error {
+      color: var(--app-danger);
+    }
+
+    .trust-failure-card {
+      width: min(680px, 100%);
+    }
+
+    .trust-failure-summary {
+      margin: 0;
+      border-collapse: collapse;
+    }
+
+    .trust-failure-summary th,
+    .trust-failure-summary td {
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--app-border);
+      text-align: left;
+    }
+
+    .trust-failure-summary th {
+      color: var(--app-muted);
+      font-weight: 500;
+    }
+
+    .trust-failure-summary td {
+      color: var(--app-text);
+    }
+
+    .trust-failure-detail {
+      color: var(--app-danger);
+    }
     @keyframes config-attention { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
     .config-toast { position: fixed; z-index: 20; top: 16px; left: 50%; width: min(440px, calc(100vw - 32px)); overflow: hidden; translate: -50% 0; border: 1px solid var(--app-warning); border-radius: 4px; background: var(--app-surface); box-shadow: 0 10px 32px #0008; }
     .config-toast-content { display: flex; gap: 14px; align-items: center; padding: 11px 13px; }
@@ -2815,9 +2874,9 @@ export class SmithproxyApp extends LitElement {
     }
     if (this.gatewaySession.mode === 'standalone' && !this.gatewaySession.authenticated) {
       return {
-        label: 'Enrollment required',
+        label: 'Sign-in required',
         tone: 'warning',
-        detail: 'Issue a one-time administrator enrollment token in the Smithproxy CLI.',
+        detail: 'Authenticate as a Smithproxy administrator.',
       };
     }
     if (!this.gatewaySession.authenticated) {
@@ -2845,8 +2904,8 @@ export class SmithproxyApp extends LitElement {
       return 'Configuration access is unavailable. Open access diagnostics for details.';
     }
     if (gateway.label === 'Discovering') return 'Checking whether configuration access is available.';
-    if (gateway.label === 'Enrollment required') {
-      return 'Configuration changes are unavailable until trusted management access is configured.';
+    if (gateway.label === 'Sign-in required') {
+      return 'Configuration changes are unavailable until an administrator signs in.';
     }
     if (gateway.label === 'Rejected') {
       return 'This management session is not allowed to read or change configuration.';
@@ -2867,27 +2926,6 @@ export class SmithproxyApp extends LitElement {
     });
   }
 
-  /** Exchanges a short-lived CLI token for an HttpOnly standalone administrator session. */
-  private async enrollAdministrator(): Promise<void> {
-    if (!this.systemClient || this.enrollmentBusy) return;
-    this.enrollmentBusy = true;
-    this.enrollmentError = undefined;
-    try {
-      await this.systemClient.enrollAdministrator(
-        this.enrollmentToken.trim(), this.enrollmentPassword,
-      );
-      this.enrollmentToken = '';
-      this.enrollmentPassword = '';
-      this.enrollmentPasswordConfirmation = '';
-      this.recoveryEnrollmentRequested = false;
-      await this.refreshCapabilities();
-    } catch (error) {
-      this.enrollmentError = error instanceof Error ? error.message : 'Administrator enrollment failed.';
-    } finally {
-      this.enrollmentBusy = false;
-    }
-  }
-
   /** Opens a standalone browser session backed by a revocable Core session. */
   private async loginAdministrator(): Promise<void> {
     if (!this.systemClient || this.loginBusy) return;
@@ -2899,7 +2937,6 @@ export class SmithproxyApp extends LitElement {
         this.loginAdministratorName.trim(), this.loginPassword,
       );
       this.loginPassword = '';
-      this.recoveryEnrollmentRequested = false;
       await this.refreshCapabilities();
     } catch (error) {
       this.loginPassword = '';
@@ -13430,13 +13467,12 @@ export class SmithproxyApp extends LitElement {
           })}
           </div>
         ` : inventory ? html`
-          <p>No persistent administrators are configured. Bootstrap the first identity with a
-            single-use token from a privilege-15 Smithproxy CLI session.</p>
+          <p>Core returned no persistent administrators. Restore or bootstrap
+            <code>admin.cfg</code> before using administrator management.</p>
         ` : html`<p>${inventoryUnavailableMessage}</p>`}
         ${inventory && inventory.administrators.length > 0 ? html`
           <p class="metric-note"><strong>Adding an administrator</strong> is authorized by your current
-            signed-in session. CLI enrollment is reserved for the initial bootstrap when no
-            persistent administrator exists.</p>` : nothing}
+            signed-in session.</p>` : nothing}
         <div class="archive-actions">
           <button class="primary" type="button"
             ?disabled=${this.administratorInventoryBusy || !inventory ||
@@ -17874,8 +17910,8 @@ export class SmithproxyApp extends LitElement {
     const coreStatus = credentialUnavailable ? 'Not checked' : 'Reachable';
     const authenticationStatus = credentialUnavailable ? 'Credential unavailable' : 'Rejected';
     const coreResponse = credentialUnavailable ? 'Request not attempted' : '401/403 Unauthorized';
-    return html`<main class="enrollment-shell">
-      <section class="enrollment-card trust-failure-card" role="alert">
+    return html`<main class="auth-shell">
+      <section class="auth-card trust-failure-card" role="alert">
         <div class="brand"><span class="brand-mark">S</span><span>Smithproxy</span></div>
         <h1>Backend-to-Core authentication failed</h1>
         <p>${credentialUnavailable
@@ -17904,139 +17940,40 @@ export class SmithproxyApp extends LitElement {
   protected render() {
     if (this.loadingError) return html`<div class="error" role="alert">${this.loadingError}</div>`;
     if (this.gatewaySession?.mode === 'standalone' && !this.gatewaySession.authenticated) {
-      const recoveryEnrollment = this.gatewaySession.administratorsConfigured &&
-        this.recoveryEnrollmentRequested;
-      const administratorLoginAvailable = this.gatewaySession.administratorsConfigured ||
-        this.gatewaySession.pamLoginAvailable;
-      const canReturnToLogin = administratorLoginAvailable &&
-        this.recoveryEnrollmentRequested;
-      if (administratorLoginAvailable && !this.recoveryEnrollmentRequested) {
-        const validName = /^[A-Za-z0-9._@-]{1,64}$/u.test(this.loginAdministratorName.trim());
-        const validPassword = this.loginPassword.length > 0 && this.loginPassword.length <= 1024;
-        return html`<main class="enrollment-shell">
-          <form class="enrollment-card" @submit=${(event: SubmitEvent) => {
-            event.preventDefault();
-            void this.loginAdministrator();
-          }}>
-            <div class="brand"><span class="brand-mark">S</span><span>Smithproxy</span></div>
-            <h1>Administrator login</h1>
-            <p>Authenticate to manage this Smithproxy instance.</p>
-            <label>Administrator
-              <input type="text" autocomplete="username" maxlength="64"
-                .value=${this.loginAdministratorName}
-                @input=${(event: Event) => {
-                  const input = event.currentTarget;
-                  if (input instanceof HTMLInputElement) this.loginAdministratorName = input.value;
-                }}>
-            </label>
-            <label>Password
-              <input type="password" autocomplete="current-password" maxlength="1024"
-                .value=${this.loginPassword}
-                @input=${(event: Event) => {
-                  const input = event.currentTarget;
-                  if (input instanceof HTMLInputElement) this.loginPassword = input.value;
-                }}>
-            </label>
-            ${this.loginNotice ? html`<p class="metrics-message success" role="status">
-              ${this.loginNotice}
-            </p>` : nothing}
-            ${this.loginError ? html`<p class="error" role="alert">${this.loginError}</p>` : nothing}
-            <button class="primary" type="submit"
-              ?disabled=${this.loginBusy || !validName || !validPassword}>
-              ${this.loginBusy ? 'Signing in…' : 'Sign in'}
-            </button>
-            <button class="secondary" type="button"
-              @click=${() => {
-                this.loginPassword = '';
-                this.loginError = undefined;
-                this.recoveryEnrollmentRequested = true;
-              }}>${this.gatewaySession.administratorsConfigured
-                ? 'Recover access with CLI token'
-                : 'Create managed administrator with CLI token'}</button>
-          </form>
-        </main>`;
-      }
-      const validToken = /^[0-9a-f]{64}$/u.test(this.enrollmentToken.trim());
-      const validPassword = this.enrollmentPassword.length >= 14 &&
-        this.enrollmentPassword.length <= 1024 &&
-        this.enrollmentPassword === this.enrollmentPasswordConfirmation;
-      if (!this.gatewaySession.enrollmentReady) {
-        return html`<main class="enrollment-shell">
-          <section class="enrollment-card" role="alert">
-            <div class="brand"><span class="brand-mark">S</span><span>Smithproxy</span></div>
-            <h1>${recoveryEnrollment
-              ? 'Administrator recovery is not ready'
-              : 'Administrator enrollment is not ready'}</h1>
-            <p>The GUI core cannot currently read the administrator inventory and its
-              <code>admin.cfg</code> revision boundary from Smithproxy.</p>
-            <p>Restore the authenticated Core connection and administrator configuration access,
-              then retry. Do not issue a one-time enrollment token yet; readiness is checked before
-              Smithproxy consumes it.</p>
-            <button class="primary" type="button" @click=${() => { void this.loadCapabilities(); }}>
-              Retry readiness
-            </button>
-            ${canReturnToLogin ? html`<button class="secondary" type="button"
-              @click=${() => { this.recoveryEnrollmentRequested = false; }}>
-              Back to sign in
-            </button>` : nothing}
-          </section>
-        </main>`;
-      }
-      return html`<main class="enrollment-shell">
-        <form class="enrollment-card" @submit=${(event: SubmitEvent) => {
+      const validName = /^[A-Za-z0-9._@-]{1,64}$/u.test(this.loginAdministratorName.trim());
+      const validPassword = this.loginPassword.length > 0 && this.loginPassword.length <= 1024;
+      return html`<main class="auth-shell">
+        <form class="auth-card" @submit=${(event: SubmitEvent) => {
           event.preventDefault();
-          void this.enrollAdministrator();
+          void this.loginAdministrator();
         }}>
           <div class="brand"><span class="brand-mark">S</span><span>Smithproxy</span></div>
-          <h1>${recoveryEnrollment ? 'Administrator recovery' : 'Administrator enrollment'}</h1>
-          ${recoveryEnrollment ? html`<p>Create a new administrator identity without changing or
-            removing existing accounts. The CLI token is the recovery authorization.</p>` : nothing}
-          <p>Issue a single-use token from a privileged Smithproxy CLI session:</p>
-          <p><code>execute admin enrollment issue &lt;administrator&gt;</code></p>
-          <label>Enrollment token
-            <input type="password" autocomplete="one-time-code" spellcheck="false" maxlength="64"
-              aria-describedby="enrollment-token-help"
-              .value=${this.enrollmentToken}
+          <h1>Administrator login</h1>
+          <p>Authenticate to manage this Smithproxy instance.</p>
+          <label>Administrator
+            <input type="text" autocomplete="username" maxlength="64"
+              .value=${this.loginAdministratorName}
               @input=${(event: Event) => {
                 const input = event.currentTarget;
-                if (input instanceof HTMLInputElement) this.enrollmentToken = input.value;
+                if (input instanceof HTMLInputElement) this.loginAdministratorName = input.value;
               }}>
-            <small id="enrollment-token-help">Paste the 64-character token exactly as issued by the CLI.</small>
           </label>
-          <label>Administrator password
-            <input type="password" autocomplete="new-password" maxlength="1024"
-              aria-describedby="enrollment-password-help"
-              .value=${this.enrollmentPassword}
+          <label>Password
+            <input type="password" autocomplete="current-password" maxlength="1024"
+              .value=${this.loginPassword}
               @input=${(event: Event) => {
                 const input = event.currentTarget;
-                if (input instanceof HTMLInputElement) this.enrollmentPassword = input.value;
-              }}>
-            <small id="enrollment-password-help">Use 14 to 1024 characters for this managed administrator.</small>
-          </label>
-          <label>Confirm administrator password
-            <input type="password" autocomplete="new-password" maxlength="1024"
-              .value=${this.enrollmentPasswordConfirmation}
-              @input=${(event: Event) => {
-                const input = event.currentTarget;
-                if (input instanceof HTMLInputElement) this.enrollmentPasswordConfirmation = input.value;
+                if (input instanceof HTMLInputElement) this.loginPassword = input.value;
               }}>
           </label>
-          ${this.enrollmentPasswordConfirmation &&
-            this.enrollmentPassword !== this.enrollmentPasswordConfirmation
-            ? html`<p class="error" role="alert">Passwords do not match.</p>` : nothing}
-          ${this.enrollmentError ? html`<p class="error" role="alert">${this.enrollmentError}</p>` : nothing}
+          ${this.loginNotice ? html`<p class="metrics-message success" role="status">
+            ${this.loginNotice}
+          </p>` : nothing}
+          ${this.loginError ? html`<p class="error" role="alert">${this.loginError}</p>` : nothing}
           <button class="primary" type="submit"
-            ?disabled=${this.enrollmentBusy || !validToken || !validPassword}>
-            ${this.enrollmentBusy ? 'Enrolling…' : recoveryEnrollment
-              ? 'Create recovery administrator' : 'Enroll securely'}
+            ?disabled=${this.loginBusy || !validName || !validPassword}>
+            ${this.loginBusy ? 'Signing in…' : 'Sign in'}
           </button>
-          ${canReturnToLogin ? html`<button class="secondary" type="button"
-            ?disabled=${this.enrollmentBusy}
-            @click=${() => { this.recoveryEnrollmentRequested = false; }}>
-            Back to sign in
-          </button>` : nothing}
-          <p>The token expires after ten minutes and can be used once. Smithproxy stores only a salted,
-            memory-hard password verifier in CFtar; the browser receives an HttpOnly runtime session.</p>
         </form>
       </main>`;
     }

@@ -104,10 +104,6 @@ type MockState = {
   gatewayMode?: 'gateway' | 'standalone';
   gatewayAuthenticated?: boolean;
   gatewayAdministrator?: string | null;
-  administratorsConfigured?: boolean;
-  pamLoginAvailable?: boolean;
-  enrollmentReady?: boolean;
-  initialEnrollmentReady?: boolean;
   forceManagementCapabilities?: boolean;
   consoleReady?: boolean;
   inconsistentPrivilegedCapabilities?: boolean;
@@ -333,10 +329,6 @@ async function mockSystemApi(
       mode: state.gatewayMode ?? 'gateway',
       authenticated: state.gatewayAuthenticated ?? true,
       administrator: state.gatewayAdministrator ?? null,
-      administrators_configured: state.administratorsConfigured ?? false,
-      pam_login_available: state.pamLoginAvailable ?? false,
-      enrollment_ready: state.enrollmentReady ?? state.initialEnrollmentReady ?? false,
-      initial_enrollment_ready: state.initialEnrollmentReady ?? false,
     }});
   });
   await page.route('**/api/v1/tools/dns/resolve?*', async route => {
@@ -7442,84 +7434,9 @@ test('keeps pending GUI startup activation visible in the global workflow', asyn
   })).toContainText('Restart pending');
 });
 
-test('blocks initial enrollment until the core publication preflight is ready', async ({page}) => {
-  const state: MockState = {
-    smithproxy: 'ready', gatewayMode: 'standalone', gatewayAuthenticated: false,
-    administratorsConfigured: false, initialEnrollmentReady: false,
-  };
-  await mockSystemApi(page, state);
-  await page.goto('/');
-
-  await expect(page.getByRole('heading', {name: 'Administrator enrollment is not ready'}))
-    .toBeVisible();
-  await expect(page.getByLabel('Enrollment token')).toHaveCount(0);
-  await expect(page.getByText('admin.cfg', {exact: true})).toBeVisible();
-  await expect(page.getByText(/administrator inventory and its/)).toBeVisible();
-  await expect(page.getByText(/Do not issue a one-time enrollment token yet/)).toBeVisible();
-
-  state.initialEnrollmentReady = true;
-  await page.getByRole('button', {name: 'Retry readiness'}).click();
-  await expect(page.getByRole('heading', {name: 'Administrator enrollment'})).toBeVisible();
-  await expect(page.getByText('execute admin enrollment issue <administrator>')).toBeVisible();
-  await expect(page.getByLabel('Enrollment token')).toBeVisible();
-  await expect(page.getByText('Paste the 64-character token exactly as issued by the CLI.')).toBeVisible();
-  await expect(page.getByText('Use 14 to 1024 characters for this managed administrator.')).toBeVisible();
-});
-
-test('offers PAM login before managed administrator enrollment', async ({page}) => {
-  const state: MockState = {
-    smithproxy: 'ready', gatewayMode: 'standalone', gatewayAuthenticated: false,
-    administratorsConfigured: false, pamLoginAvailable: true, enrollmentReady: true,
-  };
-  await mockSystemApi(page, state);
-  await page.goto('/');
-
-  await expect(page.getByRole('heading', {name: 'Administrator login'})).toBeVisible();
-  await expect(page.getByRole('button', {
-    name: 'Create managed administrator with CLI token',
-  })).toBeVisible();
-
-  await page.getByRole('button', {
-    name: 'Create managed administrator with CLI token',
-  }).click();
-  await expect(page.getByRole('heading', {name: 'Administrator enrollment'})).toBeVisible();
-  await expect(page.getByRole('button', {name: 'Back to sign in'})).toBeVisible();
-});
-
-test('recovers standalone access with a privilege-15 CLI enrollment token', async ({page}) => {
-  const state: MockState = {
-    smithproxy: 'ready', gatewayMode: 'standalone', gatewayAuthenticated: false,
-    administratorsConfigured: true, enrollmentReady: true,
-  };
-  let enrollmentRequest: {token: string; password: string} | undefined;
-  await page.route('**/api/v1/auth/enroll', async route => {
-    enrollmentRequest = route.request().postDataJSON() as typeof enrollmentRequest;
-    state.gatewayAuthenticated = true;
-    state.gatewayAdministrator = 'recovery-admin';
-    await route.fulfill({json: {administrator: 'recovery-admin', operation: 'created'}});
-  });
-  await mockSystemApi(page, state);
-  await page.goto('/');
-
-  await page.getByRole('button', {name: 'Recover access with CLI token'}).click();
-  await expect(page.getByRole('heading', {name: 'Administrator recovery'})).toBeVisible();
-  await expect(page.getByText(/CLI token is the recovery authorization/)).toBeVisible();
-  await page.getByLabel('Enrollment token').fill('a'.repeat(64));
-  await page.getByRole('textbox', {name: /^Administrator password Use 14/})
-    .fill('recovery-password-1234');
-  await page.getByLabel('Confirm administrator password').fill('recovery-password-1234');
-  await page.getByRole('button', {name: 'Create recovery administrator'}).click();
-
-  await expect.poll(() => enrollmentRequest).toEqual({
-    token: 'a'.repeat(64), password: 'recovery-password-1234',
-  });
-  await expect(page.getByRole('heading', {name: 'Dashboard'})).toBeVisible();
-});
-
 test('submits short system-account passwords for Core authentication', async ({page}) => {
   const state: MockState = {
     smithproxy: 'ready', gatewayMode: 'standalone', gatewayAuthenticated: false,
-    administratorsConfigured: true,
   };
   let loginRequest: {administrator: string; password: string} | undefined;
   await page.route('**/api/v1/auth/login', async route => {
@@ -7555,7 +7472,7 @@ test('manages Core-owned administrators independently from GUI service settings'
     smithproxy: 'ready', configSaveReady: true,
     configRevision: revision, savedConfigRevision: revision,
     gatewayMode: 'standalone', gatewayAuthenticated: true,
-    gatewayAdministrator: 'security-admin', administratorsConfigured: true,
+    gatewayAdministrator: 'security-admin',
   };
   await mockSystemApi(page, state, true);
   await page.route('**/api/v1/auth/logout', async route => {
@@ -7615,7 +7532,7 @@ test('manages Core-owned administrators independently from GUI service settings'
   });
   await expect(card).toContainText('Core-owned management identities from admin.cfg');
   await expect(card).toContainText(
-    'CLI enrollment is reserved for the initial bootstrap when no persistent administrator exists.',
+    'Adding an administrator is authorized by your current signed-in session.',
   );
   await expect(card.getByRole('button', {name: 'Add administrator'})).toBeVisible();
   await card.getByRole('button', {name: 'Add administrator'}).click();
@@ -7663,7 +7580,6 @@ test('protects the final enabled administrator in gateway mode', async ({page}) 
   const archiveHash = `sha256:${'a'.repeat(64)}`;
   const state: MockState = {
     smithproxy: 'ready', gatewayMode: 'gateway', gatewayAuthenticated: true,
-    administratorsConfigured: true,
   };
   await mockSystemApi(page, state, true);
   await page.route('**/api/v1/admin/administrators', async route => route.fulfill({json: {
@@ -7693,7 +7609,7 @@ test('keeps administrator management independent from configuration read access'
   const archiveHash = `sha256:${'a'.repeat(64)}`;
   const state: MockState = {
     smithproxy: 'ready', gatewayMode: 'standalone', gatewayAuthenticated: true,
-    gatewayAdministrator: 'security-admin', administratorsConfigured: true,
+    gatewayAdministrator: 'security-admin',
   };
   let createdAdministrator: {name: string; password: string} | undefined;
   await mockSystemApi(page, state, false);
@@ -7743,7 +7659,7 @@ test('reloads administrator inventory after a concurrent mutation conflict', asy
     smithproxy: 'ready', configSaveReady: true,
     configRevision: initialRevision, savedConfigRevision: initialRevision,
     gatewayMode: 'standalone', gatewayAuthenticated: true,
-    gatewayAdministrator: 'security-admin', administratorsConfigured: true,
+    gatewayAdministrator: 'security-admin',
   };
   await mockSystemApi(page, state, true);
   await page.route('**/api/v1/admin/administrators', async route => {

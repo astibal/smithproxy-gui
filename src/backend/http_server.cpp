@@ -778,7 +778,6 @@ private:
             return {401, "application/json; charset=utf-8",
                     "{\"error\":\"trusted gateway required\"}"};
         }
-        if(*relative == "/api/v1/auth/enroll") return enroll(state, connection, body);
         if(*relative == "/api/v1/auth/login") return login(connection, body);
         if (relative->starts_with("/api/") && !management_authenticated(state)) {
             return {401, "application/json; charset=utf-8", "{\"error\":\"authentication required\"}"};
@@ -2007,130 +2006,15 @@ private:
         return host != nullptr && loopback_authority(host);
     }
 
-    // Captures the optimistic admin.cfg publication boundary before a
-    // one-time enrollment capability is consumed.
-    struct EnrollmentPreflight {
-        std::string revision;
-        std::string archive_hash;
-        bool administrators_configured{};
-        bool pam_login_available{};
-    };
-
-    std::optional<EnrollmentPreflight> enrollment_preflight() const {
-        const auto inventory = monitor_.administrator_api(
-            "GET", "/api/admin/enrollment/status");
-        if(!inventory.transport_ok || inventory.status != 200L) return std::nullopt;
-        const auto document = nlohmann::json::parse(inventory.body, nullptr, false);
-        const bool valid = !document.is_discarded() && document.is_object() &&
-            document.contains("revision") && document["revision"].is_string() &&
-            document.contains("content_hash") && document["content_hash"].is_string() &&
-            document.contains("administrators_configured") &&
-            document["administrators_configured"].is_boolean();
-        if(!valid) return std::nullopt;
-        const auto revision = document["revision"].get<std::string>();
-        const auto archive_hash = document["content_hash"].get<std::string>();
-        if(!is_config_revision(revision) || !is_content_hash(archive_hash)) return std::nullopt;
-        return EnrollmentPreflight{
-            .revision = revision,
-            .archive_hash = archive_hash,
-            .administrators_configured = document["administrators_configured"].get<bool>(),
-            .pam_login_available = document.value("pam_login_available", false),
-        };
-    }
-
     Response auth_session(const RequestState& state) const {
         const bool gateway = config_.gateway_credential != nullptr;
         const auto administrator = session_administrator(state);
         const bool authenticated = administrator.has_value();
-        const auto preflight = enrollment_preflight();
-        const bool administrator_exists = preflight && preflight->administrators_configured;
-        const bool pam_login_available = preflight && preflight->pam_login_available;
-        const bool enrollment_ready = preflight.has_value();
-        const bool initial_enrollment_ready = enrollment_ready && !administrator_exists;
         return {200, "application/json; charset=utf-8",
                 "{\"mode\":" + json_string(gateway ? "gateway" : "standalone") +
                     ",\"authenticated\":" + (authenticated ? "true" : "false") +
-                    ",\"administrators_configured\":" +
-                    (administrator_exists ? "true" : "false") +
-                    ",\"pam_login_available\":" +
-                    (pam_login_available ? "true" : "false") +
-                    ",\"enrollment_ready\":" +
-                    (enrollment_ready ? "true" : "false") +
-                    ",\"initial_enrollment_ready\":" +
-                    (initial_enrollment_ready ? "true" : "false") +
                     ",\"administrator\":" +
                     (administrator ? json_string(*administrator) : "null") + "}"};
-    }
-
-    Response enroll(const RequestState& state, MHD_Connection* connection,
-                    const std::string_view body) {
-        const auto current_administrator = session_administrator(state);
-        if(!same_origin_mutation(connection)) {
-            return {403, "application/json; charset=utf-8",
-                    "{\"error\":\"same-origin CSRF check failed\"}"};
-        }
-        const auto request = nlohmann::json::parse(body, nullptr, false);
-        if(request.is_discarded() || !request.is_object() || request.size() != 2U ||
-           !request.contains("token") || !request["token"].is_string() ||
-           !request.contains("password") || !request["password"].is_string()) {
-            return {400, "application/json; charset=utf-8",
-                    "{\"error\":\"invalid enrollment request\"}"};
-        }
-        const auto password = request["password"].get<std::string>();
-        if(password.size() < 14U || password.size() > 1024U) {
-            return {400, "application/json; charset=utf-8",
-                    "{\"error\":\"administrator password must contain 14..1024 characters\"}"};
-        }
-        // Resolve optimistic admin.cfg preconditions before consuming the
-        // one-time capability. A transient inventory failure must not burn a
-        // token that the administrator cannot recover or replay.
-        auto preflight = enrollment_preflight();
-        if(!preflight) {
-            return {502, "application/json; charset=utf-8",
-                    "{\"error\":\"Smithproxy administrator inventory is unavailable; enrollment token was not consumed\"}"};
-        }
-        const auto enrollment = monitor_.consume_gui_enrollment(
-            request["token"].get<std::string>(), password,
-            preflight->revision, preflight->archive_hash);
-        if(!enrollment.administrator) {
-            const unsigned status = enrollment.error == "rejected" ||
-                                    enrollment.error == "invalid-token" ? 403U : 502U;
-            return {status, "application/json; charset=utf-8",
-                    status == 403U
-                        ? "{\"error\":\"invalid or expired enrollment token\"}"
-                        : "{\"error\":\"Smithproxy enrollment service unavailable\"}"};
-        }
-        if(current_administrator) {
-            return {200, "application/json; charset=utf-8", nlohmann::json{
-                        {"administrator", *enrollment.administrator},
-                        {"operation", "created"},
-                    }.dump(), "no-store"};
-        }
-
-        const auto authenticated = monitor_.login_administrator(
-            *enrollment.administrator, password);
-        const bool login_ready = authenticated.transport_ok &&
-            authenticated.status == 200L && authenticated.access_token;
-        if(!login_ready) {
-            return {503, "application/json; charset=utf-8",
-                    "{\"error\":\"administrator was enrolled but its GUI session is unavailable\"}"};
-        }
-        auto session = admin_sessions_->issue(
-            *enrollment.administrator,
-            *authenticated.access_token);
-        if(!session) {
-            return {503, "application/json; charset=utf-8",
-                    "{\"error\":\"administrator session unavailable\"}"};
-        }
-        const auto cookie = std::string(admin_session_cookie) + "=" + session->token +
-            "; Max-Age=" + std::to_string(AdminSessionStore::ttl_seconds) +
-            "; Path=/; Secure; HttpOnly; SameSite=Strict";
-        return {200, "application/json; charset=utf-8",
-                nlohmann::json{
-                    {"administrator", *enrollment.administrator},
-                    {"operation", "created"},
-                }.dump(), "no-store",
-                {{"Set-Cookie", cookie}}};
     }
 
     Response login(MHD_Connection* connection, const std::string_view body) {

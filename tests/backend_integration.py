@@ -175,9 +175,6 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
     gui_resource = initial_gui_resource
     gui_resource_status = 200
     published_gui_resource = None
-    enrollment_token = "e" * 64
-    enrollment_administrator = "security-admin"
-    enrollment_requests = 0
     administrators = {
         "security-admin": {"password": "correct horse battery staple", "enabled": True},
         "disabled-admin": {"password": "disabled administrator password", "enabled": False},
@@ -190,7 +187,6 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
     cli_ticket_sequence = 0
     cli_tickets = set()
     administrator_inventory_status = 200
-    pam_login_available = False
     revision_requests = 0
     state_requests = 0
     state_status = 200
@@ -364,7 +360,7 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
         return False
 
     def do_GET(self):
-        runtime_only = {"/api/gui/health", "/api/admin/enrollment/status"}
+        runtime_only = {"/api/gui/health"}
         if self.path in runtime_only:
             if not self.require_runtime():
                 return
@@ -372,24 +368,11 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
             return
 
         if self.path == "/api/gui/health":
+            FakeSmithproxy.api_key = self.headers.get("X-API-Key")
             self.send_response(FakeSmithproxy.response_status)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             self.wfile.write(b'{"state":"ready","gui_authentication":true}')
-            return
-        if self.path == "/api/admin/enrollment/status":
-            self.send_response(FakeSmithproxy.administrator_inventory_status)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            if FakeSmithproxy.administrator_inventory_status != 200:
-                return
-            self.wfile.write(json.dumps({
-                "state": "ready",
-                "revision": FakeSmithproxy.config_revision,
-                "content_hash": FakeSmithproxy.archive_hash,
-                "administrators_configured": bool(FakeSmithproxy.administrators),
-                "pam_login_available": FakeSmithproxy.pam_login_available,
-            }).encode())
             return
         if self.path == "/api/admin/administrators":
             FakeSmithproxy.api_key = self.headers.get("X-API-Key")
@@ -406,7 +389,7 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
                     "socket_enabled": True,
                     "socket_path": "/run/smithproxy/admin-auth.sock",
                 },
-                "pam_login_available": FakeSmithproxy.pam_login_available,
+                "pam_login_available": False,
                 "administrators": [
                     {"name": name, "enabled": record["enabled"]}
                     for name, record in FakeSmithproxy.administrators.items()
@@ -635,7 +618,7 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
         }).encode())
 
     def do_POST(self):
-        runtime_only = {"/api/login", "/api/admin/enrollment/consume"}
+        runtime_only = {"/api/login"}
         if self.path in runtime_only:
             if not self.require_runtime():
                 return
@@ -694,40 +677,6 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             self.wfile.write(json.dumps({"access_token": access_token}).encode())
-            return
-        if self.path == "/api/admin/enrollment/consume":
-            FakeSmithproxy.enrollment_requests += 1
-            document = json.loads(
-                self.rfile.read(int(self.headers.get("Content-Length", "0"))))
-            valid_precondition = (
-                self.headers.get("X-Smithproxy-Expected-Revision") ==
-                FakeSmithproxy.config_revision and
-                self.headers.get("X-Smithproxy-Archive-SHA256") ==
-                FakeSmithproxy.archive_hash)
-            valid_request = (
-                document.get("enrollment_token") == FakeSmithproxy.enrollment_token and
-                isinstance(document.get("password"), str) and
-                len(document["password"]) >= 14 and
-                FakeSmithproxy.enrollment_administrator not in FakeSmithproxy.administrators)
-            if not valid_precondition:
-                self.send_error(409)
-                return
-            if not valid_request:
-                self.send_error(403)
-                return
-            FakeSmithproxy.administrators[FakeSmithproxy.enrollment_administrator] = {
-                "password": document["password"], "enabled": True}
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps({
-                "state": "enrolled",
-                "administrator": FakeSmithproxy.enrollment_administrator,
-                "revision": FakeSmithproxy.config_revision,
-                "content_hash": FakeSmithproxy.archive_hash,
-                "changed": True,
-                "restart_required": False,
-            }).encode())
             return
         if self.path == "/api/admin/administrators":
             self.administrator_mutation(
@@ -983,10 +932,7 @@ def main() -> int:
         status, _, body = request(port, "/ws001/smithproxy-gui/api/v1/auth/session")
         assert status == 200
         assert json.loads(body) == {
-            "mode": "standalone", "authenticated": False, "administrator": None,
-            "administrators_configured": False, "enrollment_ready": False,
-            "pam_login_available": False,
-            "initial_enrollment_ready": False}
+            "mode": "standalone", "authenticated": False, "administrator": None}
         assert request(port, "/ws001/smithproxy-gui/api/v1/config/snapshot")[0] == 401
 
         status, headers, body = request(port, "/ws001/smithproxy-gui/")
@@ -1037,187 +983,8 @@ def main() -> int:
         write_gui_bootstrap(
             configured_gui_file, f"http://127.0.0.1:{fake_port}",
             certificate.name, runtime_key_file, gateway_secret_file)
-        # Initial administrator enrollment creates admin.cfg through the typed
-        # Core API. GUI core never serializes an administrator credential.
-        enrollment_port = free_port()
-        enrollment_environment = environment.copy()
-        enrollment_environment.update({
-            "SMITHPROXY_API_URL": f"http://127.0.0.1:{fake_port}/",
-            "SMITHPROXY_CA_CERT": certificate.name,
-            "SMITHPROXY_GUI_RUNTIME_KEY_FILE": str(runtime_key_file),
-            "HTTP_PROXY": "http://127.0.0.1:1",
-        })
-        FakeSmithproxy.published_gui_resource = None
-        FakeSmithproxy.enrollment_requests = 0
-        FakeSmithproxy.administrators = {}
-        FakeSmithproxy.administrator_sessions = {}
-        FakeSmithproxy.administrator_login_requests = 0
-        FakeSmithproxy.administrator_logout_requests = 0
-        FakeSmithproxy.administrator_inventory_status = 200
-        enrollment = subprocess.Popen(
-            [binary, "--port", str(enrollment_port), "--assets", assets],
-            env=enrollment_environment,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-        try:
-            wait_for_state(enrollment_port, "ready")
-            enrollment_password = "one strong & enrollment=password+%"
-            mutation_headers = {
-                "Host": f"127.0.0.1:{enrollment_port}",
-                "Origin": f"http://127.0.0.1:{enrollment_port}",
-                "Content-Type": "application/json",
-                "X-Smithproxy-GUI-CSRF": "1",
-                "Sec-Fetch-Site": "same-origin",
-            }
-            status, _, body = request(enrollment_port, "/api/v1/auth/session")
-            assert status == 200
-            assert json.loads(body) == {
-                "mode": "standalone", "authenticated": False,
-                "administrators_configured": False,
-                "pam_login_available": False,
-                "enrollment_ready": True,
-                "initial_enrollment_ready": True,
-                "administrator": None,
-            }
-            # Reject malformed or unbounded credentials at the browser-facing
-            # trust boundary without forwarding them to Smithproxy core.
-            invalid_login_requests = (
-                {"administrator": "x" * 65, "password": enrollment_password},
-                {"administrator": "security-admin", "password": "x" * 1025},
-                {"administrator": "../security-admin", "password": enrollment_password},
-            )
-            for login_request in invalid_login_requests:
-                status, _, body = request(
-                    enrollment_port, "/api/v1/auth/login", "POST", mutation_headers,
-                    json.dumps(login_request))
-                assert status == 400, body
-            assert FakeSmithproxy.administrator_login_requests == 0
-            # Inventory preconditions are checked before the single-use
-            # capability is consumed, so a transient failure does not burn it.
-            FakeSmithproxy.administrator_inventory_status = 503
-            status, _, body = request(
-                enrollment_port, "/api/v1/auth/enroll", "POST", mutation_headers,
-                json.dumps({
-                    "token": FakeSmithproxy.enrollment_token,
-                    "password": enrollment_password,
-                }))
-            assert status == 502, body
-            assert FakeSmithproxy.enrollment_requests == 0
-            status, _, body = request(enrollment_port, "/api/v1/auth/session")
-            assert status == 200
-            assert json.loads(body)["initial_enrollment_ready"] is False
-            FakeSmithproxy.administrator_inventory_status = 200
-            status, enrollment_headers, body = request(
-                enrollment_port, "/api/v1/auth/enroll", "POST", mutation_headers,
-                json.dumps({
-                    "token": FakeSmithproxy.enrollment_token,
-                    "password": enrollment_password,
-                }))
-            assert status == 200, body
-            assert FakeSmithproxy.enrollment_requests == 1
-            assert json.loads(body) == {
-                "administrator": "security-admin", "operation": "created"}
-            assert "HttpOnly" in enrollment_headers["Set-Cookie"]
-            assert "Secure" in enrollment_headers["Set-Cookie"]
-            assert "SameSite=Strict" in enrollment_headers["Set-Cookie"]
-            enrollment_cookie = enrollment_headers["Set-Cookie"].split(";", 1)[0]
-            status, _, body = request(
-                enrollment_port, "/api/v1/auth/session",
-                headers={"Cookie": enrollment_cookie})
-            assert status == 200
-            assert json.loads(body) == {
-                "mode": "standalone", "authenticated": True,
-                "administrators_configured": True,
-                "pam_login_available": False,
-                "enrollment_ready": True,
-                "initial_enrollment_ready": False,
-                "administrator": "security-admin",
-            }
-
-            # Logging out revokes both the process-local browser handle and
-            # its upstream Core session before a later login creates a new pair.
-            status, logout_headers, body = request(
-                enrollment_port, "/api/v1/auth/logout", "POST",
-                {**mutation_headers, "Cookie": enrollment_cookie}, "{}")
-            assert status == 200, body
-            assert "Max-Age=0" in logout_headers["Set-Cookie"]
-            assert FakeSmithproxy.administrator_logout_requests == 1
-            assert FakeSmithproxy.administrator_sessions == {}
-            status, _, body = request(
-                enrollment_port, "/api/v1/auth/session",
-                headers={"Cookie": enrollment_cookie})
-            assert status == 200
-            assert json.loads(body)["authenticated"] is False
-
-            # A privilege-15 CLI token is also the break-glass capability
-            # after every managed password is lost. It creates a new identity
-            # and never overwrites the existing administrator database.
-            recovery_password = "recovery administrator password"
-            FakeSmithproxy.enrollment_token = "f" * 64
-            FakeSmithproxy.enrollment_administrator = "recovery-admin"
-            status, recovery_headers, body = request(
-                enrollment_port, "/api/v1/auth/enroll", "POST", mutation_headers,
-                json.dumps({
-                    "token": FakeSmithproxy.enrollment_token,
-                    "password": recovery_password,
-                }))
-            assert status == 200, body
-            assert json.loads(body) == {
-                "administrator": "recovery-admin", "operation": "created"}
-            recovery_cookie = recovery_headers["Set-Cookie"].split(";", 1)[0]
-            assert FakeSmithproxy.administrators["security-admin"] == {
-                "password": enrollment_password, "enabled": True}
-            assert FakeSmithproxy.administrators["recovery-admin"] == {
-                "password": recovery_password, "enabled": True}
-            status, _, body = request(
-                enrollment_port, "/api/v1/auth/session",
-                headers={"Cookie": recovery_cookie})
-            assert status == 200
-            assert json.loads(body)["administrator"] == "recovery-admin"
-
-            status, _, body = request(
-                enrollment_port, "/api/v1/auth/logout", "POST",
-                {**mutation_headers, "Cookie": recovery_cookie}, "{}")
-            assert status == 200, body
-
-            status, login_headers, body = request(
-                enrollment_port, "/api/v1/auth/login", "POST", mutation_headers,
-                json.dumps({
-                    "administrator": "security-admin",
-                    "password": enrollment_password,
-                }))
-            assert status == 200, body
-            assert json.loads(body) == {"administrator": "security-admin"}
-            assert FakeSmithproxy.administrator_login_requests == 3
-            enrollment_cookie = login_headers["Set-Cookie"].split(";", 1)[0]
-            status, _, body = request(
-                enrollment_port, "/api/v1/auth/session",
-                headers={"Cookie": enrollment_cookie})
-            assert status == 200
-            assert json.loads(body)["authenticated"] is True
-
-            assert FakeSmithproxy.administrators == {
-                "security-admin": {"password": enrollment_password, "enabled": True},
-                "recovery-admin": {"password": recovery_password, "enabled": True},
-            }
-            assert FakeSmithproxy.published_gui_resource is None
-
-            # The local browser session is only a handle for the Core session.
-            # Revoking that Core session invalidates the GUI cookie immediately.
-            FakeSmithproxy.administrator_sessions = {}
-            assert request(
-                enrollment_port, "/api/v1/status",
-                headers={"Cookie": enrollment_cookie})[0] == 401
-        finally:
-            enrollment.send_signal(signal.SIGTERM)
-            enrollment.wait(timeout=4)
-        assert enrollment.returncode == 0, enrollment.stderr.read()
         FakeSmithproxy.gui_resource = FakeSmithproxy.initial_gui_resource
         FakeSmithproxy.gui_resource_status = 200
-        FakeSmithproxy.enrollment_token = "e" * 64
-        FakeSmithproxy.enrollment_administrator = "security-admin"
         FakeSmithproxy.administrators = {
             "security-admin": {
                 "password": "correct horse battery staple", "enabled": True},
@@ -1304,12 +1071,6 @@ def main() -> int:
             assert request(fake_port, "/api/gui/health")[0] == 401
             assert request(
                 fake_port, "/api/gui/health", headers=runtime_header)[0] == 200
-            assert request(
-                fake_port, "/api/admin/enrollment/status",
-                headers=bearer_header)[0] == 401
-            assert request(
-                fake_port, "/api/admin/enrollment/status",
-                headers=runtime_header)[0] == 200
             assert request(
                 fake_port, "/api/config/state", headers=runtime_header)[0] == 401
             assert request(
@@ -1724,10 +1485,7 @@ def main() -> int:
             assert status == 200
             assert json.loads(body) == {
                 "mode": "gateway", "authenticated": True,
-                "administrator": "security-admin",
-                "administrators_configured": True, "enrollment_ready": True,
-                "pam_login_available": False,
-                "initial_enrollment_ready": False}
+                "administrator": "security-admin"}
 
             status, _, body = request(
                 configured_port, "/api/v1/admin/administrators",

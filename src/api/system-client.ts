@@ -71,10 +71,6 @@ export interface GatewaySession {
   mode: 'gateway' | 'standalone';
   authenticated: boolean;
   administrator: string | null;
-  administratorsConfigured: boolean;
-  pamLoginAvailable: boolean;
-  enrollmentReady: boolean;
-  initialEnrollmentReady: boolean;
 }
 
 export interface ArchiveEntry {
@@ -710,10 +706,6 @@ function parseCapabilities(value: unknown): SystemCapabilities {
 function parseGatewaySession(value: unknown): GatewaySession {
   if (!isObject(value) || (value.mode !== 'gateway' && value.mode !== 'standalone') ||
       typeof value.authenticated !== 'boolean' ||
-      typeof value.administrators_configured !== 'boolean' ||
-      typeof value.pam_login_available !== 'boolean' ||
-      typeof value.enrollment_ready !== 'boolean' ||
-      typeof value.initial_enrollment_ready !== 'boolean' ||
       (value.administrator !== null &&
        (typeof value.administrator !== 'string' || value.administrator.length === 0 ||
         value.administrator.length > 64)) ||
@@ -724,10 +716,6 @@ function parseGatewaySession(value: unknown): GatewaySession {
   return {
     mode: value.mode, authenticated: value.authenticated,
     administrator: value.administrator,
-    administratorsConfigured: value.administrators_configured,
-    pamLoginAvailable: value.pam_login_available,
-    enrollmentReady: value.enrollment_ready,
-    initialEnrollmentReady: value.initial_enrollment_ready,
   };
 }
 
@@ -1909,44 +1897,6 @@ export class SystemClient {
 
   async authSession(): Promise<GatewaySession> {
     return parseGatewaySession(await this.#request(joinedPath(this.#apiBase, '/auth/session')));
-  }
-
-  async enrollAdministrator(
-    token: string, password: string,
-  ): Promise<{administrator: string; operation: 'created' | 'rotated'}> {
-    if (!/^[0-9a-f]{64}$/u.test(token)) throw new Error('Invalid enrollment token.');
-    if (password.length < 14 || password.length > 1024) {
-      throw new Error('Administrator password must contain 14 through 1024 characters.');
-    }
-    const controller = new AbortController();
-    this.#pendingRequests.add(controller);
-    const timeout = globalThis.setTimeout(() => controller.abort(), this.#timeoutMs);
-    try {
-      const response = await this.#fetch(joinedPath(this.#apiBase, '/auth/enroll'), {
-        method: 'POST',
-        body: JSON.stringify({token, password}),
-        cache: 'no-store',
-        credentials: 'same-origin',
-        headers: {
-          Accept: 'application/json',
-          'Content-Type': 'application/json',
-          'X-Smithproxy-GUI-CSRF': '1',
-        },
-        redirect: 'error',
-        signal: controller.signal,
-      });
-      if (!response.ok) throw httpStatusError(response, 'Administrator enrollment');
-      const value = await boundedJson(response, MAX_SYSTEM_RESPONSE_BYTES, 'Administrator enrollment');
-      if (!isObject(value) || typeof value.administrator !== 'string' ||
-          value.administrator.length === 0 || value.administrator.length > 64 ||
-          (value.operation !== 'created' && value.operation !== 'rotated')) {
-        throw new Error('Invalid administrator enrollment response.');
-      }
-      return {administrator: value.administrator, operation: value.operation};
-    } finally {
-      globalThis.clearTimeout(timeout);
-      this.#pendingRequests.delete(controller);
-    }
   }
 
   async loginAdministrator(administrator: string, password: string): Promise<{administrator: string}> {

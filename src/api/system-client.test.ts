@@ -181,18 +181,12 @@ describe('SystemClient', () => {
 
   it('loads and validates the trusted gateway session', async () => {
     const fetcher = vi.fn(async () => jsonResponse({
-      mode: 'gateway', authenticated: true, administrator: null, administrators_configured: false,
-      pam_login_available: false,
-      enrollment_ready: false,
-      initial_enrollment_ready: false,
+      mode: 'gateway', authenticated: true, administrator: null,
     }));
     const client = new SystemClient('/ws001/smithproxy-gui/api/v1', '/ws001/smithproxy-gui', fetcher);
 
     await expect(client.authSession()).resolves.toEqual({
-      mode: 'gateway', authenticated: true, administrator: null, administratorsConfigured: false,
-      pamLoginAvailable: false,
-      enrollmentReady: false,
-      initialEnrollmentReady: false,
+      mode: 'gateway', authenticated: true, administrator: null,
     });
     expect(fetcher).toHaveBeenCalledWith(
       '/ws001/smithproxy-gui/api/v1/auth/session', expect.objectContaining({redirect: 'error'}),
@@ -201,32 +195,12 @@ describe('SystemClient', () => {
 
   it('rejects contradictory or malformed gateway sessions', async () => {
     const client = new SystemClient('/api/v1', '/', async () =>
-      jsonResponse({mode: 'standalone', authenticated: true, administrator: null,
-        administrators_configured: true, pam_login_available: true,
-        enrollment_ready: true, initial_enrollment_ready: false}));
+      jsonResponse({mode: 'standalone', authenticated: true, administrator: null}));
     await expect(client.authSession()).rejects.toThrow('Invalid gateway session response');
 
     const malformed = new SystemClient('/api/v1', '/', async () =>
       jsonResponse({mode: 'proxy', authenticated: false}));
     await expect(malformed.authSession()).rejects.toThrow('Invalid gateway session response');
-  });
-
-  it('exchanges a bounded enrollment token for a standalone administrator session', async () => {
-    const fetcher = vi.fn(async () => jsonResponse({
-      administrator: 'security-admin', operation: 'created',
-    }));
-    const client = new SystemClient('/api/v1', '/', fetcher);
-    const token = 'a'.repeat(64);
-
-    await expect(client.enrollAdministrator(token, 'correct horse battery staple'))
-      .resolves.toEqual({administrator: 'security-admin', operation: 'created'});
-    expect(fetcher).toHaveBeenCalledWith('/api/v1/auth/enroll', expect.objectContaining({
-      method: 'POST', body: JSON.stringify({token, password: 'correct horse battery staple'}),
-      credentials: 'same-origin',
-      headers: expect.objectContaining({'X-Smithproxy-GUI-CSRF': '1'}),
-    }));
-    await expect(client.enrollAdministrator('short', 'correct horse battery staple'))
-      .rejects.toThrow('Invalid enrollment token');
   });
 
   it('creates and revokes a persistent standalone administrator session', async () => {

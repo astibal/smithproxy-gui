@@ -82,11 +82,6 @@ struct AdministratorApiResponse {
     bool transport_ok{};
 };
 
-struct GuiEnrollmentResponse {
-    std::optional<std::string> administrator;
-    std::string error;
-};
-
 struct AdministratorLoginResponse {
     long status{};
     std::optional<std::string> administrator;
@@ -131,9 +126,6 @@ public:
         std::string_view method, std::string_view path,
         std::string_view body = {},
         const std::vector<std::string>& extra_headers = {}) const;
-    [[nodiscard]] GuiEnrollmentResponse consume_gui_enrollment(
-        std::string_view token, std::string_view password,
-        std::string_view revision, std::string_view archive_hash) const;
     [[nodiscard]] AdministratorLoginResponse login_administrator(
         std::string_view administrator, std::string_view password) const;
     [[nodiscard]] bool logout_administrator(
