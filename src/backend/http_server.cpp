@@ -14,6 +14,7 @@
 #include "operational_event_store.hpp"
 #include "path.hpp"
 #include "revision.hpp"
+#include "secret.hpp"
 
 #include <lmhttpd.hpp>
 #include <microhttpd.h>
@@ -67,8 +68,45 @@ struct Response {
     std::vector<std::pair<std::string, std::string>> headers;
 };
 
+Response make_error(const unsigned status, const std::string_view message) {
+    return {
+        status,
+        "application/json; charset=utf-8",
+        nlohmann::json{{"error", std::string(message)}}.dump(),
+    };
+}
+
 constexpr std::size_t maximum_request_body = 128U * 1024U;
 constexpr std::size_t maximum_archive_body = 272U * 1024U * 1024U;
+constexpr std::size_t maximum_login_password_bytes = 256U;
+
+// Wipes every string field even when strict request validation rejects the
+// document before individual credential fields can be moved out of it.
+struct CredentialDocument {
+    nlohmann::json value;
+
+    ~CredentialDocument() {
+        if(!value.is_object()) return;
+        for(auto& field : value.items()) {
+            if(!field.value().is_string()) continue;
+            auto& text = field.value().get_ref<std::string&>();
+            secret::cleanse(text);
+        }
+    }
+};
+
+// Carries validated login values across the upstream call and clears both
+// password generations before the request handler returns.
+struct LoginCredentials {
+    std::string administrator;
+    std::string password;
+    std::optional<std::string> new_password;
+
+    ~LoginCredentials() {
+        secret::cleanse(password);
+        if(new_password) secret::cleanse(*new_password);
+    }
+};
 
 std::optional<std::size_t> indexed_draft_path(
     const std::string_view path, const std::string_view collection, const std::string_view field) {
@@ -197,6 +235,8 @@ std::string request_id_prefix() {
 std::string error_code(const std::string_view message) {
     if (message == "authentication required") return "auth.required";
     if (message == "same-origin CSRF check failed") return "auth.csrf_failed";
+    if (message == "password_change_required") return "auth.password_change_required";
+    if (message == "initial_password_rejected") return "auth.initial_password_rejected";
     if (message == "request body too large") return "request.body_too_large";
     if (message == "method not allowed") return "request.method_not_allowed";
     if (message == "invalid request host") return "request.invalid_host";
@@ -262,6 +302,11 @@ bool valid_administrator_name(const std::string_view name) {
 
 bool bounded_administrator_password(const std::string_view password) {
     return !password.empty() && password.size() <= 1024U;
+}
+
+bool bounded_login_password(const std::string_view password, const bool allow_empty) {
+    const bool present = allow_empty || !password.empty();
+    return present && password.size() <= maximum_login_password_bytes;
 }
 
 struct MutationAuditMetadata {
@@ -2019,61 +2064,89 @@ private:
 
     Response login(MHD_Connection* connection, const std::string_view body) {
         if(!same_origin_mutation(connection)) {
-            return {403, "application/json; charset=utf-8",
-                    "{\"error\":\"same-origin CSRF check failed\"}"};
+            return make_error(403, "same-origin CSRF check failed");
         }
-        const auto request = nlohmann::json::parse(body, nullptr, false);
-        if(request.is_discarded() || !request.is_object() || request.size() != 2U ||
-           !request.contains("administrator") || !request["administrator"].is_string() ||
-           !request.contains("password") || !request["password"].is_string()) {
-            return {400, "application/json; charset=utf-8",
-                    "{\"error\":\"invalid login request\"}"};
+        CredentialDocument request{nlohmann::json::parse(body, nullptr, false)};
+        const bool has_administrator = request.value.is_object() &&
+            request.value.contains("administrator") &&
+            request.value["administrator"].is_string();
+        const bool has_password = request.value.is_object() &&
+            request.value.contains("password") && request.value["password"].is_string();
+        const bool normal_shape = request.value.is_object() && request.value.size() == 2U;
+        const bool initial_shape = request.value.is_object() && request.value.size() == 4U &&
+            request.value.contains("newPassword") && request.value["newPassword"].is_string() &&
+            request.value.contains("confirmPassword") &&
+            request.value["confirmPassword"].is_string();
+        const bool valid_shape = has_administrator && has_password &&
+            (normal_shape || initial_shape);
+        if(!valid_shape) {
+            return make_error(400, "invalid login request");
         }
-        const auto administrator_name = request["administrator"].get<std::string>();
-        const auto password = request["password"].get<std::string>();
-        const bool valid_credentials = valid_administrator_name(administrator_name) &&
-            bounded_administrator_password(password);
+
+        LoginCredentials credentials{
+            request.value["administrator"].get<std::string>(),
+            request.value["password"].get<std::string>(),
+            std::nullopt,
+        };
+        if(initial_shape) {
+            const auto& new_password = request.value["newPassword"].get_ref<const std::string&>();
+            const auto& confirmation =
+                request.value["confirmPassword"].get_ref<const std::string&>();
+            const bool valid_new_password = bounded_login_password(new_password, false);
+            const bool valid_confirmation = bounded_login_password(confirmation, false);
+            const bool confirmed = valid_new_password && valid_confirmation &&
+                new_password == confirmation;
+            if(!confirmed) {
+                return make_error(400, "invalid initial password confirmation");
+            }
+            credentials.new_password = new_password;
+        }
+
+        const bool valid_credentials = valid_administrator_name(credentials.administrator) &&
+            bounded_login_password(credentials.password, true);
         if(!valid_credentials) {
-            return {400, "application/json; charset=utf-8",
-                    "{\"error\":\"invalid login request\"}"};
+            return make_error(400, "invalid login request");
         }
         const auto now = std::chrono::steady_clock::now();
         {
             std::scoped_lock lock(login_mutex_);
             if(now < next_login_attempt_) {
-                return {429, "application/json; charset=utf-8",
-                        "{\"error\":\"login rate limit exceeded\"}"};
+                return make_error(429, "login rate limit exceeded");
             }
             next_login_attempt_ = now + std::chrono::milliseconds(750);
         }
+        std::optional<std::string_view> new_password;
+        if(credentials.new_password) new_password = *credentials.new_password;
         const auto authenticated = monitor_.login_administrator(
-            administrator_name, password);
+            credentials.administrator, credentials.password, new_password);
         if(!authenticated.transport_ok) {
-            return {502, "application/json; charset=utf-8",
-                    "{\"error\":\"Smithproxy administrator authentication unavailable\"}"};
+            return make_error(502, "Smithproxy administrator authentication unavailable");
         }
         if(authenticated.status == 429L) {
-            return {429, "application/json; charset=utf-8",
-                    "{\"error\":\"login rate limit exceeded\"}"};
+            return make_error(429, "login rate limit exceeded");
+        }
+        if(authenticated.password_change_required) {
+            return make_error(409, "password_change_required");
+        }
+        if(authenticated.status == 409L && credentials.new_password) {
+            return make_error(409, "initial_password_rejected");
         }
         const bool accepted = authenticated.status == 200L &&
             authenticated.administrator && authenticated.access_token;
         if(!accepted) {
-            return {403, "application/json; charset=utf-8",
-                    "{\"error\":\"invalid administrator credentials\"}"};
+            return make_error(403, "invalid administrator credentials");
         }
         auto session = admin_sessions_->issue(
-            administrator_name,
+            credentials.administrator,
             *authenticated.access_token);
         if(!session) {
-            return {503, "application/json; charset=utf-8",
-                    "{\"error\":\"administrator session unavailable\"}"};
+            return make_error(503, "administrator session unavailable");
         }
         const auto cookie = std::string(admin_session_cookie) + "=" + session->token +
             "; Max-Age=" + std::to_string(AdminSessionStore::ttl_seconds) +
             "; Path=/; Secure; HttpOnly; SameSite=Strict";
         return {200, "application/json; charset=utf-8",
-                nlohmann::json{{"administrator", administrator_name}}.dump(), "no-store",
+                nlohmann::json{{"administrator", credentials.administrator}}.dump(), "no-store",
                 {{"Set-Cookie", cookie}}};
     }
 

@@ -209,8 +209,8 @@ describe('SystemClient', () => {
       : jsonResponse({state: 'logged-out'}));
     const client = new SystemClient('/api/v1', '/', fetcher);
     await expect(client.loginAdministrator('security-admin', 'short-pam'))
-      .resolves.toEqual({administrator: 'security-admin'});
-    await expect(client.loginAdministrator('security-admin', ''))
+      .resolves.toEqual({status: 'authenticated', administrator: 'security-admin'});
+    await expect(client.loginAdministrator('security-admin', 'x'.repeat(257)))
       .rejects.toThrow('Invalid administrator credentials.');
     await expect(client.logoutAdministrator()).resolves.toBeUndefined();
     expect(fetcher).toHaveBeenNthCalledWith(1, '/api/v1/auth/login', expect.objectContaining({
@@ -220,6 +220,27 @@ describe('SystemClient', () => {
     }));
     expect(fetcher).toHaveBeenNthCalledWith(2, '/api/v1/auth/logout', expect.objectContaining({
       method: 'POST', credentials: 'same-origin',
+    }));
+  });
+
+  it('completes the required initial-password login flow', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({
+        error: {code: 'auth.password_change_required'},
+      }, 409))
+      .mockResolvedValueOnce(jsonResponse({administrator: 'admin'}));
+    const client = new SystemClient('/api/v1', '/', fetcher);
+
+    await expect(client.loginAdministrator('admin', ''))
+      .resolves.toEqual({status: 'password-change-required'});
+    await expect(client.loginAdministrator('admin', '', {
+      password: 'first-password', confirmation: 'first-password',
+    })).resolves.toEqual({status: 'authenticated', administrator: 'admin'});
+    expect(fetcher).toHaveBeenNthCalledWith(2, '/api/v1/auth/login', expect.objectContaining({
+      method: 'POST', body: JSON.stringify({
+        administrator: 'admin', password: '',
+        newPassword: 'first-password', confirmPassword: 'first-password',
+      }),
     }));
   });
 

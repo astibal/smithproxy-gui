@@ -88,7 +88,10 @@ The GUI sends credentials to Core over its authenticated runtime connection and
 never derives or serializes password verifiers. Login derivations are globally
 rate-limited and return one generic credential error. Successful login issues an
 eight-hour `Secure`, `HttpOnly`, `SameSite=Strict` cookie; logout revokes it in
-memory and expires it in the browser.
+memory and expires it in the browser. An unset password produces a dedicated
+password-change state instead of a session. The browser confirms the initial
+password, GUI core forwards it only to Core's one-time initialization endpoint,
+and normal authentication must then succeed before GUI core creates a session.
 An authenticated standalone administrator may add a peer or rotate an existing
 password through Core's typed administrator API. Core activates the new verifier
 immediately and revokes older sessions for the target identity.

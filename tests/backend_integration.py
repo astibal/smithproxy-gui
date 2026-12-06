@@ -661,12 +661,40 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
             fields = urllib.parse.parse_qs(
                 encoded, keep_blank_values=True, strict_parsing=True)
             unique_fields = all(len(value) == 1 for value in fields.values())
-            if set(fields) != {"username", "password"} or not unique_fields:
+            regular_fields = {"username", "password"}
+            initial_fields = {
+                "username", "password", "new_password", "confirm_password"}
+            field_names = frozenset(fields)
+            if field_names not in {frozenset(regular_fields), frozenset(initial_fields)} or \
+                    not unique_fields:
                 self.send_error(400)
                 return
             administrator = fields["username"][0]
             record = FakeSmithproxy.administrators.get(administrator)
+            password_unset = record and record["enabled"] and record["password"] is None
+            if password_unset and set(fields) == regular_fields:
+                self.send_response(401)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({
+                    "error": "password_change_required",
+                }).encode())
+                return
+            if password_unset:
+                new_password = fields["new_password"][0]
+                confirmed = new_password and new_password == fields["confirm_password"][0]
+                if not confirmed:
+                    self.send_response(409)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(json.dumps({
+                        "error": "initial_password_rejected",
+                    }).encode())
+                    return
+                record["password"] = new_password
             accepted = record and record["enabled"] and record["password"] == fields["password"][0]
+            if password_unset:
+                accepted = record["password"] == fields["new_password"][0]
             if not accepted:
                 self.send_error(401)
                 return
@@ -990,6 +1018,7 @@ def main() -> int:
                 "password": "correct horse battery staple", "enabled": True},
             "disabled-admin": {
                 "password": "disabled administrator password", "enabled": False},
+            "initial-admin": {"password": None, "enabled": True},
         }
         FakeSmithproxy.administrator_sessions = {}
 
@@ -1045,6 +1074,32 @@ def main() -> int:
                 "X-Smithproxy-GUI-CSRF": "1",
                 "Sec-Fetch-Site": "same-origin",
             }
+            status, _, body = request(
+                configured_port, "/api/v1/auth/login", "POST", login_headers,
+                json.dumps({"administrator": "initial-admin", "password": ""}))
+            assert status == 409, body
+            password_change_error = json.loads(body)["error"]
+            assert password_change_error["code"] == "auth.password_change_required"
+            assert password_change_error["message"] == "password_change_required"
+            time.sleep(0.8)
+            status, _, body = request(
+                configured_port, "/api/v1/auth/login", "POST", login_headers,
+                json.dumps({
+                    "administrator": "initial-admin",
+                    "password": "",
+                    "newPassword": "first password for initial admin",
+                    "confirmPassword": "first password for initial admin",
+                }))
+            assert status == 200, body
+            assert FakeSmithproxy.administrators["initial-admin"]["password"] == \
+                "first password for initial admin"
+            FakeSmithproxy.administrator_sessions = {
+                token: administrator
+                for token, administrator in FakeSmithproxy.administrator_sessions.items()
+                if administrator != "initial-admin"
+            }
+            FakeSmithproxy.administrators.pop("initial-admin")
+            time.sleep(0.8)
             status, response_headers, body = request(
                 configured_port, "/api/v1/auth/login", "POST", login_headers,
                 json.dumps({

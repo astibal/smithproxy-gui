@@ -73,6 +73,15 @@ export interface GatewaySession {
   administrator: string | null;
 }
 
+export type AdministratorLoginResult =
+  | {status: 'authenticated'; administrator: string}
+  | {status: 'password-change-required'};
+
+export interface InitialPassword {
+  password: string;
+  confirmation: string;
+}
+
 export interface ArchiveEntry {
   path: string;
   size: number;
@@ -1899,16 +1908,62 @@ export class SystemClient {
     return parseGatewaySession(await this.#request(joinedPath(this.#apiBase, '/auth/session')));
   }
 
-  async loginAdministrator(administrator: string, password: string): Promise<{administrator: string}> {
+  async loginAdministrator(
+    administrator: string,
+    password: string,
+    initialPassword?: InitialPassword,
+  ): Promise<AdministratorLoginResult> {
     if (!/^[A-Za-z0-9._@-]{1,64}$/u.test(administrator) ||
-        password.length === 0 || password.length > 1024) {
+        password.length > 256) {
       throw new Error('Invalid administrator credentials.');
     }
-    const value = await this.#jsonMutation('/auth/login', {administrator, password}, 'Administrator login');
+    const body: Record<string, string> = {administrator, password};
+    if (initialPassword) {
+      const validPassword = initialPassword.password.length > 0 &&
+        initialPassword.password.length <= 256;
+      const confirmed = validPassword &&
+        initialPassword.password === initialPassword.confirmation;
+      if (!confirmed) throw new Error('Invalid initial password confirmation.');
+      body.newPassword = initialPassword.password;
+      body.confirmPassword = initialPassword.confirmation;
+    }
+
+    const controller = new AbortController();
+    this.#pendingRequests.add(controller);
+    const timeout = globalThis.setTimeout(() => controller.abort(), this.#timeoutMs);
+    let response: Response;
+    try {
+      response = await this.#fetch(joinedPath(this.#apiBase, '/auth/login'), {
+        method: 'POST', body: JSON.stringify(body), cache: 'no-store',
+        credentials: 'same-origin', redirect: 'error', signal: controller.signal,
+        headers: {
+          Accept: 'application/json', 'Content-Type': 'application/json',
+          'X-Smithproxy-GUI-CSRF': '1',
+        },
+      });
+    } finally {
+      globalThis.clearTimeout(timeout);
+      this.#pendingRequests.delete(controller);
+    }
+
+    if (response.status === 409) {
+      const conflict = await boundedJson(response, MAX_SYSTEM_RESPONSE_BYTES, 'Administrator login');
+      let error: Record<string, unknown> | undefined;
+      if (isObject(conflict) && isObject(conflict.error)) error = conflict.error;
+      if (error?.code === 'auth.password_change_required') {
+        return {status: 'password-change-required'};
+      }
+      if (error?.code === 'auth.initial_password_rejected') {
+        throw new Error('Initial password could not be set.');
+      }
+      throw new Error('Invalid administrator login response.');
+    }
+    if (!response.ok) throw httpStatusError(response, 'Administrator login');
+    const value = await boundedJson(response, MAX_SYSTEM_RESPONSE_BYTES, 'Administrator login');
     if (!isObject(value) || value.administrator !== administrator) {
       throw new Error('Invalid administrator login response.');
     }
-    return {administrator};
+    return {status: 'authenticated', administrator};
   }
 
   async logoutAdministrator(): Promise<void> {

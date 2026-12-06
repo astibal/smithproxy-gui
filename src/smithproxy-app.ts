@@ -565,6 +565,9 @@ export class SmithproxyApp extends LitElement {
   @state() private administratorActionArmed: string | undefined;
   @state() private loginAdministratorName = '';
   @state() private loginPassword = '';
+  @state() private loginInitialPasswordRequired = false;
+  @state() private loginNewPassword = '';
+  @state() private loginPasswordConfirmation = '';
   @state() private loginError: string | undefined;
   @state() private loginNotice: string | undefined;
   @state() private loginBusy = false;
@@ -2933,13 +2936,27 @@ export class SmithproxyApp extends LitElement {
     this.loginError = undefined;
     this.loginNotice = undefined;
     try {
-      await this.systemClient.loginAdministrator(
-        this.loginAdministratorName.trim(), this.loginPassword,
+      const initialPassword = this.loginInitialPasswordRequired ? {
+        password: this.loginNewPassword,
+        confirmation: this.loginPasswordConfirmation,
+      } : undefined;
+      const result = await this.systemClient.loginAdministrator(
+        this.loginAdministratorName.trim(), this.loginPassword, initialPassword,
       );
       this.loginPassword = '';
+      this.loginNewPassword = '';
+      this.loginPasswordConfirmation = '';
+      if (result.status === 'password-change-required') {
+        this.loginInitialPasswordRequired = true;
+        this.loginNotice = 'Set an initial password before signing in.';
+        return;
+      }
+      this.loginInitialPasswordRequired = false;
       await this.refreshCapabilities();
     } catch (error) {
       this.loginPassword = '';
+      this.loginNewPassword = '';
+      this.loginPasswordConfirmation = '';
       this.loginError = error instanceof Error ? error.message : 'Administrator login failed.';
     } finally {
       this.loginBusy = false;
@@ -17941,7 +17958,18 @@ export class SmithproxyApp extends LitElement {
     if (this.loadingError) return html`<div class="error" role="alert">${this.loadingError}</div>`;
     if (this.gatewaySession?.mode === 'standalone' && !this.gatewaySession.authenticated) {
       const validName = /^[A-Za-z0-9._@-]{1,64}$/u.test(this.loginAdministratorName.trim());
-      const validPassword = this.loginPassword.length > 0 && this.loginPassword.length <= 1024;
+      const validPassword = this.loginPassword.length <= 256;
+      const validNewPassword = this.loginNewPassword.length > 0 &&
+        this.loginNewPassword.length <= 256;
+      const confirmedNewPassword = validNewPassword &&
+        this.loginNewPassword === this.loginPasswordConfirmation;
+      let credentialsReady = validPassword;
+      let submitLabel = 'Sign in';
+      if (this.loginInitialPasswordRequired) {
+        credentialsReady = confirmedNewPassword;
+        submitLabel = 'Set password and sign in';
+      }
+      if (this.loginBusy) submitLabel = 'Signing in…';
       return html`<main class="auth-shell">
         <form class="auth-card" @submit=${(event: SubmitEvent) => {
           event.preventDefault();
@@ -17955,24 +17983,52 @@ export class SmithproxyApp extends LitElement {
               .value=${this.loginAdministratorName}
               @input=${(event: Event) => {
                 const input = event.currentTarget;
-                if (input instanceof HTMLInputElement) this.loginAdministratorName = input.value;
+                if (input instanceof HTMLInputElement) {
+                  this.loginAdministratorName = input.value;
+                  this.loginInitialPasswordRequired = false;
+                  this.loginPassword = '';
+                  this.loginNewPassword = '';
+                  this.loginPasswordConfirmation = '';
+                  this.loginNotice = undefined;
+                }
               }}>
           </label>
-          <label>Password
-            <input type="password" autocomplete="current-password" maxlength="1024"
-              .value=${this.loginPassword}
-              @input=${(event: Event) => {
-                const input = event.currentTarget;
-                if (input instanceof HTMLInputElement) this.loginPassword = input.value;
-              }}>
-          </label>
+          ${this.loginInitialPasswordRequired ? html`
+            <label>New password
+              <input type="password" autocomplete="new-password" maxlength="256"
+                .value=${this.loginNewPassword}
+                @input=${(event: Event) => {
+                  const input = event.currentTarget;
+                  if (input instanceof HTMLInputElement) this.loginNewPassword = input.value;
+                }}>
+            </label>
+            <label>Confirm new password
+              <input type="password" autocomplete="new-password" maxlength="256"
+                .value=${this.loginPasswordConfirmation}
+                @input=${(event: Event) => {
+                  const input = event.currentTarget;
+                  if (input instanceof HTMLInputElement) {
+                    this.loginPasswordConfirmation = input.value;
+                  }
+                }}>
+            </label>
+          ` : html`
+            <label>Password
+              <input type="password" autocomplete="current-password" maxlength="256"
+                .value=${this.loginPassword}
+                @input=${(event: Event) => {
+                  const input = event.currentTarget;
+                  if (input instanceof HTMLInputElement) this.loginPassword = input.value;
+                }}>
+            </label>
+          `}
           ${this.loginNotice ? html`<p class="metrics-message success" role="status">
             ${this.loginNotice}
           </p>` : nothing}
           ${this.loginError ? html`<p class="error" role="alert">${this.loginError}</p>` : nothing}
           <button class="primary" type="submit"
-            ?disabled=${this.loginBusy || !validName || !validPassword}>
-            ${this.loginBusy ? 'Signing in…' : 'Sign in'}
+            ?disabled=${this.loginBusy || !validName || !credentialsReady}>
+            ${submitLabel}
           </button>
         </form>
       </main>`;

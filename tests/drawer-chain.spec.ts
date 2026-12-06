@@ -7434,7 +7434,7 @@ test('keeps pending GUI startup activation visible in the global workflow', asyn
   })).toContainText('Restart pending');
 });
 
-test('submits short system-account passwords for Core authentication', async ({page}) => {
+test('submits system-account passwords for Core authentication', async ({page}) => {
   const state: MockState = {
     smithproxy: 'ready', gatewayMode: 'standalone', gatewayAuthenticated: false,
   };
@@ -7450,7 +7450,7 @@ test('submits short system-account passwords for Core authentication', async ({p
 
   await page.getByLabel('Administrator').fill('pam-admin');
   const signIn = page.getByRole('button', {name: 'Sign in'});
-  await expect(signIn).toBeDisabled();
+  await expect(signIn).toBeEnabled();
   await page.getByLabel('Password').fill('short-pam');
   await expect(signIn).toBeEnabled();
   await signIn.click();
@@ -7458,6 +7458,48 @@ test('submits short system-account passwords for Core authentication', async ({p
   await expect.poll(() => loginRequest).toEqual({
     administrator: 'pam-admin', password: 'short-pam',
   });
+});
+
+test('sets and confirms the required initial password before login', async ({page}) => {
+  const state: MockState = {
+    smithproxy: 'ready', gatewayMode: 'standalone', gatewayAuthenticated: false,
+  };
+  const loginRequests: Array<Record<string, string>> = [];
+  await page.route('**/api/v1/auth/login', async route => {
+    const request = route.request().postDataJSON() as Record<string, string>;
+    loginRequests.push(request);
+    if (loginRequests.length === 1) {
+      await route.fulfill({
+        status: 409,
+        json: {error: {code: 'auth.password_change_required'}},
+      });
+      return;
+    }
+    state.gatewayAuthenticated = true;
+    state.gatewayAdministrator = request.administrator;
+    await route.fulfill({json: {administrator: request.administrator}});
+  });
+  await mockSystemApi(page, state);
+  await page.goto('/');
+
+  await page.getByLabel('Administrator').fill('admin');
+  await page.getByRole('button', {name: 'Sign in'}).click();
+  await expect(page.getByText('Set an initial password before signing in.')).toBeVisible();
+
+  const submit = page.getByRole('button', {name: 'Set password and sign in'});
+  await page.getByLabel('New password', {exact: true}).fill('first-password');
+  await expect(submit).toBeDisabled();
+  await page.getByLabel('Confirm new password').fill('first-password');
+  await expect(submit).toBeEnabled();
+  await submit.click();
+
+  await expect.poll(() => loginRequests).toEqual([
+    {administrator: 'admin', password: ''},
+    {
+      administrator: 'admin', password: '',
+      newPassword: 'first-password', confirmPassword: 'first-password',
+    },
+  ]);
 });
 
 test('manages Core-owned administrators independently from GUI service settings', async ({page}) => {

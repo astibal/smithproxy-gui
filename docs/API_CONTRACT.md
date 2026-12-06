@@ -110,7 +110,10 @@ The session endpoint reports gateway or standalone mode, authentication state,
 and the current standalone administrator name. Login verifies the Core-owned
 credential under the Core derivation rate limit and issues one eight-hour
 HttpOnly GUI session backed by the new Core session. Logout revokes the session
-immediately. The GUI never serializes administrator credentials.
+immediately. When Core requires an initial password, login returns a dedicated
+conflict state; the browser confirms a non-empty password and the GUI forwards
+it through Core's one-time initialization transaction before issuing a session.
+The GUI never serializes password verifiers.
 The snapshot endpoint requires either this session or the
 trusted gateway handoff described in `SECURITY.md`; missing or invalid
 credentials return HTTP 401. The response contains a bounded and validated

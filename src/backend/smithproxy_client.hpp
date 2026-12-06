@@ -86,6 +86,8 @@ struct AdministratorLoginResponse {
     long status{};
     std::optional<std::string> administrator;
     std::optional<std::string> access_token;
+    // A precise, non-authorizing Core result used to start the first-password flow.
+    bool password_change_required{};
     bool transport_ok{};
 };
 
@@ -127,7 +129,9 @@ public:
         std::string_view body = {},
         const std::vector<std::string>& extra_headers = {}) const;
     [[nodiscard]] AdministratorLoginResponse login_administrator(
-        std::string_view administrator, std::string_view password) const;
+        std::string_view administrator,
+        std::string_view password,
+        std::optional<std::string_view> new_password = std::nullopt) const;
     [[nodiscard]] bool logout_administrator(
         std::string_view access_token) const;
     [[nodiscard]] bool administrator_session_current(

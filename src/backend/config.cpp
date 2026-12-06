@@ -2,12 +2,12 @@
 
 #include "log.hpp"
 #include "path.hpp"
+#include "secret.hpp"
 
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <grp.h>
 #include <libconfig.h++>
-#include <openssl/crypto.h>
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -58,7 +58,7 @@ std::optional<std::string> consume_environment_secret(const char* name) {
 }
 
 void cleanse_secret(std::optional<std::string>& value) noexcept {
-    if(value && !value->empty()) OPENSSL_cleanse(value->data(), value->size());
+    if(value) secret::cleanse(*value);
     value.reset();
 }
 
@@ -346,8 +346,7 @@ std::optional<std::string> RuntimeCredentialPair::current() const {
 bool RuntimeCredentialPair::accepts(const std::string_view supplied) const {
     refresh();
     const auto matches = [supplied](const std::optional<std::string>& expected) {
-        return expected && supplied.size() == expected->size() &&
-            CRYPTO_memcmp(supplied.data(), expected->data(), supplied.size()) == 0;
+        return expected && secret::matches(supplied, *expected);
     };
     {
         auto lock = std::scoped_lock(mutex_);

@@ -2,6 +2,7 @@
 
 #include "log.hpp"
 #include "revision.hpp"
+#include "secret.hpp"
 
 #include <curl/curl.h>
 #include <nlohmann/json.hpp>
@@ -30,6 +31,23 @@ struct HeaderCleanup {
 
 struct CurlStringCleanup {
     void operator()(char* value) const { curl_free(value); }
+};
+
+// Clears curl's percent-encoded credential buffer before releasing it.
+struct CurlSecretCleanup {
+    void operator()(char* value) const {
+        if(value != nullptr) secret::cleanse(value, std::char_traits<char>::length(value));
+        curl_free(value);
+    }
+};
+
+// Owns the form body until curl completes and clears it on every return path.
+struct SecretString {
+    std::string value;
+
+    ~SecretString() {
+        secret::cleanse(value);
+    }
 };
 
 std::size_t discard_body(char*, const std::size_t size, const std::size_t count, void*) {
@@ -724,7 +742,8 @@ AdministratorApiResponse SmithproxyMonitor::administrator_api(
 
 AdministratorLoginResponse SmithproxyMonitor::login_administrator(
     const std::string_view administrator,
-    const std::string_view password) const {
+    const std::string_view password,
+    const std::optional<std::string_view> new_password) const {
     if(!config_ || !config_enabled_) return {};
 
     std::unique_ptr<CURL, CurlCleanup> curl(curl_easy_init());
@@ -748,18 +767,31 @@ AdministratorLoginResponse SmithproxyMonitor::login_administrator(
     std::unique_ptr<char, CurlStringCleanup> encoded_administrator(
         curl_easy_escape(curl.get(), administrator.data(),
                          static_cast<int>(administrator.size())));
-    std::unique_ptr<char, CurlStringCleanup> encoded_password(
+    std::unique_ptr<char, CurlSecretCleanup> encoded_password(
         curl_easy_escape(curl.get(), password.data(),
                          static_cast<int>(password.size())));
     if(!encoded_administrator || !encoded_password) return {};
-    const auto request = std::string("username=") + encoded_administrator.get() +
-        "&password=" + encoded_password.get();
+    SecretString request;
+    request.value = "username=";
+    request.value += encoded_administrator.get();
+    request.value += "&password=";
+    request.value += encoded_password.get();
+    if(new_password) {
+        std::unique_ptr<char, CurlSecretCleanup> encoded_new_password(
+            curl_easy_escape(curl.get(), new_password->data(),
+                             static_cast<int>(new_password->size())));
+        if(!encoded_new_password) return {};
+        request.value += "&new_password=";
+        request.value += encoded_new_password.get();
+        request.value += "&confirm_password=";
+        request.value += encoded_new_password.get();
+    }
     ResponseBuffer response{.limit = 4096U, .body = {}, .exceeded = false};
     configure_request(curl.get(), *config_, config_->api_url + "/api/login", headers.get());
     curl_easy_setopt(curl.get(), CURLOPT_POST, 1L);
-    curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDS, request.data());
+    curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDS, request.value.data());
     curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDSIZE_LARGE,
-                     static_cast<curl_off_t>(request.size()));
+                     static_cast<curl_off_t>(request.value.size()));
     curl_easy_setopt(curl.get(), CURLOPT_COOKIEFILE, "");
     curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, collect_body);
     curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &response);
@@ -771,10 +803,16 @@ AdministratorLoginResponse SmithproxyMonitor::login_administrator(
     long status{};
     curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &status);
     if(status != 200L) {
+        const auto document = nlohmann::json::parse(response.body, nullptr, false);
+        const bool password_change_required = !document.is_discarded() &&
+            document.is_object() && document.size() == 1U &&
+            document.contains("error") && document["error"].is_string() &&
+            document["error"] == "password_change_required";
         return {
             .status = status,
             .administrator = std::nullopt,
             .access_token = std::nullopt,
+            .password_change_required = password_change_required,
             .transport_ok = true,
         };
     }
@@ -785,6 +823,7 @@ AdministratorLoginResponse SmithproxyMonitor::login_administrator(
             .status = status,
             .administrator = std::nullopt,
             .access_token = std::nullopt,
+            .password_change_required = false,
             .transport_ok = true,
         };
     }
@@ -794,6 +833,7 @@ AdministratorLoginResponse SmithproxyMonitor::login_administrator(
             .status = status,
             .administrator = std::nullopt,
             .access_token = std::nullopt,
+            .password_change_required = false,
             .transport_ok = true,
         };
     }
@@ -801,6 +841,7 @@ AdministratorLoginResponse SmithproxyMonitor::login_administrator(
         .status = status,
         .administrator = std::string(administrator),
         .access_token = std::move(access_token),
+        .password_change_required = false,
         .transport_ok = true,
     };
 }

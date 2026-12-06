@@ -113,6 +113,7 @@ add_library(smithproxy_gui_core
     src/backend/path.cpp
     src/backend/revision.cpp
     src/backend/runtime_metrics.cpp
+    src/backend/secret.cpp
     src/backend/smithproxy_client.cpp
     src/backend/tls_metrics.cpp
     src/backend/transaction_capabilities.cpp
