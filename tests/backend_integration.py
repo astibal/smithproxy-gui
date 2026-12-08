@@ -124,15 +124,15 @@ def assert_gui_api_contract(port: int, gateway_secret: str, administrator_header
             else:
                 status = request(
                     port, path, method, headers=gateway_headers, body=body)[0]
-                assert status == 401, (method, path, status)
-
                 if method == "POST":
-                    status = request(
-                        port, path, method, headers=administrator_headers, body=body)[0]
                     assert status == 403, (method, path, status)
-                else:
+                    mutation_headers = dict(csrf_headers)
+                    if path.startswith("/api/v1/config/archive/"):
+                        mutation_headers["Content-Type"] = "application/octet-stream"
                     status = request(
-                        port, path, method, headers=administrator_headers)[0]
+                        port, path, method, headers=mutation_headers, body=body)[0]
+                    assert status not in (401, 403, 405), (method, path, status)
+                else:
                     assert status not in (401, 403, 405), (method, path, status)
 
         # Every currently documented endpoint rejects an unsupported HTTP
@@ -145,7 +145,7 @@ def assert_gui_api_contract(port: int, gateway_secret: str, administrator_header
         assert request(port, "/api/v1/future-endpoint", method, body=body)[0] == 401
         assert request(
             port, "/api/v1/future-endpoint", method,
-            headers=gateway_headers, body=body)[0] == 401
+            headers=gateway_headers, body=body)[0] == 404
         authenticated_headers = csrf_headers if method == "POST" else administrator_headers
         if method == "POST":
             authenticated_headers = {
@@ -164,6 +164,7 @@ def assert_gui_api_contract(port: int, gateway_secret: str, administrator_header
 class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
     api_key = None
     runtime_api_key = None
+    gateway_tokens = set()
     response_status = 200
     config_revision = "c" * 32
     archive_hash = "sha256:" + "d" * 64
@@ -190,6 +191,7 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
     revision_requests = 0
     state_requests = 0
     state_status = 200
+    legacy_section_requests = 0
     transaction_capabilities = {
         "success": {
             "transaction_version": 1,
@@ -344,8 +346,13 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
     def administrator_authenticated(self):
         administrator = FakeSmithproxy.administrator_sessions.get(self.bearer_token())
         record = FakeSmithproxy.administrators.get(administrator)
-        return self.runtime_authenticated() and bool(
+        bearer_authenticated = bool(
             administrator and record and record["enabled"])
+        gateway_authenticated = (
+            self.headers.get("X-Smithproxy-GUI-Gateway") in
+            FakeSmithproxy.gateway_tokens)
+        return self.runtime_authenticated() and (
+            bearer_authenticated or gateway_authenticated)
 
     def require_runtime(self):
         if self.runtime_authenticated():
@@ -714,6 +721,7 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
         if self.path != "/api/config/uni/get":
             self.send_error(404)
             return
+        FakeSmithproxy.legacy_section_requests += 1
         try:
             length = int(self.headers.get("Content-Length", "0"))
             document = json.loads(self.rfile.read(length))
@@ -993,6 +1001,7 @@ def main() -> int:
     FakeSmithproxy.runtime_api_key = secret
     gateway_secret = "gateway-secret-used-only-by-integration-tests"
     previous_gateway_secret = "previous-gateway-secret-used-by-tests"
+    FakeSmithproxy.gateway_tokens = {gateway_secret, previous_gateway_secret}
     with tempfile.NamedTemporaryFile() as certificate, \
             tempfile.TemporaryDirectory(prefix="smithproxy-gui-credentials-") as credentials:
         certificate.write(b"test-ca")
@@ -1059,12 +1068,12 @@ def main() -> int:
             assert request(configured_port, "/api/v1/future-management-endpoint")[0] == 401
             assert request(
                 configured_port, "/api/v1/future-management-endpoint",
-                headers=gateway_transport_headers)[0] == 401
+                headers=gateway_transport_headers)[0] == 404
             assert request(
                 configured_port, "/api/v1/future-mutation", "POST")[0] == 401
             assert request(
                 configured_port, "/api/v1/future-mutation", "POST",
-                headers=gateway_transport_headers)[0] == 401
+                headers=gateway_transport_headers)[0] == 404
 
             login_headers = {
                 **gateway_transport_headers,
@@ -1115,7 +1124,7 @@ def main() -> int:
             status, _, body = request(
                 configured_port, "/api/v1/capabilities", headers=gateway_headers)
             assert status == 200, body
-            assert FakeSmithproxy.administrator_session_requests == 1
+            assert FakeSmithproxy.administrator_session_requests == 0
             assert_gui_api_contract(
                 configured_port, gateway_secret, gateway_headers, api_contract)
             delegated_access_token = next(iter(FakeSmithproxy.administrator_sessions))
@@ -1292,6 +1301,20 @@ def main() -> int:
             assert config_snapshot["view"] == "runtime"
             assert config_snapshot["revision"] == FakeSmithproxy.config_revision
             assert FakeSmithproxy.state_requests >= 1
+
+            # Force the legacy parallel section fan-out. Every worker must
+            # receive the gateway authority from the request thread.
+            legacy_requests = FakeSmithproxy.legacy_section_requests
+            FakeSmithproxy.state_status = 404
+            time.sleep(1.05)
+            try:
+                config_snapshot, _ = wait_for_config(
+                    configured_port, gateway_secret, gateway_headers)
+            finally:
+                FakeSmithproxy.state_status = 200
+            assert config_snapshot["state"] == "ready"
+            assert FakeSmithproxy.legacy_section_requests > legacy_requests
+
             assert len(config_snapshot["policies"]) == 1
             assert config_snapshot["policies"][0]["name"] == "office policy"
             assert config_snapshot["policies"][0]["enabled"] is True
@@ -1540,7 +1563,7 @@ def main() -> int:
             assert status == 200
             assert json.loads(body) == {
                 "mode": "gateway", "authenticated": True,
-                "administrator": "security-admin"}
+                "administrator": None}
 
             status, _, body = request(
                 configured_port, "/api/v1/admin/administrators",
@@ -1666,25 +1689,6 @@ def main() -> int:
             assert request(
                 configured_port, "/api/v1/tools/dns/resolve?name=127.0.0.1",
                 headers=gateway_headers)[0] == 400
-            assert json.loads(request(
-                configured_port, "/api/v1/capabilities",
-                headers=gateway_transport_headers)[2])[
-                "features"]["config_read"] is False
-            assert json.loads(request(
-                configured_port, "/api/v1/capabilities",
-                headers=gateway_transport_headers)[2])[
-                "features"]["metrics"] is False
-            unauthenticated_features = json.loads(request(
-                configured_port, "/api/v1/capabilities",
-                headers=gateway_transport_headers)[2])["features"]
-            assert unauthenticated_features["structural_collections"] == []
-            for feature in ("jobs", "events", "alerts", "metrics", "session_activity",
-                            "tls_monitoring", "neighbor_monitoring", "interface_monitoring"):
-                assert unauthenticated_features[feature] is False
-            assert json.loads(request(
-                configured_port, "/api/v1/capabilities",
-                headers=gateway_transport_headers)[2])[
-                "config_transaction_state"] == "unavailable"
             assert json.loads(request(
                 configured_port, "/api/v1/capabilities", headers=gateway_headers)[2])[
                 "config_transaction_state"] == "review-required"
@@ -1871,7 +1875,7 @@ def main() -> int:
                 "request_id": conflict_request_id,
                 "operation": "config.draft.upsert",
                 "outcome": "conflict",
-                "authentication": "administrator session",
+                "authentication": "trusted gateway",
                 "actor": None,
                 "target_count": 1,
                 "targets": ["policy.[0].action"],

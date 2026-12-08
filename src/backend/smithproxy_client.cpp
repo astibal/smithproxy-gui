@@ -241,15 +241,32 @@ std::optional<std::string> sha256_hex(const std::string_view value) {
 curl_slist* append_session_headers(
     curl_slist* headers, const SmithproxyConfig& config,
     const std::string_view access_token) {
-    const std::array values{
+    const std::array runtime_values{
         "X-API-Key: " + runtime_api_key(config),
-        "Authorization: Bearer " + std::string(access_token),
         std::string{"Content-Type: application/json"},
         std::string{"Accept: application/json"},
     };
-    for (const auto& value : values) {
+    for (const auto& value : runtime_values) {
         auto* updated = curl_slist_append(headers, value.c_str());
         if (!updated) {
+            curl_slist_free_all(headers);
+            return nullptr;
+        }
+        headers = updated;
+    }
+    if(!access_token.empty()) {
+        const auto authorization = "Authorization: Bearer " +
+            std::string(access_token);
+        auto* updated = curl_slist_append(headers, authorization.c_str());
+        if(!updated) {
+            curl_slist_free_all(headers);
+            return nullptr;
+        }
+        headers = updated;
+    } else if(const auto gateway_token = CoreManagementScope::current_gateway_token()) {
+        const auto gateway = "X-Smithproxy-GUI-Gateway: " + *gateway_token;
+        auto* updated = curl_slist_append(headers, gateway.c_str());
+        if(!updated) {
             curl_slist_free_all(headers);
             return nullptr;
         }
@@ -261,25 +278,60 @@ curl_slist* append_session_headers(
 } // namespace
 
 namespace {
-thread_local std::optional<std::string> delegated_administrator_token;
+thread_local std::optional<CoreManagementScope::Authority> core_management_authority;
 }
 
-CoreAdministratorScope::CoreAdministratorScope(const std::string_view access_token)
-    : previous_(std::move(delegated_administrator_token)) {
-    delegated_administrator_token = std::string(access_token);
+CoreManagementScope::CoreManagementScope(
+    Gateway, const std::string_view gateway_token)
+    : CoreManagementScope(Authority{
+          .kind = Authority::Kind::gateway,
+          .credential = std::string(gateway_token),
+      }) {}
+
+CoreManagementScope::CoreManagementScope(const std::string_view access_token)
+    : CoreManagementScope(Authority{
+          .kind = Authority::Kind::administrator_bearer,
+          .credential = std::string(access_token),
+      }) {}
+
+CoreManagementScope::CoreManagementScope(Authority authority)
+    : previous_authority_(std::move(core_management_authority)) {
+
+    core_management_authority = std::move(authority);
 }
 
-CoreAdministratorScope::~CoreAdministratorScope() {
-    delegated_administrator_token = std::move(previous_);
+CoreManagementScope::~CoreManagementScope() {
+
+    core_management_authority = std::move(previous_authority_);
 }
 
-std::optional<std::string> CoreAdministratorScope::current_access_token() {
-    return delegated_administrator_token;
+std::optional<CoreManagementScope::Authority>
+CoreManagementScope::current_authority() {
+
+    return core_management_authority;
+}
+
+std::optional<std::string> CoreManagementScope::current_access_token() {
+
+    if(!core_management_authority) return std::nullopt;
+    if(core_management_authority->kind == Authority::Kind::gateway) {
+        return std::string{};
+    }
+    return core_management_authority->credential;
+}
+
+std::optional<std::string> CoreManagementScope::current_gateway_token() {
+
+    if(!core_management_authority ||
+       core_management_authority->kind != Authority::Kind::gateway) {
+        return std::nullopt;
+    }
+    return core_management_authority->credential;
 }
 
 namespace {
 curl_slist* current_administrator_headers(const SmithproxyConfig& config) {
-    const auto access_token = CoreAdministratorScope::current_access_token();
+    const auto access_token = CoreManagementScope::current_access_token();
     return access_token
         ? append_session_headers(nullptr, config, *access_token)
         : nullptr;
@@ -332,9 +384,13 @@ void SmithproxyMonitor::stop() {
 SmithproxyMonitor::UpstreamSessionResult SmithproxyMonitor::upstream_session(
     const std::optional<std::string_view> rejected_auth_token) const {
     if (!config_) return {std::nullopt, "Smithproxy authorization is not configured"};
-    const auto access_token = CoreAdministratorScope::current_access_token();
-    if(!access_token || !valid_session_token(*access_token)) {
-        return {std::nullopt, "no delegated administrator bearer is active"};
+    const auto access_token = CoreManagementScope::current_access_token();
+    if(!access_token) {
+        return {std::nullopt, "no Core management authority is active"};
+    }
+    const bool gateway_authority = access_token->empty();
+    if(!gateway_authority && !valid_session_token(*access_token)) {
+        return {std::nullopt, "invalid delegated administrator bearer"};
     }
     if(rejected_auth_token && *access_token == *rejected_auth_token) {
         return {std::nullopt, "delegated administrator bearer was rejected"};
@@ -348,7 +404,7 @@ SmithproxyStatus SmithproxyMonitor::status() const {
 }
 
 void SmithproxyMonitor::refresh_authorized() {
-    const auto access_token = CoreAdministratorScope::current_access_token();
+    const auto access_token = CoreManagementScope::current_access_token();
     if(!access_token) return;
 
     {
@@ -914,7 +970,7 @@ std::optional<std::string> SmithproxyMonitor::cli_handoff(
         return std::nullopt;
     }
 
-    const CoreAdministratorScope scope(access_token);
+    const CoreManagementScope scope(access_token);
     const auto response = administrator_api(
         "POST", "/api/admin/cli-ticket", "{}");
     if(!response.transport_ok || response.status != 200L) return std::nullopt;
@@ -1158,7 +1214,7 @@ void SmithproxyMonitor::run(const std::stop_token stop_token) {
             config_refresh_requested_.exchange(false, std::memory_order_acq_rel);
         if (refresh_requested) next_config_sample = std::chrono::steady_clock::time_point{};
         const bool delegated_access =
-            CoreAdministratorScope::current_access_token().has_value();
+            CoreManagementScope::current_access_token().has_value();
         if (latest.state == "ready" && delegated_access) {
             const auto now = std::chrono::steady_clock::now();
             const bool sample_sessions = now >= next_session_sample;
@@ -2027,14 +2083,14 @@ ConfigSnapshot SmithproxyMonitor::fetch_config_snapshot() const {
     constexpr std::size_t maximum_parallel_requests = 4U;
     std::array<SectionResponse, section_names.size()> responses;
     std::array<std::future<void>, maximum_parallel_requests> workers;
-    const auto delegated_token = CoreAdministratorScope::current_access_token();
-    if(!delegated_token) {
-        snapshot.detail = "No delegated administrator bearer is active";
+    const auto delegated_authority = CoreManagementScope::current_authority();
+    if(!delegated_authority) {
+        snapshot.detail = "No Core management authority is active";
         return snapshot;
     }
     for (std::size_t worker = 0; worker < workers.size(); ++worker) {
-        workers[worker] = std::async(std::launch::async, [&, worker, delegated_token] {
-            const CoreAdministratorScope scope(*delegated_token);
+        workers[worker] = std::async(std::launch::async, [&, worker, delegated_authority] {
+            const CoreManagementScope scope(*delegated_authority);
             for (std::size_t index = worker; index < section_names.size(); index += workers.size()) {
                 responses[index] = fetch_section(section_names[index]);
             }

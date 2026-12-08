@@ -49,6 +49,7 @@ struct RequestState final : lmh::ConnectionState {
     const std::string request_id;
     bool body_too_large{};
     bool authentication_resolved{};
+    bool gateway_authenticated{};
     std::optional<AdminSessionStore::AuthenticatedSession> authenticated_session;
 };
 
@@ -693,6 +694,7 @@ public:
             return MHD_YES;
         }
         auto& state = *static_cast<RequestState*>(*ptr);
+        state.gateway_authenticated = gateway_authenticated(connection);
         if (*upload_data_size > 0U) {
             resolve_authenticated_session(state, connection);
             const auto relative = path_below_base(url, config_.base_path);
@@ -715,9 +717,15 @@ public:
 
         const bool head = std::string_view(method) == "HEAD";
         const auto& delegated_session = resolve_authenticated_session(state, connection);
-        std::optional<CoreAdministratorScope> administrator_scope;
-        if(delegated_session) {
-            administrator_scope.emplace(delegated_session->upstream_access_token);
+        std::optional<CoreManagementScope> management_scope;
+        if(state.gateway_authenticated) {
+            const auto* gateway_token = MHD_lookup_connection_value(
+                connection, MHD_HEADER_KIND, "X-Smithproxy-GUI-Gateway");
+            management_scope.emplace(
+                CoreManagementScope::Gateway{}, gateway_token);
+            monitor_.refresh_authorized();
+        } else if(delegated_session) {
+            management_scope.emplace(delegated_session->upstream_access_token);
             monitor_.refresh_authorized();
         }
         Response response;
@@ -760,9 +768,9 @@ private:
         }
         const auto outcome = response.status >= 200U && response.status < 300U ? "succeeded" :
                              response.status == 409U ? "conflict" : "rejected";
-        const auto authentication = session_administrator(state)
-            ? "administrator session"
-            : "none";
+        std::string authentication{"none"};
+        if(session_administrator(state)) authentication = "administrator session";
+        else if(state.gateway_authenticated) authentication = "trusted gateway";
         audit_.record(request_id, std::move(metadata.operation), outcome, authentication,
                       metadata.target_count, std::move(metadata.targets), metadata.targets_truncated);
     }
@@ -2023,7 +2031,9 @@ private:
     const std::optional<AdminSessionStore::AuthenticatedSession>& resolve_authenticated_session(
         RequestState& state, MHD_Connection* connection) const {
         if(!state.authentication_resolved) {
-            state.authenticated_session = load_authenticated_session(connection);
+            if(!state.gateway_authenticated) {
+                state.authenticated_session = load_authenticated_session(connection);
+            }
             state.authentication_resolved = true;
         }
         return state.authenticated_session;
@@ -2036,7 +2046,7 @@ private:
     }
 
     static bool management_authenticated(const RequestState& state) {
-        return state.authenticated_session.has_value();
+        return state.gateway_authenticated || state.authenticated_session.has_value();
     }
 
     bool gateway_transport_allowed(MHD_Connection* connection) const {
@@ -2053,8 +2063,10 @@ private:
 
     Response auth_session(const RequestState& state) const {
         const bool gateway = config_.gateway_credential != nullptr;
-        const auto administrator = session_administrator(state);
-        const bool authenticated = administrator.has_value();
+        const auto administrator = gateway
+            ? std::optional<std::string>{}
+            : session_administrator(state);
+        const bool authenticated = state.gateway_authenticated || administrator.has_value();
         return {200, "application/json; charset=utf-8",
                 "{\"mode\":" + json_string(gateway ? "gateway" : "standalone") +
                     ",\"authenticated\":" + (authenticated ? "true" : "false") +

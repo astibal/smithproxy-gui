@@ -22,20 +22,36 @@
 
 namespace smithproxy::gui {
 
-// Makes one Core-issued administrator bearer available only while handling
-// the browser session that owns it. Background workers and unrelated requests
-// never inherit delegated administrator authority.
-class CoreAdministratorScope {
+// Makes one request's Core authority available while handling it. Standalone
+// requests carry an administrator bearer; gateway requests carry the distinct
+// gateway token. Background workers and unrelated requests inherit neither.
+class CoreManagementScope {
 public:
-    explicit CoreAdministratorScope(std::string_view access_token);
-    CoreAdministratorScope(const CoreAdministratorScope&) = delete;
-    CoreAdministratorScope& operator=(const CoreAdministratorScope&) = delete;
-    ~CoreAdministratorScope();
+    struct Gateway {};
 
+    struct Authority {
+        enum class Kind {
+            administrator_bearer,
+            gateway,
+        };
+
+        Kind kind;
+        std::string credential;
+    };
+
+    CoreManagementScope(Gateway, std::string_view gateway_token);
+    explicit CoreManagementScope(std::string_view access_token);
+    explicit CoreManagementScope(Authority authority);
+    CoreManagementScope(const CoreManagementScope&) = delete;
+    CoreManagementScope& operator=(const CoreManagementScope&) = delete;
+    ~CoreManagementScope();
+
+    [[nodiscard]] static std::optional<Authority> current_authority();
     [[nodiscard]] static std::optional<std::string> current_access_token();
+    [[nodiscard]] static std::optional<std::string> current_gateway_token();
 
 private:
-    std::optional<std::string> previous_;
+    std::optional<Authority> previous_authority_;
 };
 
 struct ProbeSample {
