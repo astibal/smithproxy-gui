@@ -1075,7 +1075,11 @@ async function mockSystemApi(
           messages_directory_configured: true, messages_directory: '/etc/smithproxy/messages',
           payload_file_prefix_configured: false, payload_file_prefix: '',
           payload_file_suffix_configured: false, payload_file_suffix: '',
-          cli_port: 50000, cli_password_configured: false, cli_password: '',
+          cli_port: 50000, cli_address: '127.0.0.1',
+          cli_bind_interface_configured: false, cli_bind_interface: '',
+          cli_password_configured: false, cli_password: '',
+          cli_ssh_enabled: true, cli_ssh_address: '127.0.0.1', cli_ssh_port: 2200,
+          cli_ssh_bind_interface_configured: false, cli_ssh_bind_interface: '',
           web_rating_key_configured: false, web_rating_key: '',
           admin_group_configured: true, admin_group: 'smithproxy-admin',
           tuning: {
@@ -1740,7 +1744,7 @@ test('saves an existing interface-role rule without replacing the ordered list',
   const editor = page.getByRole('dialog', {name: 'Edit System settings'});
   await editor.getByLabel('Description').first().fill('Office LAN');
   await editor.getByLabel('Match type').first().selectOption('if_address');
-  await editor.getByLabel('Match').first().fill('192.0.2.0/24');
+  await editor.getByLabel('Match', {exact: true}).first().fill('192.0.2.0/24');
   await editor.getByLabel('Assigned role').fill('Office');
   await editor.getByRole('button', {name: 'Save to draft'}).click();
 
@@ -1769,7 +1773,7 @@ test('creates and reorders interface-role rules through structural drafts', asyn
   const editor = page.getByRole('dialog', {name: 'Edit System settings'});
   await editor.getByLabel('Description').last().fill('DMZ link');
   await editor.getByLabel('Match type').last().selectOption('if_name');
-  await editor.getByLabel('Match').last().fill('dmz0');
+  await editor.getByLabel('Match', {exact: true}).last().fill('dmz0');
   await editor.getByLabel('New assigned role').fill('DMZ');
   await editor.getByRole('button', {name: 'Add interface role'}).click();
 
@@ -7229,8 +7233,10 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
       restart_required: confirmed,
       active_backend: {bind_address: '127.0.0.1', port: 18082, base_path: '/smithproxy-gui'},
       active_runtime: {
+        smithproxy_api_credential_configured: true,
         smithproxy_api_credential_loaded: true,
         previous_smithproxy_api_credential_loaded: true,
+        browser_gateway_credential_configured: true,
         browser_gateway_credential_loaded: true,
         previous_browser_gateway_credential_loaded: false,
         cli_broker_configured: true,
@@ -7407,8 +7413,10 @@ test('keeps pending GUI startup activation visible in the global workflow', asyn
     state: 'ready', schema_version: 3, restart_required: true,
     active_backend: {bind_address: '127.0.0.1', port: 18082, base_path: '/smithproxy-gui'},
     active_runtime: {
+      smithproxy_api_credential_configured: true,
       smithproxy_api_credential_loaded: true,
       previous_smithproxy_api_credential_loaded: false,
+      browser_gateway_credential_configured: false,
       browser_gateway_credential_loaded: false,
       previous_browser_gateway_credential_loaded: false,
       cli_broker_configured: true,
@@ -8554,7 +8562,7 @@ test('shows and saves the complete typed system and capture configuration', asyn
   await expect(captureEditor.getByRole('group', {name: 'Packet processing'})).toBeVisible();
   await expect(captureEditor.getByLabel('Tunnel type')).toHaveValue('gre');
   await expect(captureEditor.getByLabel('Local quota (MiB)'))
-    .toHaveAttribute('max', String(Number.MAX_SAFE_INTEGER));
+    .toHaveAttribute('max', '8796093022207');
   await captureEditor.getByLabel('Local capture').selectOption('true');
   await captureEditor.getByLabel('Local format').selectOption('smcap');
   await captureEditor.getByLabel('Tunnel TTL').fill('256');
