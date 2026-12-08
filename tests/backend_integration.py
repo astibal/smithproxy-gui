@@ -266,7 +266,7 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
             "messages_dir": "/private/messages", "admin": {"group": "private-admins"},
             "write_payload_file_prefix": "private-prefix",
             "write_payload_file_suffix": "private-suffix",
-            "cli": {"port": "50000", "enable_password": "private-cli-password"},
+            "cli": {"ssh": {"enabled": "true", "address": "127.0.0.1", "port": "2200"}},
             "tuning": {
                 "host_bufsz_min": "2048", "host_bufsz_max_multiplier": "1024",
                 "host_write_full": "200000", "host_io_batch": "262144",
@@ -1375,13 +1375,7 @@ def main() -> int:
                 "payload_file_prefix": "private-prefix",
                 "payload_file_suffix_configured": True,
                 "payload_file_suffix": "private-suffix",
-                "cli_port": 50000,
-                "cli_address": "127.0.0.1",
-                "cli_bind_interface_configured": False,
-                "cli_bind_interface": "",
-                "cli_password_configured": True,
-                "cli_password": "",
-                "cli_ssh_enabled": False,
+                "cli_ssh_enabled": True,
                 "cli_ssh_address": "127.0.0.1",
                 "cli_ssh_port": 2200,
                 "cli_ssh_bind_interface_configured": False,
@@ -1484,7 +1478,6 @@ def main() -> int:
             # complete editable configuration, including configured secrets.
             assert b"backend-secret-value" in config_body
             assert b"private-ca-password" in config_body
-            assert b"private-cli-password" not in config_body
             assert b"private-rating-key" in config_body
             assert b"192.0.2.77" in config_body
             assert b"private-api0" in config_body

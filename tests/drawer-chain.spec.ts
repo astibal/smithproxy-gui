@@ -1075,9 +1075,6 @@ async function mockSystemApi(
           messages_directory_configured: true, messages_directory: '/etc/smithproxy/messages',
           payload_file_prefix_configured: false, payload_file_prefix: '',
           payload_file_suffix_configured: false, payload_file_suffix: '',
-          cli_port: 50000, cli_address: '127.0.0.1',
-          cli_bind_interface_configured: false, cli_bind_interface: '',
-          cli_password_configured: false, cli_password: '',
           cli_ssh_enabled: true, cli_ssh_address: '127.0.0.1', cli_ssh_port: 2200,
           cli_ssh_bind_interface_configured: false, cli_ssh_bind_interface: '',
           web_rating_key_configured: false, web_rating_key: '',
@@ -1349,7 +1346,7 @@ test('opens each system status card at its protected configuration group', async
     ['Open worker settings', 'Worker capacity', 'Plaintext workers'],
     ['Open listener settings', 'Listener endpoints', 'Plaintext port'],
     ['Open logging settings', 'Logging and payloads', 'Log level'],
-    ['Open administration settings', 'Local administration', 'CLI port'],
+    ['Open administration settings', 'Local administration', 'SSH port'],
     ['Open resolver settings', 'Name resolution', 'Nameservers'],
     ['Open certificate settings', 'Certificate resources', 'Certificates path'],
     ['Open resource settings', 'Supporting resources', 'Message assets'],
@@ -8291,7 +8288,7 @@ test('materializes absent nested settings groups through editable defaults', asy
     'cli, tuning, http_api, webhook',
   );
   await expect(editor.getByLabel('Plaintext port')).not.toHaveAttribute('readonly', '');
-  await expect(editor.getByLabel('CLI port', {exact: true})).not.toHaveAttribute('readonly', '');
+  await expect(editor.getByLabel('SSH port', {exact: true})).not.toHaveAttribute('readonly', '');
   await expect(editor.getByLabel('Initial host buffer (bytes)')).not.toHaveAttribute('readonly', '');
   await expect(editor.getByLabel('API port')).not.toHaveAttribute('readonly', '');
   const apiKeys = editor.getByRole('group', {name: 'HTTP API keys'});
@@ -8299,14 +8296,14 @@ test('materializes absent nested settings groups through editable defaults', asy
   await expect(editor.getByLabel('Webhook', {exact: true})).toBeEnabled();
 
   await editor.getByLabel('Policy failure').selectOption('true');
-  await editor.getByLabel('CLI port', {exact: true}).fill('50001');
+  await editor.getByLabel('SSH port', {exact: true}).fill('2201');
   await apiKeys.getByLabel('HTTP API key value 1', {exact: true}).fill('first-administrator-key');
   await editor.getByLabel('Webhook', {exact: true}).selectOption('true');
   await editor.getByRole('button', {name: 'Save to draft'}).click();
   await expect.poll(() => state.draftMutationBatches?.length).toBe(1);
   expect(state.draftMutationBatches![0]).toEqual(expect.arrayContaining([
     {path: 'settings.policy_fail_open', value: true},
-    {path: 'settings.cli.port', value: 50001},
+    {path: 'settings.cli.ssh.port', value: 2201},
     {path: 'settings.http_api.keys', value: ['first-administrator-key']},
     {path: 'settings.webhook.enabled', value: true},
   ]));
@@ -8405,7 +8402,7 @@ test('shows and saves the complete typed system and capture configuration', asyn
   await expect(settingsEditor.getByLabel('Log level', {exact: true})).toHaveAttribute('max', '8');
   await expect(settingsEditor.getByLabel('Syslog facility')).toHaveAttribute('max', '32');
   await expect(settingsEditor.getByLabel('Syslog level')).toHaveAttribute('max', '8');
-  await expect(settingsEditor.getByLabel('CLI port', {exact: true})).toHaveAttribute('min', '1024');
+  await expect(settingsEditor.getByLabel('SSH port', {exact: true})).toHaveAttribute('min', '1');
   await expect(settingsEditor.getByLabel('API port')).toHaveAttribute('min', '1024');
   await expect(settingsEditor.getByLabel('API port')).toHaveAttribute('max', '65535');
   await expect(settingsEditor.getByLabel('OCSP status TTL (seconds)')).not.toHaveAttribute('readonly', '');
@@ -8452,7 +8449,7 @@ test('shows and saves the complete typed system and capture configuration', asyn
   await settingsEditor.getByLabel('API bind interface').fill('private-api0');
   await settingsEditor.getByLabel('Socket event logging').selectOption('true');
   await settingsEditor.getByLabel('Log level', {exact: true}).fill('7');
-  await settingsEditor.getByLabel('CLI port', {exact: true}).fill('50001');
+  await settingsEditor.getByLabel('SSH port', {exact: true}).fill('50001');
   await settingsEditor.getByLabel('Thread-pool task logging').selectOption('true');
   await settingsEditor.getByLabel('SOCKS IP-version mixing').selectOption('false');
   await settingsEditor.getByLabel('SOCKS prefer IPv6').selectOption('true');
@@ -8603,7 +8600,7 @@ test('shows and saves the complete typed system and capture configuration', asyn
   await expect(changes).toContainText('settings.socks.proxy_authorization');
   await expect(changes).toContainText('settings.http_connect.proxy_authorization');
   await expect(changes).toContainText('settings.log_level');
-  await expect(changes).toContainText('settings.cli.port');
+  await expect(changes).toContainText('settings.cli.ssh.port');
   await expect(changes).toContainText('settings.nameservers');
   await expect(changes).toContainText('settings.udp_quick_ports');
   await expect(changes).toContainText('settings.http_api.allowed_ips');

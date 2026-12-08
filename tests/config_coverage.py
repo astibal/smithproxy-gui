@@ -63,7 +63,6 @@ FULL_TYPED_FIELDS = {
         "interfaces.description", "interfaces.match_type", "interfaces.match",
         "interfaces.role", "messages_dir",
         "write_payload_file_prefix", "write_payload_file_suffix",
-        "cli.port", "cli.address", "cli.bind_interface", "cli.enable_password",
         "cli.ssh.enabled", "cli.ssh.address", "cli.ssh.port", "cli.ssh.bind_interface",
         "web_rating",
         "tpool_log", "socks", "http_connect", "ssl_autodetect_harder", "ssl_use_ktls", "nameservers",

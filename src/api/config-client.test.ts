@@ -146,9 +146,6 @@ const liveSnapshot = {
       messages_directory_configured: true, messages_directory: '/etc/smithproxy/messages',
       payload_file_prefix_configured: false, payload_file_prefix: '',
       payload_file_suffix_configured: false, payload_file_suffix: '',
-      cli_port: 50000, cli_address: '127.0.0.1',
-      cli_bind_interface_configured: false, cli_bind_interface: '',
-      cli_password_configured: false, cli_password: '',
       cli_ssh_enabled: false, cli_ssh_address: '127.0.0.1', cli_ssh_port: 2200,
       cli_ssh_bind_interface_configured: false, cli_ssh_bind_interface: '',
       web_rating_key_configured: false, web_rating_key: '',
@@ -373,7 +370,7 @@ describe('ApiConfigClient', () => {
       crlStatusTtl: 86400,
       logging: {level: 6, pcapSingleQuota: 100, syslogFamily: 4},
       auxiliary: {
-        cliPort: 50000, cliAddress: '127.0.0.1', cliSshEnabled: false,
+        cliSshEnabled: false,
         cliSshAddress: '127.0.0.1', cliSshPort: 2200,
         socksAsyncDns: true, udpQuickPorts: ['0'],
         socksProxyAuthorization: false, httpConnectProxyAuthorization: true,
@@ -465,7 +462,7 @@ describe('ApiConfigClient', () => {
         },
         auxiliary: {
           ...liveSnapshot.settings.auxiliary,
-          cli_port: 1024,
+          cli_ssh_port: 1,
           tuning: {
             ...liveSnapshot.settings.auxiliary.tuning,
             host_open_timeout: 65_535,
@@ -492,7 +489,7 @@ describe('ApiConfigClient', () => {
       crlStatusTtl: 2_147_483_647,
       logging: {pcapSingleQuota: MAXIMUM_CAPTURE_QUOTA_MIB, level: 8, syslogFacility: 32},
       auxiliary: {
-        cliPort: 1024,
+        cliSshPort: 1,
         tuning: {
           hostOpenTimeout: 65_535,
           hostIdleTimeout: 65_535,
@@ -539,10 +536,10 @@ describe('ApiConfigClient', () => {
         },
       },
       {
-        label: 'CLI port',
+        label: 'CLI SSH port',
         settings: {
           ...liveSnapshot.settings,
-          auxiliary: {...liveSnapshot.settings.auxiliary, cli_port: 1023},
+          auxiliary: {...liveSnapshot.settings.auxiliary, cli_ssh_port: 0},
         },
       },
       {

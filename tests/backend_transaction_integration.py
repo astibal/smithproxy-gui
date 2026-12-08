@@ -255,6 +255,7 @@ def main() -> int:
     api_key = "transaction-api-key-that-must-not-leak"
     FakeSmithproxy.runtime_api_key = api_key
     gateway_secret = "transaction-gateway-secret-for-tests"
+    FakeSmithproxy.gateway_tokens = {gateway_secret}
     environment = os.environ.copy()
     for key in (
             "SMITHPROXY_API_URL", "SMITHPROXY_API_KEY", "SMITHPROXY_CA_CERT",
