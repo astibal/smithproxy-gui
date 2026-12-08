@@ -100,7 +100,7 @@ std::vector<std::string> unmapped_fixed_schema_paths(const Json& config) {
                 append_unmapped_fields(*value, std::string{"settings."} + group, allowed, paths);
             }
         };
-        inspect_group("cli", {"port", "address", "bind_interface", "enable_password", "ssh"});
+        inspect_group("cli", {"ssh"});
         if (const auto cli = settings->find("cli"); cli != settings->end() && cli->is_object()) {
             if (const auto ssh = cli->find("ssh"); ssh != cli->end()) {
                 append_unmapped_fields(
@@ -1108,13 +1108,6 @@ ConfigSettingsParseResult parse_config_settings(const std::string_view payload) 
         return {std::nullopt, "Smithproxy returned invalid CLI settings"};
     }
     const Json& cli = cli_value != value->end() && cli_value->is_object() ? *cli_value : empty;
-    const auto cli_port = optional_decimal(cli, "port", 50000U, 65535U);
-    auto cli_address = bounded_string(cli, "address", maximum_name_length, true);
-    const auto cli_bind_interface = bounded_string(
-        cli, "bind_interface", maximum_name_length, true);
-    const auto cli_password = bounded_string(cli, "enable_password", maximum_value_length, true);
-    if (cli_address && cli_address->empty()) *cli_address = "127.0.0.1";
-
     const auto ssh_value = cli.find("ssh");
     if (ssh_value != cli.end() && !ssh_value->is_object()) {
         return {std::nullopt, "Smithproxy returned invalid CLI SSH settings"};
@@ -1251,9 +1244,7 @@ ConfigSettingsParseResult parse_config_settings(const std::string_view payload) 
         !udp_quick_ports || !certificates_path || !certificate_password || !certificate_transparency_log ||
         !custom_certificate_fallback_directory ||
         !ca_bundle_path || !ca_bundle_file ||
-        !messages_directory || !payload_file_prefix || !payload_file_suffix || !cli_port ||
-        *cli_port < 1024U ||
-        !cli_address || !cli_bind_interface || !cli_password || !cli_ssh_enabled ||
+        !messages_directory || !payload_file_prefix || !payload_file_suffix || !cli_ssh_enabled ||
         !cli_ssh_address || !cli_ssh_port || *cli_ssh_port < 1U ||
         !cli_ssh_bind_interface || !rating_key || !admin_group || !tuning_host_buffer_min ||
         *tuning_host_buffer_min < 1500U || !tuning_host_buffer_max_multiplier ||
@@ -1305,9 +1296,6 @@ ConfigSettingsParseResult parse_config_settings(const std::string_view payload) 
     }
     if (ssh_value != cli.end()) present_groups.emplace_back("cli.ssh");
 
-    // The Core stores a one-way verifier. Preserve only its configured state;
-    // the browser receives a write-only field, never the verifier itself.
-    const std::string redacted_cli_password;
     return {ConfigSystemSettings{
                 *accept_tproxy, *accept_redirect, *accept_socks, *accept_http_connect, *accept_api,
                 *extended_local_destination_protection,
@@ -1324,8 +1312,7 @@ ConfigSettingsParseResult parse_config_settings(const std::string_view payload) 
                 !custom_certificate_fallback_directory->empty(),
                 !ca_bundle_path->empty(), !ca_bundle_file->empty(),
                 !messages_directory->empty(), !payload_file_prefix->empty(),
-                !payload_file_suffix->empty(), *cli_port, !cli_bind_interface->empty(),
-                !cli_password->empty(), *cli_ssh_enabled, *cli_ssh_port,
+                !payload_file_suffix->empty(), *cli_ssh_enabled, *cli_ssh_port,
                 !cli_ssh_bind_interface->empty(),
                 !rating_key->empty(), !admin_group->empty(), *tuning_host_buffer_min,
                 *tuning_host_buffer_max_multiplier, *tuning_host_write_full, *tuning_host_io_batch,
@@ -1352,8 +1339,7 @@ ConfigSettingsParseResult parse_config_settings(const std::string_view payload) 
                 *certificates_path, *certificate_password, *certificate_transparency_log,
                 *custom_certificate_fallback_directory, *ca_bundle_path,
                 *ca_bundle_file, *messages_directory, *payload_file_prefix,
-                *payload_file_suffix, *cli_address, *cli_bind_interface,
-                redacted_cli_password, *cli_ssh_address, *cli_ssh_bind_interface,
+                *payload_file_suffix, *cli_ssh_address, *cli_ssh_bind_interface,
                 *rating_key, *admin_group, *api_keys,
                 *bind_address, *bind_interface,
                 *webhook_url, *webhook_sift_url, *webhook_sift_tenant,

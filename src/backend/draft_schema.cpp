@@ -413,7 +413,7 @@ Result validate_settings(const std::string_view field, const DraftScalar& value)
         IntegerRule{"write_pcap_single_quota", 0, 8796093022207LL}, IntegerRule{"log_level", 0, 8},
         IntegerRule{"syslog_port", 0, 65535}, IntegerRule{"syslog_facility", 0, 32},
         IntegerRule{"syslog_level", 0, 8}, IntegerRule{"syslog_family", 4, 6},
-        IntegerRule{"cli.port", 1024, 65535}, IntegerRule{"cli.ssh.port", 1, 65535},
+        IntegerRule{"cli.ssh.port", 1, 65535},
         IntegerRule{"webhook.ping_interval", 0, 2147483647},
         IntegerRule{"webhook.nbr_update_interval", 0, 2147483647},
         IntegerRule{"webhook.nbr_tag_refresh_age", 0, 2147483647},
@@ -460,7 +460,7 @@ Result validate_settings(const std::string_view field, const DraftScalar& value)
     if (field == "webhook.sift_lored_mode") {
         return valid(enumerated(value, {"disabled", "optional", "required"}));
     }
-    if (field == "cli.address" || field == "cli.ssh.address") {
+    if (field == "cli.ssh.address") {
         return valid(bounded_text(value, 255U));
     }
     constexpr std::array write_only{
@@ -472,7 +472,6 @@ Result validate_settings(const std::string_view field, const DraftScalar& value)
         std::string_view{"ca_bundle_path"}, std::string_view{"ca_bundle_file"},
         std::string_view{"admin.group"}, std::string_view{"messages_dir"},
         std::string_view{"write_payload_file_prefix"}, std::string_view{"write_payload_file_suffix"},
-        std::string_view{"cli.bind_interface"}, std::string_view{"cli.enable_password"},
         std::string_view{"cli.ssh.bind_interface"}, std::string_view{"web_rating.wot_key"},
         std::string_view{"http_api.bind_address"}, std::string_view{"http_api.bind_interface"},
         std::string_view{"webhook.sift_url"}, std::string_view{"webhook.sift_tenant_id"},

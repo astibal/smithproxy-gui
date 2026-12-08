@@ -256,12 +256,6 @@ export interface SystemSettings {
     payloadFilePrefix: string;
     payloadFileSuffixConfigured: boolean;
     payloadFileSuffix: string;
-    cliPort: number;
-    cliAddress: string;
-    cliBindInterfaceConfigured: boolean;
-    cliBindInterface: string;
-    cliPasswordConfigured: boolean;
-    cliPassword: string;
     cliSshEnabled: boolean;
     cliSshAddress: string;
     cliSshPort: number;

@@ -302,7 +302,6 @@ const systemNumericFields = [
   ['log_level', 'logging-level', 0, 8], ['syslog_port', 'logging-syslog-port', 0, 65535],
   ['syslog_facility', 'logging-syslog-facility', 0, 32],
   ['syslog_level', 'logging-syslog-level', 0, 8],
-  ['cli.port', 'aux-cli-port', 1024, 65535],
   ['cli.ssh.port', 'aux-cli-ssh-port', 1, 65535],
   ['webhook.ping_interval', 'webhook-ping-interval', 0, 2147483647],
   ['webhook.nbr_update_interval', 'webhook-neighbor-update-interval', 0, 2147483647],
@@ -8131,9 +8130,6 @@ export class SmithproxyApp extends LitElement {
       ['admin.group', 'admin-group', 'text'], ['messages_dir', 'messages-directory', 'path'],
       ['write_payload_file_prefix', 'payload-prefix', 'filename'],
       ['write_payload_file_suffix', 'payload-suffix', 'filename'],
-      ['cli.address', 'cli-address', 'required-host'],
-      ['cli.bind_interface', 'cli-bind-interface', 'host'],
-      ['cli.enable_password', 'cli-password', 'secret'],
       ['cli.ssh.address', 'cli-ssh-address', 'required-host'],
       ['cli.ssh.bind_interface', 'cli-ssh-bind-interface', 'host'],
       ['web_rating.wot_key', 'web-rating-key', 'secret'],
@@ -8150,10 +8146,6 @@ export class SmithproxyApp extends LitElement {
       if (!input) return undefined;
       const replacement = input.value;
       const empty = replacement.length === 0;
-      if (path === 'cli.enable_password' && empty && settings.auxiliary.cliPasswordConfigured) {
-        const clear = this.renderRoot.querySelector<HTMLInputElement>('#settings-cli-password-clear');
-        if (!clear?.checked) continue;
-      }
       let valid = replacement.length <= 1024 && !/[\u0000-\u001f\u007f]/u.test(replacement);
       if (!empty && kind === 'path') valid = valid && replacement.startsWith('/');
       if (kind === 'required-host') {
@@ -10392,9 +10384,6 @@ export class SmithproxyApp extends LitElement {
       scalar('syslog_facility', settings.logging.syslogFacility),
       scalar('syslog_level', settings.logging.syslogLevel),
       scalar('syslog_family', settings.logging.syslogFamily),
-      scalar('cli.port', settings.auxiliary.cliPort),
-      scalar('cli.address', settings.auxiliary.cliAddress),
-      scalar('cli.bind_interface', settings.auxiliary.cliBindInterface),
       flag('cli.ssh.enabled', settings.auxiliary.cliSshEnabled),
       scalar('cli.ssh.address', settings.auxiliary.cliSshAddress),
       scalar('cli.ssh.port', settings.auxiliary.cliSshPort),
@@ -10441,7 +10430,7 @@ export class SmithproxyApp extends LitElement {
       Number(settings.auxiliary.certificatePasswordConfigured),
       Number(settings.auxiliary.certificateTransparencyLogConfigured),
       Number(settings.auxiliary.caBundlePathConfigured), Number(settings.auxiliary.caBundleFileConfigured),
-      Number(settings.auxiliary.messagesDirectoryConfigured), Number(settings.auxiliary.cliPasswordConfigured),
+      Number(settings.auxiliary.messagesDirectoryConfigured),
       Number(settings.auxiliary.webRatingKeyConfigured), Number(settings.auxiliary.adminGroupConfigured),
       Number(settings.httpApi.bindAddressConfigured), Number(settings.httpApi.bindInterfaceConfigured),
       Number(settings.webhook.urlConfigured), Number(settings.webhook.siftUrlConfigured),
@@ -10460,7 +10449,6 @@ export class SmithproxyApp extends LitElement {
       scalar('messages_dir', settings.auxiliary.messagesDirectory),
       scalar('write_payload_file_prefix', settings.auxiliary.payloadFilePrefix),
       scalar('write_payload_file_suffix', settings.auxiliary.payloadFileSuffix),
-      scalar('cli.enable_password', settings.auxiliary.cliPassword),
       scalar('web_rating.wot_key', settings.auxiliary.webRatingKey),
       scalar('admin.group', settings.auxiliary.adminGroup),
       ...strings('http_api.keys', settings.httpApi.keys),
@@ -10576,19 +10564,14 @@ export class SmithproxyApp extends LitElement {
       },
       {
         group: 'administration', name: 'Local administration',
-        detail: 'CLI access and local administrator identity',
+        detail: 'Authenticated SSH access and local administrator identity',
         values: [
-          'local administration', 'cli', 'enable password', 'admin group',
-          scalar('cli.port', settings.auxiliary.cliPort),
-          scalar('cli.address', settings.auxiliary.cliAddress),
-          scalar('cli.bind_interface', settings.auxiliary.cliBindInterface),
-          scalar('cli.enable_password', settings.auxiliary.cliPassword),
+          'local administration', 'cli', 'ssh', 'admin group',
           flag('cli.ssh.enabled', settings.auxiliary.cliSshEnabled),
           scalar('cli.ssh.address', settings.auxiliary.cliSshAddress),
           scalar('cli.ssh.port', settings.auxiliary.cliSshPort),
           scalar('cli.ssh.bind_interface', settings.auxiliary.cliSshBindInterface),
           scalar('admin.group', settings.auxiliary.adminGroup),
-          configured(settings.auxiliary.cliPasswordConfigured),
           configured(settings.auxiliary.adminGroupConfigured),
         ],
       },
@@ -13919,9 +13902,6 @@ export class SmithproxyApp extends LitElement {
                   )}>Open administration settings</button>
               </header>
               <dl>
-                <dt>CLI listener</dt><dd><code>${setting('cli.address', settings.auxiliary.cliAddress)}:${setting('cli.port', settings.auxiliary.cliPort)}</code></dd>
-                <dt>CLI bind interface</dt><dd><code>${setting('cli.bind_interface', settings.auxiliary.cliBindInterface) || 'Not configured'}</code></dd>
-                <dt>CLI password</dt><dd>${settings.auxiliary.cliPasswordConfigured ? 'Configured' : 'Not configured'}</dd>
                 <dt>SSH CLI</dt><dd>${setting('cli.ssh.enabled', settings.auxiliary.cliSshEnabled)
                   ? html`<code>${setting('cli.ssh.address', settings.auxiliary.cliSshAddress)}:${setting('cli.ssh.port', settings.auxiliary.cliSshPort)}</code>`
                   : 'Disabled'}</dd>
@@ -16298,9 +16278,7 @@ export class SmithproxyApp extends LitElement {
     const writeOnlyPaths: ReadonlyMap<string, string> = new Map([
       ['payload-directory', 'settings.write_payload_dir'], ['log-file', 'settings.log_file'],
       ['tls-key-log-file', 'settings.sslkeylog_file'], ['syslog-server', 'settings.syslog_server'],
-      ['cli-address', 'settings.cli.address'],
-      ['cli-bind-interface', 'settings.cli.bind_interface'],
-      ['cli-password', 'settings.cli.enable_password'], ['certificates-path', 'settings.certs_path'],
+      ['certificates-path', 'settings.certs_path'],
       ['cli-ssh-address', 'settings.cli.ssh.address'],
       ['cli-ssh-bind-interface', 'settings.cli.ssh.bind_interface'],
       ['certificate-password', 'settings.certs_ca_key_password'],
@@ -16322,9 +16300,6 @@ export class SmithproxyApp extends LitElement {
     const currentTextValues: ReadonlyMap<string, string> = new Map([
       ['payload-directory', settings.logging.payloadDirectory], ['log-file', settings.logging.file],
       ['tls-key-log-file', settings.logging.sslKeyFile], ['syslog-server', settings.logging.syslogServer],
-      ['cli-address', settings.auxiliary.cliAddress],
-      ['cli-bind-interface', settings.auxiliary.cliBindInterface],
-      ['cli-password', settings.auxiliary.cliPassword],
       ['cli-ssh-address', settings.auxiliary.cliSshAddress],
       ['cli-ssh-bind-interface', settings.auxiliary.cliSshBindInterface],
       ['certificates-path', settings.auxiliary.certificatesPath],
@@ -16370,18 +16345,15 @@ export class SmithproxyApp extends LitElement {
       <input id="settings-tuning-${id}" type="number" min=${String(minimum)} max=${String(maximum)}
         .value=${String(scalar(tuningPaths.get(id)!, value))} .readOnly=${locked(tuningPaths.get(id)!)} />
     `;
-    const administratorValueField = (id: string, label: string, configured: boolean, sensitive = false) => {
+    const administratorValueField = (id: string, label: string, _configured: boolean, sensitive = false) => {
       const fieldLocked = locked(writeOnlyPaths.get(id)!);
-      const placeholder = id === 'cli-password' && configured
-        ? 'Leave empty to keep the current password'
-        : 'Empty';
       return html`
       <label for="settings-write-${id}-value">${label}</label>
         <input id="settings-write-${id}-value" type=${sensitive ? 'password' : 'text'}
           data-sensitive-configuration=${sensitive ? 'true' : 'false'}
           aria-label=${label}
           .value=${scalar(writeOnlyPaths.get(id)!, currentTextValues.get(id) ?? '')}
-          placeholder=${placeholder} autocomplete="off" .readOnly=${fieldLocked} />
+          placeholder="Empty" autocomplete="off" .readOnly=${fieldLocked} />
     `;
     };
     const missingGroups: string[] = [
@@ -16572,20 +16544,8 @@ export class SmithproxyApp extends LitElement {
         </fieldset>
         <fieldset class="editor-group" data-settings-group="administration">
           <legend>Local administration</legend>
-          <p>Configures plaintext emergency CLI access, first-class SSH CLI access, and the local administrator identity.</p>
+          <p>Configures authenticated SSH CLI access and the local administrator identity.</p>
           <div class="form-grid">
-        ${administratorValueField('cli-address', 'CLI listen address', true)}
-        ${numericField('aux-cli-port', 'CLI port', settings.auxiliary.cliPort, 1024, 65535)}
-        ${administratorValueField('cli-bind-interface', 'CLI bind interface', settings.auxiliary.cliBindInterfaceConfigured)}
-        ${administratorValueField(
-          'cli-password',
-          settings.auxiliary.cliPasswordConfigured ? 'New CLI enable password' : 'CLI enable password',
-          settings.auxiliary.cliPasswordConfigured,
-          true,
-        )}
-        <label for="settings-cli-password-clear">Remove CLI enable password</label>
-        <input id="settings-cli-password-clear" type="checkbox"
-          ?disabled=${locked('settings.cli.enable_password') || !settings.auxiliary.cliPasswordConfigured} />
         ${booleanField('aux-cli-ssh-enabled', 'SSH CLI', settings.auxiliary.cliSshEnabled)}
         ${administratorValueField('cli-ssh-address', 'SSH listen address', true)}
         ${numericField('aux-cli-ssh-port', 'SSH port', settings.auxiliary.cliSshPort, 1, 65535)}

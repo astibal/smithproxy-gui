@@ -96,7 +96,7 @@ const settingsProvenanceFields = new Set([
   'http_connect_workers', 'plaintext_port', 'ssl_port', 'udp_port', 'dtls_port',
   'quic_port', 'socks_port', 'http_connect_port', 'ssl_ocsp_status_ttl', 'ssl_crl_status_ttl',
   'write_pcap_single_quota', 'log_level', 'syslog_port', 'syslog_facility', 'syslog_level',
-  'syslog_family', 'cli.port', 'cli.ssh.port', 'webhook.ping_interval',
+  'syslog_family', 'cli.ssh.port', 'webhook.ping_interval',
   'webhook.nbr_update_interval',
   'webhook.nbr_tag_refresh_age', 'http_api.key_timeout', 'http_api.port',
   'tuning.host_bufsz_min', 'tuning.host_bufsz_max_multiplier', 'tuning.host_write_full',
@@ -885,18 +885,6 @@ export function parseConfigSnapshot(value: unknown): ConfigSnapshot {
         payloadFileSuffix: optionalString(
           value.settings.auxiliary.payload_file_suffix, 'payload filename suffix', 255,
         ),
-        cliPort: rangedInteger(value.settings.auxiliary.cli_port, 'CLI port', 1024, 65535),
-        cliAddress: safeString(value.settings.auxiliary.cli_address, 'CLI address', 255),
-        cliBindInterfaceConfigured: safeBoolean(
-          value.settings.auxiliary.cli_bind_interface_configured, 'CLI bind-interface state',
-        ),
-        cliBindInterface: optionalString(
-          value.settings.auxiliary.cli_bind_interface, 'CLI bind interface', 255,
-        ),
-        cliPasswordConfigured: safeBoolean(
-          value.settings.auxiliary.cli_password_configured, 'CLI password state',
-        ),
-        cliPassword: optionalString(value.settings.auxiliary.cli_password, 'CLI password', 65536),
         cliSshEnabled: safeBoolean(
           value.settings.auxiliary.cli_ssh_enabled, 'CLI SSH state',
         ),

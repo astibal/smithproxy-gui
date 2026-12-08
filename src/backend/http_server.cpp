@@ -550,7 +550,7 @@ bool sensitive_draft_path(const std::string_view path) {
         "settings.custom_cert_fallback_dir", "settings.ca_bundle_path",
         "settings.ca_bundle_file", "settings.admin.group", "settings.messages_dir",
         "settings.write_payload_file_prefix", "settings.write_payload_file_suffix",
-        "settings.cli.enable_password", "settings.web_rating.wot_key", "settings.http_api.keys",
+        "settings.web_rating.wot_key", "settings.http_api.keys",
         "settings.http_api.bind_address", "settings.http_api.bind_interface",
         "settings.webhook.sift_url", "settings.webhook.sift_tenant_id",
         "settings.webhook.sift_instance_id", "settings.webhook.hostid",
@@ -2678,14 +2678,6 @@ private:
                        ",\"payload_file_suffix_configured\":" +
                        (value.payload_file_suffix_configured ? "true" : "false") +
                        ",\"payload_file_suffix\":" + json_string(value.payload_file_suffix) +
-                       ",\"cli_port\":" + std::to_string(value.cli_port) +
-                       ",\"cli_address\":" + json_string(value.cli_address) +
-                       ",\"cli_bind_interface_configured\":" +
-                       (value.cli_bind_interface_configured ? "true" : "false") +
-                       ",\"cli_bind_interface\":" + json_string(value.cli_bind_interface) +
-                       ",\"cli_password_configured\":" +
-                       (value.cli_password_configured ? "true" : "false") +
-                       ",\"cli_password\":" + json_string(value.cli_password) +
                        ",\"cli_ssh_enabled\":" + (value.cli_ssh_enabled ? "true" : "false") +
                        ",\"cli_ssh_address\":" + json_string(value.cli_ssh_address) +
                        ",\"cli_ssh_port\":" + std::to_string(value.cli_ssh_port) +
