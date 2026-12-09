@@ -183,6 +183,7 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
     administrator_sessions = {}
     administrator_session_sequence = 0
     administrator_login_requests = 0
+    administrator_login_sources = []
     administrator_logout_requests = 0
     administrator_session_requests = 0
     cli_ticket_sequence = 0
@@ -660,6 +661,8 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
             return
         if self.path == "/api/login":
             FakeSmithproxy.administrator_login_requests += 1
+            FakeSmithproxy.administrator_login_sources.append(
+                self.headers.get("X-Smithproxy-GUI-Client-Address"))
             if self.headers.get("Content-Type") != "application/x-www-form-urlencoded":
                 self.send_error(415)
                 return
@@ -1087,10 +1090,10 @@ def main() -> int:
                 configured_port, "/api/v1/auth/login", "POST", login_headers,
                 json.dumps({"administrator": "initial-admin", "password": ""}))
             assert status == 409, body
+            assert FakeSmithproxy.administrator_login_sources[-1] == "127.0.0.1"
             password_change_error = json.loads(body)["error"]
             assert password_change_error["code"] == "auth.password_change_required"
             assert password_change_error["message"] == "password_change_required"
-            time.sleep(0.8)
             status, _, body = request(
                 configured_port, "/api/v1/auth/login", "POST", login_headers,
                 json.dumps({
@@ -1100,6 +1103,7 @@ def main() -> int:
                     "confirmPassword": "first password for initial admin",
                 }))
             assert status == 200, body
+            assert FakeSmithproxy.administrator_login_sources[-1] == "127.0.0.1"
             assert FakeSmithproxy.administrators["initial-admin"]["password"] == \
                 "first password for initial admin"
             FakeSmithproxy.administrator_sessions = {
@@ -1108,7 +1112,6 @@ def main() -> int:
                 if administrator != "initial-admin"
             }
             FakeSmithproxy.administrators.pop("initial-admin")
-            time.sleep(0.8)
             status, response_headers, body = request(
                 configured_port, "/api/v1/auth/login", "POST", login_headers,
                 json.dumps({
@@ -1116,6 +1119,7 @@ def main() -> int:
                     "password": "correct horse battery staple",
                 }))
             assert status == 200, body
+            assert FakeSmithproxy.administrator_login_sources[-1] == "127.0.0.1"
             gateway_headers = {
                 **gateway_transport_headers,
                 "Cookie": response_headers["Set-Cookie"].split(";", 1)[0],
