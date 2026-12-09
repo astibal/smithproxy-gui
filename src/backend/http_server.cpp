@@ -81,6 +81,42 @@ constexpr std::size_t maximum_request_body = 128U * 1024U;
 constexpr std::size_t maximum_archive_body = 272U * 1024U * 1024U;
 constexpr std::size_t maximum_login_password_bytes = 256U;
 
+// Returns only the kernel-reported numeric peer address. Core accepts this
+// value solely beside the protected GUI runtime credential and uses it to
+// isolate password-throttle budgets for independent browser clients.
+std::optional<std::string> numeric_client_address(MHD_Connection* connection) {
+
+    const auto* information = MHD_get_connection_info(
+        connection, MHD_CONNECTION_INFO_CLIENT_ADDRESS);
+    if(!information || !information->client_addr) return std::nullopt;
+
+    const auto* address = information->client_addr;
+    const void* numeric_address = nullptr;
+    int address_family = AF_UNSPEC;
+    if(address->sa_family == AF_INET) {
+        const auto* ipv4 = reinterpret_cast<const sockaddr_in*>(address);
+        numeric_address = &ipv4->sin_addr;
+        address_family = AF_INET;
+    }
+    else if(address->sa_family == AF_INET6) {
+        const auto* ipv6 = reinterpret_cast<const sockaddr_in6*>(address);
+        numeric_address = &ipv6->sin6_addr;
+        address_family = AF_INET6;
+    }
+    else {
+        return std::nullopt;
+    }
+
+    std::array<char, INET6_ADDRSTRLEN> host {};
+    const auto* formatted = ::inet_ntop(
+        address_family,
+        numeric_address,
+        host.data(),
+        static_cast<socklen_t>(host.size()));
+    if(!formatted) return std::nullopt;
+    return std::string(formatted);
+}
+
 // Wipes every string field even when strict request validation rejects the
 // document before individual credential fields can be moved out of it.
 struct CredentialDocument {
@@ -2119,18 +2155,14 @@ private:
         if(!valid_credentials) {
             return make_error(400, "invalid login request");
         }
-        const auto now = std::chrono::steady_clock::now();
-        {
-            std::scoped_lock lock(login_mutex_);
-            if(now < next_login_attempt_) {
-                return make_error(429, "login rate limit exceeded");
-            }
-            next_login_attempt_ = now + std::chrono::milliseconds(750);
-        }
         std::optional<std::string_view> new_password;
         if(credentials.new_password) new_password = *credentials.new_password;
+        const auto client_address = numeric_client_address(connection);
         const auto authenticated = monitor_.login_administrator(
-            credentials.administrator, credentials.password, new_password);
+            credentials.administrator,
+            credentials.password,
+            new_password,
+            client_address);
         if(!authenticated.transport_ok) {
             return make_error(502, "Smithproxy administrator authentication unavailable");
         }
@@ -3433,8 +3465,6 @@ private:
     OperationalEventStore operational_events_;
     AuditStore audit_;
     std::shared_ptr<AdminSessionStore> admin_sessions_;
-    std::mutex login_mutex_;
-    std::chrono::steady_clock::time_point next_login_attempt_{};
 };
 
 } // namespace

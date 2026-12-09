@@ -799,7 +799,8 @@ AdministratorApiResponse SmithproxyMonitor::administrator_api(
 AdministratorLoginResponse SmithproxyMonitor::login_administrator(
     const std::string_view administrator,
     const std::string_view password,
-    const std::optional<std::string_view> new_password) const {
+    const std::optional<std::string_view> new_password,
+    const std::optional<std::string_view> client_address) const {
     if(!config_ || !config_enabled_) return {};
 
     std::unique_ptr<CURL, CurlCleanup> curl(curl_easy_init());
@@ -818,6 +819,16 @@ AdministratorLoginResponse SmithproxyMonitor::login_administrator(
     if(!updated_headers) {
         curl_slist_free_all(raw_headers);
         return {};
+    }
+    raw_headers = updated_headers;
+    if(client_address) {
+        const auto forwarded_address =
+            "X-Smithproxy-GUI-Client-Address: " + std::string(*client_address);
+        updated_headers = curl_slist_append(raw_headers, forwarded_address.c_str());
+        if(!updated_headers) {
+            curl_slist_free_all(raw_headers);
+            return {};
+        }
     }
     std::unique_ptr<curl_slist, HeaderCleanup> headers(updated_headers);
     std::unique_ptr<char, CurlStringCleanup> encoded_administrator(

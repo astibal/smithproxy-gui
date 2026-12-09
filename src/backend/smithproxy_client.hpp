@@ -147,7 +147,8 @@ public:
     [[nodiscard]] AdministratorLoginResponse login_administrator(
         std::string_view administrator,
         std::string_view password,
-        std::optional<std::string_view> new_password = std::nullopt) const;
+        std::optional<std::string_view> new_password = std::nullopt,
+        std::optional<std::string_view> client_address = std::nullopt) const;
     [[nodiscard]] bool logout_administrator(
         std::string_view access_token) const;
     [[nodiscard]] bool administrator_session_current(
