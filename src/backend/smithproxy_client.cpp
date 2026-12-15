@@ -715,10 +715,19 @@ AdministratorApiResponse SmithproxyMonitor::administrator_api(
         path == "/api/admin/administrators/password";
     const bool change_enabled = method == "PATCH" &&
         path == "/api/admin/administrators/enabled";
+    const bool change_authorized_keys = method == "PUT" &&
+        path == "/api/admin/administrators/authorized-keys";
+    const bool change_password_authentication = method == "PATCH" &&
+        path == "/api/admin/administrators/password-authentication";
     const bool cli_ticket = method == "POST" &&
         path == "/api/admin/cli-ticket";
+
+    // Keep the backend proxy fail-closed: only explicitly modelled Core admin
+    // operations may cross this authenticated transport helper.
     const bool allowed = inventory || create_or_remove ||
-        change_password || change_enabled || cli_ticket;
+        change_password || change_enabled || change_authorized_keys ||
+        change_password_authentication || cli_ticket;
+
     if(!allowed || path.find_first_of("\r\n") != std::string_view::npos)
         return {};
 

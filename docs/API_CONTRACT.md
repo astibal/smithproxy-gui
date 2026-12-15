@@ -279,6 +279,8 @@ GET  /api/v1/admin/administrators
 POST /api/v1/admin/administrators/create
 POST /api/v1/admin/administrators/password
 POST /api/v1/admin/administrators/enabled
+POST /api/v1/admin/administrators/authorized-keys
+POST /api/v1/admin/administrators/password-authentication
 POST /api/v1/admin/administrators/remove
 GET  /api/v1/config/archive
 GET  /api/v1/config/archive/download?version=current|previous

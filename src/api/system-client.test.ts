@@ -251,8 +251,10 @@ describe('SystemClient', () => {
       {
         state: 'ready', revision, content_hash: contentHash, restart_required: false,
         administrators: [
-          {name: 'security-admin', enabled: true},
-          {name: 'disabled-admin', enabled: false},
+          {name: 'security-admin', enabled: true, password_authentication: true,
+            authorized_keys: ['ssh-ed25519 AAAA test@host']},
+          {name: 'disabled-admin', enabled: false, password_authentication: false,
+            authorized_keys: ['ssh-ed25519 BBBB backup@host']},
         ],
       },
       {state: 'created', administrator: 'operations-admin', revision,
@@ -260,6 +262,10 @@ describe('SystemClient', () => {
       {state: 'password_changed', administrator: 'operations-admin', revision,
         content_hash: contentHash, changed: true, restart_required: false},
       {state: 'enabled_changed', administrator: 'operations-admin', revision,
+        content_hash: contentHash, changed: true, restart_required: false},
+      {state: 'authorized_keys_changed', administrator: 'operations-admin', revision,
+        content_hash: contentHash, changed: true, restart_required: false},
+      {state: 'password_authentication_changed', administrator: 'operations-admin', revision,
         content_hash: contentHash, changed: true, restart_required: false},
       {state: 'removed', administrator: 'operations-admin', revision,
         content_hash: contentHash, changed: true, restart_required: false},
@@ -270,8 +276,10 @@ describe('SystemClient', () => {
     await expect(client.administratorInventory()).resolves.toMatchObject({
       revision, contentHash,
       administrators: [
-        {name: 'security-admin', enabled: true},
-        {name: 'disabled-admin', enabled: false},
+        {name: 'security-admin', enabled: true, passwordAuthentication: true,
+          authorizedKeys: ['ssh-ed25519 AAAA test@host']},
+        {name: 'disabled-admin', enabled: false, passwordAuthentication: false,
+          authorizedKeys: ['ssh-ed25519 BBBB backup@host']},
       ],
     });
     await expect(client.createAdministrator(
@@ -283,12 +291,18 @@ describe('SystemClient', () => {
     await expect(client.setAdministratorEnabled(
       'operations-admin', false, revision, contentHash,
     )).resolves.toMatchObject({state: 'enabled_changed'});
+    await expect(client.setAdministratorAuthorizedKeys(
+      'operations-admin', ['ssh-ed25519 CCCC operations@host'], revision, contentHash,
+    )).resolves.toMatchObject({state: 'authorized_keys_changed'});
+    await expect(client.setAdministratorPasswordAuthentication(
+      'operations-admin', false, revision, contentHash,
+    )).resolves.toMatchObject({state: 'password_authentication_changed'});
     await expect(client.removeAdministrator(
       'operations-admin', revision, contentHash,
     )).resolves.toMatchObject({state: 'removed'});
     expect(fetcher).toHaveBeenNthCalledWith(
       1, '/api/v1/admin/administrators', expect.objectContaining({credentials: 'same-origin'}));
-    for (let index = 2; index <= 5; index += 1) {
+    for (let index = 2; index <= 7; index += 1) {
       expect(fetcher).toHaveBeenNthCalledWith(
         index, expect.stringContaining('/api/v1/admin/administrators/'),
         expect.objectContaining({

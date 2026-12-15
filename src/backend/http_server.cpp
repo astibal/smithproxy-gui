@@ -888,6 +888,8 @@ private:
             *relative != "/api/v1/admin/administrators/create" &&
             *relative != "/api/v1/admin/administrators/password" &&
             *relative != "/api/v1/admin/administrators/enabled" &&
+            *relative != "/api/v1/admin/administrators/authorized-keys" &&
+            *relative != "/api/v1/admin/administrators/password-authentication" &&
             *relative != "/api/v1/admin/administrators/remove" &&
             *relative != "/api/v1/auth/logout") {
             return relative->starts_with("/api/")
@@ -1908,6 +1910,43 @@ private:
             }
             method = "PATCH";
             path = "/api/admin/administrators/enabled";
+            request = {{"name", name}, {"enabled", document["enabled"]}};
+        }
+        else if(route == "/api/v1/admin/administrators/authorized-keys") {
+            // Bound the browser payload before forwarding it. Core still owns
+            // OpenSSH syntax validation and the authoritative account rules.
+            const bool valid_keys = document.size() == 2U &&
+                document.contains("authorized_keys") &&
+                document["authorized_keys"].is_array() &&
+                document["authorized_keys"].size() <= 32U &&
+                std::all_of(
+                    document["authorized_keys"].begin(),
+                    document["authorized_keys"].end(),
+                    [](const nlohmann::json& key) {
+                        return key.is_string() &&
+                            key.get_ref<const std::string&>().size() <= 4096U;
+                    });
+
+            if(!valid_keys) {
+                return {400, "application/json; charset=utf-8",
+                        "{\"error\":\"invalid administrator authorized keys\"}"};
+            }
+
+            method = "PUT";
+            path = "/api/admin/administrators/authorized-keys";
+            request = {{"name", name}, {"authorized_keys", document["authorized_keys"]}};
+        }
+        else if(route == "/api/v1/admin/administrators/password-authentication") {
+            const bool valid_enabled = document.size() == 2U &&
+                document.contains("enabled") && document["enabled"].is_boolean();
+
+            if(!valid_enabled) {
+                return {400, "application/json; charset=utf-8",
+                        "{\"error\":\"invalid password authentication state\"}"};
+            }
+
+            method = "PATCH";
+            path = "/api/admin/administrators/password-authentication";
             request = {{"name", name}, {"enabled", document["enabled"]}};
         }
         else if(route == "/api/v1/admin/administrators/remove" &&

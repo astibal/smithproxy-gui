@@ -166,6 +166,8 @@ export interface GuiConfiguration {
 export interface AdministratorRecord {
   name: string;
   enabled: boolean;
+  passwordAuthentication: boolean;
+  authorizedKeys: ReadonlyArray<string>;
 }
 
 export interface AdministratorInventory {
@@ -176,7 +178,8 @@ export interface AdministratorInventory {
 }
 
 export interface AdministratorMutation {
-  state: 'created' | 'password_changed' | 'enabled_changed' | 'removed';
+  state: 'created' | 'password_changed' | 'enabled_changed' |
+    'authorized_keys_changed' | 'password_authentication_changed' | 'removed';
   administrator: string;
   revision: string;
   contentHash: string;
@@ -1399,11 +1402,22 @@ function parseAdministratorInventory(value: unknown): AdministratorInventory {
     throw new Error('Invalid administrator inventory.');
   }
   const administrators = value.administrators.map(item => {
+    // Treat Core inventory as untrusted input even though the backend-to-Core
+    // channel is authenticated. The browser only receives bounded key data.
     if (!isObject(item) || !validAdministratorName(item.name) ||
-        typeof item.enabled !== 'boolean') {
+        typeof item.enabled !== 'boolean' ||
+        typeof item.password_authentication !== 'boolean' ||
+        !Array.isArray(item.authorized_keys) || item.authorized_keys.length > 32 ||
+        !item.authorized_keys.every(key => typeof key === 'string' && key.length <= 4096)) {
       throw new Error('Invalid administrator inventory entry.');
     }
-    return {name: item.name, enabled: item.enabled};
+
+    return {
+      name: item.name,
+      enabled: item.enabled,
+      passwordAuthentication: item.password_authentication,
+      authorizedKeys: item.authorized_keys as ReadonlyArray<string>,
+    };
   });
   if (new Set(administrators.map(item => item.name)).size !== administrators.length) {
     throw new Error('Duplicate administrator inventory entry.');
@@ -1420,7 +1434,10 @@ function parseAdministratorMutation(
   value: unknown,
   expectedAdministrator: string,
 ): AdministratorMutation {
-  const validStates = new Set(['created', 'password_changed', 'enabled_changed', 'removed']);
+  const validStates = new Set([
+    'created', 'password_changed', 'enabled_changed', 'authorized_keys_changed',
+    'password_authentication_changed', 'removed',
+  ]);
   if (!isObject(value) || typeof value.state !== 'string' || !validStates.has(value.state) ||
       value.administrator !== expectedAdministrator || typeof value.changed !== 'boolean' ||
       typeof value.restart_required !== 'boolean') {
@@ -2015,6 +2032,30 @@ export class SystemClient {
       'enabled', {name, enabled}, name, expectedRevision, contentHash);
   }
 
+  async setAdministratorAuthorizedKeys(
+    name: string, authorizedKeys: ReadonlyArray<string>,
+    expectedRevision: string, contentHash: string,
+  ): Promise<AdministratorMutation> {
+    if (!validAdministratorName(name) || authorizedKeys.length > 32 ||
+        !authorizedKeys.every(key => key.length > 0 && key.length <= 4096)) {
+      throw new Error('Invalid administrator authorized keys.');
+    }
+
+    return await this.#administratorMutation(
+      'authorized-keys', {name, authorized_keys: authorizedKeys},
+      name, expectedRevision, contentHash);
+  }
+
+  async setAdministratorPasswordAuthentication(
+    name: string, enabled: boolean, expectedRevision: string, contentHash: string,
+  ): Promise<AdministratorMutation> {
+    if (!validAdministratorName(name)) throw new Error('Invalid administrator name.');
+
+    return await this.#administratorMutation(
+      'password-authentication', {name, enabled},
+      name, expectedRevision, contentHash);
+  }
+
   async removeAdministrator(
     name: string, expectedRevision: string, contentHash: string,
   ): Promise<AdministratorMutation> {
@@ -2259,7 +2300,8 @@ export class SystemClient {
   }
 
   async #administratorMutation(
-    operation: 'create' | 'password' | 'enabled' | 'remove',
+    operation: 'create' | 'password' | 'enabled' | 'authorized-keys' |
+      'password-authentication' | 'remove',
     body: Readonly<Record<string, unknown>>,
     expectedAdministrator: string,
     expectedRevision: string,

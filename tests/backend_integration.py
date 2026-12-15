@@ -177,8 +177,10 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
     gui_resource_status = 200
     published_gui_resource = None
     administrators = {
-        "security-admin": {"password": "correct horse battery staple", "enabled": True},
-        "disabled-admin": {"password": "disabled administrator password", "enabled": False},
+        "security-admin": {"password": "correct horse battery staple", "enabled": True,
+                           "password_authentication": True, "authorized_keys": []},
+        "disabled-admin": {"password": "disabled administrator password", "enabled": False,
+                           "password_authentication": True, "authorized_keys": []},
     }
     administrator_sessions = {}
     administrator_session_sequence = 0
@@ -399,7 +401,9 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
                 },
                 "pam_login_available": False,
                 "administrators": [
-                    {"name": name, "enabled": record["enabled"]}
+                    {"name": name, "enabled": record["enabled"],
+                     "password_authentication": record["password_authentication"],
+                     "authorized_keys": record["authorized_keys"]}
                     for name, record in FakeSmithproxy.administrators.items()
                 ],
             }).encode())
@@ -603,11 +607,16 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
         name = document["name"]
         if state == "created":
             FakeSmithproxy.administrators[name] = {
-                "password": document["password"], "enabled": True}
+                "password": document["password"], "enabled": True,
+                "password_authentication": True, "authorized_keys": []}
         elif state == "password_changed":
             FakeSmithproxy.administrators[name]["password"] = document["password"]
         elif state == "enabled_changed":
             FakeSmithproxy.administrators[name]["enabled"] = document["enabled"]
+        elif state == "authorized_keys_changed":
+            FakeSmithproxy.administrators[name]["authorized_keys"] = document["authorized_keys"]
+        elif state == "password_authentication_changed":
+            FakeSmithproxy.administrators[name]["password_authentication"] = document["enabled"]
         elif state == "removed":
             FakeSmithproxy.administrators.pop(name, None)
         if state in {"password_changed", "enabled_changed", "removed"}:
@@ -746,6 +755,12 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
                 {"name": "operations-admin", "password": "rotated secure password"},
                 "password_changed")
             return
+        if self.path == "/api/admin/administrators/authorized-keys":
+            self.administrator_mutation(
+                {"name": "operations-admin", "authorized_keys": [
+                    "ssh-ed25519 AAAA operations@host"]},
+                "authorized_keys_changed")
+            return
         if self.path != "/api/config/archive/resource?path=gui.cfg":
             self.send_error(404)
             return
@@ -771,6 +786,11 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
             self.administrator_mutation(
                 {"name": "operations-admin", "enabled": False},
                 "enabled_changed")
+            return
+        if self.path == "/api/admin/administrators/password-authentication":
+            self.administrator_mutation(
+                {"name": "operations-admin", "enabled": False},
+                "password_authentication_changed")
             return
         self.send_error(404)
 
@@ -1027,10 +1047,13 @@ def main() -> int:
         FakeSmithproxy.gui_resource_status = 200
         FakeSmithproxy.administrators = {
             "security-admin": {
-                "password": "correct horse battery staple", "enabled": True},
+                "password": "correct horse battery staple", "enabled": True,
+                "password_authentication": True, "authorized_keys": []},
             "disabled-admin": {
-                "password": "disabled administrator password", "enabled": False},
-            "initial-admin": {"password": None, "enabled": True},
+                "password": "disabled administrator password", "enabled": False,
+                "password_authentication": True, "authorized_keys": []},
+            "initial-admin": {"password": None, "enabled": True,
+                              "password_authentication": True, "authorized_keys": []},
         }
         FakeSmithproxy.administrator_sessions = {}
 
@@ -1576,8 +1599,10 @@ def main() -> int:
                 },
                 "pam_login_available": False,
                 "administrators": [
-                    {"name": "security-admin", "enabled": True},
-                    {"name": "disabled-admin", "enabled": False},
+                    {"name": "security-admin", "enabled": True,
+                     "password_authentication": True, "authorized_keys": []},
+                    {"name": "disabled-admin", "enabled": False,
+                     "password_authentication": True, "authorized_keys": []},
                 ],
             }
             assert FakeSmithproxy.api_key == secret
@@ -1600,6 +1625,10 @@ def main() -> int:
                  "password_changed"),
                 ("enabled", {"name": "operations-admin", "enabled": False},
                  "enabled_changed"),
+                ("authorized-keys", {"name": "operations-admin", "authorized_keys": [
+                    "ssh-ed25519 AAAA operations@host"]}, "authorized_keys_changed"),
+                ("password-authentication", {"name": "operations-admin", "enabled": False},
+                 "password_authentication_changed"),
                 ("remove", {"name": "operations-admin"}, "removed"),
             )
             for operation, payload, expected_state in administrator_mutations:
