@@ -42,6 +42,7 @@ import {
   guiBootstrapConfigurationIssue,
   type ArchiveInventory,
   type AdministratorInventory,
+  type AdministratorRecord,
   type ArchiveRestore,
   type ArchiveValidation,
   type AlertSnapshot,
@@ -538,6 +539,11 @@ interface AdministratorEditor {
   confirmation: string;
 }
 
+interface AdministratorKeysEditor {
+  name: string;
+  authorizedKeys: string;
+}
+
 @customElement('smithproxy-gui')
 export class SmithproxyApp extends LitElement {
   @property({reflect: true}) mode: 'standalone' | 'embedded' = 'standalone';
@@ -561,6 +567,7 @@ export class SmithproxyApp extends LitElement {
   @state() private administratorError: string | undefined;
   @state() private administratorSuccess: string | undefined;
   @state() private administratorEditor: AdministratorEditor | undefined;
+  @state() private administratorKeysEditor: AdministratorKeysEditor | undefined;
   @state() private administratorActionArmed: string | undefined;
   @state() private loginAdministratorName = '';
   @state() private loginPassword = '';
@@ -2080,6 +2087,7 @@ export class SmithproxyApp extends LitElement {
     this.administratorInventory = undefined;
     this.administratorInventoryBusy = false;
     this.administratorEditor = undefined;
+    this.administratorKeysEditor = undefined;
     this.administratorActionArmed = undefined;
     this.administratorError = undefined;
     this.administratorSuccess = undefined;
@@ -2492,9 +2500,123 @@ export class SmithproxyApp extends LitElement {
 
   private beginAdministratorEditor(mode: AdministratorEditor['mode'], name = ''): void {
     this.administratorEditor = {mode, name, password: '', confirmation: ''};
+    this.administratorKeysEditor = undefined;
     this.administratorError = undefined;
     this.administratorSuccess = undefined;
     this.administratorActionArmed = undefined;
+  }
+
+  private beginAdministratorKeysEditor(administrator: AdministratorRecord): void {
+    this.administratorKeysEditor = {
+      name: administrator.name,
+      authorizedKeys: administrator.authorizedKeys.join('\n'),
+    };
+    this.administratorEditor = undefined;
+    this.administratorError = undefined;
+    this.administratorSuccess = undefined;
+    this.administratorActionArmed = undefined;
+  }
+
+  /** Replaces the complete OpenSSH key set and honors Core session revocation. */
+  private async saveAdministratorKeys(): Promise<void> {
+    const editor = this.administratorKeysEditor;
+    const inventory = this.administratorInventory;
+    if (!this.systemClient || this.gatewaySession?.authenticated !== true || !editor || !inventory ||
+        this.administratorInventoryBusy) return;
+
+    const authorizedKeys = editor.authorizedKeys.split(/\r?\n/u)
+      .map(key => key.trim()).filter(key => key.length > 0);
+
+    this.administratorInventoryBusy = true;
+    this.administratorError = undefined;
+    this.administratorSuccess = undefined;
+    const accessEpoch = this.administratorAccessEpoch;
+    let reload = false;
+    let reauthenticate = false;
+
+    try {
+      const result = await this.systemClient.setAdministratorAuthorizedKeys(
+        editor.name, authorizedKeys, inventory.revision, inventory.contentHash);
+
+      if (!this.administratorAccessIsCurrent(accessEpoch)) return;
+
+      this.administratorKeysEditor = undefined;
+      this.administratorSuccess = result.changed
+        ? `${editor.name} SSH keys changed; previous sessions were revoked.`
+        : `${editor.name} SSH keys were unchanged.`;
+      reauthenticate = result.changed && editor.name === this.gatewaySession?.administrator;
+      reload = !reauthenticate;
+    } catch (error) {
+      if (!this.administratorAccessIsCurrent(accessEpoch)) return;
+      await this.handleAdministratorMutationFailure(
+        error, 'Administrator SSH key change failed.', accessEpoch,
+      );
+    } finally {
+      if (accessEpoch === this.administratorAccessEpoch) this.administratorInventoryBusy = false;
+    }
+
+    // A changed key set revokes the current Core session. Do not attempt an
+    // inventory reload with a bearer that Core has already invalidated.
+    if (reauthenticate) {
+      await this.logoutAdministrator('SSH keys changed. Sign in again.');
+      return;
+    }
+
+    if (reload) await this.loadAdministratorInventory();
+  }
+
+  /** Toggles native password login without weakening the independent SSH-key path. */
+  private async setCoreAdministratorPasswordAuthentication(
+    name: string, enabled: boolean,
+  ): Promise<void> {
+    const inventory = this.administratorInventory;
+    if (!this.systemClient || this.gatewaySession?.authenticated !== true || !inventory ||
+        this.administratorInventoryBusy) return;
+
+    const actionKey = `password-authentication:${name}`;
+
+    // Disabling a login method is deliberately a two-click destructive action.
+    if (!enabled && this.administratorActionArmed !== actionKey) {
+      this.administratorActionArmed = actionKey;
+      this.administratorError = undefined;
+      this.administratorSuccess = undefined;
+      return;
+    }
+
+    this.administratorInventoryBusy = true;
+    this.administratorError = undefined;
+    this.administratorSuccess = undefined;
+    const accessEpoch = this.administratorAccessEpoch;
+    let reload = false;
+    let reauthenticate = false;
+
+    try {
+      const result = await this.systemClient.setAdministratorPasswordAuthentication(
+        name, enabled, inventory.revision, inventory.contentHash);
+
+      if (!this.administratorAccessIsCurrent(accessEpoch)) return;
+
+      this.administratorActionArmed = undefined;
+      this.administratorSuccess = result.changed
+        ? `${name} password login was ${enabled ? 'enabled' : 'disabled'}.`
+        : `${name} password login was already ${enabled ? 'enabled' : 'disabled'}.`;
+      reauthenticate = result.changed && !enabled && name === this.gatewaySession?.administrator;
+      reload = !reauthenticate;
+    } catch (error) {
+      if (!this.administratorAccessIsCurrent(accessEpoch)) return;
+      await this.handleAdministratorMutationFailure(
+        error, 'Password authentication change failed.', accessEpoch,
+      );
+    } finally {
+      if (accessEpoch === this.administratorAccessEpoch) this.administratorInventoryBusy = false;
+    }
+
+    if (reauthenticate) {
+      await this.logoutAdministrator('Password login disabled. Sign in again using an enabled method.');
+      return;
+    }
+
+    if (reload) await this.loadAdministratorInventory();
   }
 
   /** Reloads authoritative administrator state after an optimistic concurrency conflict. */
@@ -13330,6 +13452,7 @@ export class SmithproxyApp extends LitElement {
   private renderAdministratorCard() {
     const inventory = this.administratorInventory;
     const editor = this.administratorEditor;
+    const keysEditor = this.administratorKeysEditor;
     const enabledCount = inventory?.administrators.filter(item => item.enabled).length ?? 0;
     const editorNameValid = editor !== undefined &&
       /^[A-Za-z0-9._@-]{1,64}$/u.test(editor.name.trim());
@@ -13413,6 +13536,38 @@ export class SmithproxyApp extends LitElement {
               @click=${() => { this.administratorEditor = undefined; }}>Cancel</button>
           </div>
         </form>
+      ` : keysEditor ? html`
+        <form class="archive-resource-editor gui-config-editor"
+          @submit=${(event: SubmitEvent) => {
+            event.preventDefault();
+            void this.saveAdministratorKeys();
+          }}>
+          <label><span>Administrator</span>
+            <input type="text" readonly .value=${keysEditor.name}>
+          </label>
+          <label><span>SSH authorized keys</span>
+            <textarea rows="8" spellcheck="false" autocomplete="off"
+              aria-describedby="administrator-keys-help"
+              .value=${keysEditor.authorizedKeys}
+              @input=${(event: Event) => {
+                const input = event.currentTarget;
+                if (input instanceof HTMLTextAreaElement) {
+                  this.administratorKeysEditor = {
+                    ...keysEditor, authorizedKeys: input.value,
+                  };
+                }
+              }}></textarea>
+            <small id="administrator-keys-help">One OpenSSH public key per line, including an optional comment.
+              At most 32 keys are accepted. Saving replaces the complete list.</small>
+          </label>
+          <div class="archive-actions">
+            <button class="primary" type="submit"
+              ?disabled=${this.administratorInventoryBusy}>Save SSH keys</button>
+            <button class="secondary" type="button"
+              ?disabled=${this.administratorInventoryBusy}
+              @click=${() => { this.administratorKeysEditor = undefined; }}>Cancel</button>
+          </div>
+        </form>
       ` : html`
         ${inventory && inventory.administrators.length > 0 ? html`
           <div class="administrator-list" role="list" aria-label="Configured administrators">
@@ -13427,11 +13582,17 @@ export class SmithproxyApp extends LitElement {
                 : nothing;
             const disableKey = `disable:${administrator.name}`;
             const removeKey = `remove:${administrator.name}`;
+            const passwordAuthenticationKey =
+              `password-authentication:${administrator.name}`;
             return html`<span class="administrator-row" role="listitem">
               <code>${administrator.name}</code>
               <span class="runtime-state ${administrator.enabled ? 'success' : 'warning'}">
                 ● ${administrator.enabled ? 'Enabled' : 'Disabled'}
               </span>
+              <small>${administrator.passwordAuthentication
+                ? 'password login enabled' : 'key-only login'} ·
+                ${administrator.authorizedKeys.length} SSH
+                ${administrator.authorizedKeys.length === 1 ? 'key' : 'keys'}</small>
               ${current ? html`<small>current session · protected from lockout</small>` : nothing}
               ${!current && finalEnabled ? html`
                 <small>final enabled identity · protected from lockout</small>` : nothing}
@@ -13440,6 +13601,34 @@ export class SmithproxyApp extends LitElement {
                 ?disabled=${this.administratorInventoryBusy}
                 @click=${() => this.beginAdministratorEditor('password', administrator.name)}>
                 Change password
+              </button>
+              <button class="secondary" type="button"
+                aria-label=${`Edit SSH keys for ${administrator.name}`}
+                ?disabled=${this.administratorInventoryBusy}
+                @click=${() => this.beginAdministratorKeysEditor(administrator)}>
+                Edit SSH keys
+              </button>
+              <button
+                class=${this.administratorActionArmed === passwordAuthenticationKey
+                  ? 'danger' : 'secondary'}
+                type="button"
+                aria-label=${administrator.passwordAuthentication
+                  ? this.administratorActionArmed === passwordAuthenticationKey
+                    ? `Confirm disable password login for ${administrator.name}`
+                    : `Disable password login for ${administrator.name}`
+                  : `Enable password login for ${administrator.name}`}
+                ?disabled=${this.administratorInventoryBusy ||
+                  (administrator.passwordAuthentication && administrator.authorizedKeys.length === 0)}
+                title=${administrator.passwordAuthentication && administrator.authorizedKeys.length === 0
+                  ? 'Add at least one SSH key before disabling password login.' : nothing}
+                @click=${() => {
+                  void this.setCoreAdministratorPasswordAuthentication(
+                    administrator.name, !administrator.passwordAuthentication);
+                }}>
+                ${administrator.passwordAuthentication
+                  ? this.administratorActionArmed === passwordAuthenticationKey
+                    ? 'Confirm key-only' : 'Use keys only'
+                  : 'Enable password login'}
               </button>
               <button class=${this.administratorActionArmed === disableKey ? 'danger' : 'secondary'}
                 aria-label=${administrator.enabled

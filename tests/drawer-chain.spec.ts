@@ -5973,7 +5973,8 @@ test('discards late archive, GUI, and administrator configuration after access r
       state: 'ready', revision, content_hash: archiveHash,
       restart_required: false,
       authentication: {socket_enabled: true, socket_path: '/run/smithproxy/admin-auth.sock'},
-      administrators: [{name: 'late-administrator', enabled: true}],
+      administrators: [{name: 'late-administrator', enabled: true,
+        password_authentication: true, authorized_keys: []}],
     }});
   });
   await page.goto('/');
@@ -7511,8 +7512,10 @@ test('manages Core-owned administrators independently from GUI service settings'
   const revision = `sha256:${'2'.repeat(64)}`;
   const archiveHash = `sha256:${'a'.repeat(64)}`;
   let administrators = [
-    {name: 'security-admin', enabled: true},
-    {name: 'operations-admin', enabled: true},
+    {name: 'security-admin', enabled: true, password_authentication: true,
+      authorized_keys: [] as string[]},
+    {name: 'operations-admin', enabled: true, password_authentication: true,
+      authorized_keys: [] as string[]},
   ];
   const mutations: Array<{path: string; body: unknown}> = [];
   const state: MockState = {
@@ -7540,7 +7543,9 @@ test('manages Core-owned administrators independently from GUI service settings'
   }}));
   await page.route('**/api/v1/admin/administrators/**', async route => {
     const path = new URL(route.request().url()).pathname;
-    const body = route.request().postDataJSON() as {name: string; enabled?: boolean};
+    const body = route.request().postDataJSON() as {
+      name: string; enabled?: boolean; authorized_keys?: string[];
+    };
     mutations.push({path, body});
     expect(route.request().headers()['x-smithproxy-expected-revision']).toBe(revision);
     expect(route.request().headers()['x-smithproxy-archive-sha256']).toBe(archiveHash);
@@ -7549,6 +7554,24 @@ test('manages Core-owned administrators independently from GUI service settings'
         ? {...item, enabled: body.enabled ?? item.enabled} : item);
       await route.fulfill({json: {
         state: 'enabled_changed', administrator: body.name, changed: true,
+        revision, content_hash: archiveHash, restart_required: false,
+      }});
+      return;
+    }
+    if (path.endsWith('/authorized-keys')) {
+      administrators = administrators.map(item => item.name === body.name
+        ? {...item, authorized_keys: body.authorized_keys ?? item.authorized_keys} : item);
+      await route.fulfill({json: {
+        state: 'authorized_keys_changed', administrator: body.name, changed: true,
+        revision, content_hash: archiveHash, restart_required: false,
+      }});
+      return;
+    }
+    if (path.endsWith('/password-authentication')) {
+      administrators = administrators.map(item => item.name === body.name
+        ? {...item, password_authentication: body.enabled ?? item.password_authentication} : item);
+      await route.fulfill({json: {
+        state: 'password_authentication_changed', administrator: body.name, changed: true,
         revision, content_hash: archiveHash, restart_required: false,
       }});
       return;
@@ -7590,6 +7613,24 @@ test('manages Core-owned administrators independently from GUI service settings'
   await expect(card.getByRole('button', {name: 'Disable security-admin'})).toBeDisabled();
   await expect(card.getByRole('button', {name: 'Remove security-admin'})).toBeDisabled();
   await expect(card).toContainText('current session · protected from lockout');
+  await card.getByRole('button', {name: 'Edit SSH keys for operations-admin'}).click();
+  await card.getByLabel('SSH authorized keys').fill(
+    'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMSbCxvjqfJdrGJXrJ7rAF/rLnd6PhPkzxGfYOwPp2D/ operations@host',
+  );
+  await card.getByRole('button', {name: 'Save SSH keys'}).click();
+  await expect.poll(() => mutations.at(-1)).toEqual({
+    path: '/api/v1/admin/administrators/authorized-keys',
+    body: {name: 'operations-admin', authorized_keys: [
+      'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMSbCxvjqfJdrGJXrJ7rAF/rLnd6PhPkzxGfYOwPp2D/ operations@host',
+    ]},
+  });
+  await card.getByRole('button', {name: 'Disable password login for operations-admin'}).click();
+  await card.getByRole('button', {name: 'Confirm disable password login for operations-admin'}).click();
+  await expect.poll(() => mutations.at(-1)).toEqual({
+    path: '/api/v1/admin/administrators/password-authentication',
+    body: {name: 'operations-admin', enabled: false},
+  });
+  await expect(card).toContainText('key-only login');
   await card.getByRole('button', {name: 'Disable operations-admin'}).click();
   await card.getByRole('button', {name: 'Confirm disable operations-admin'}).click();
   await expect.poll(() => mutations.at(-1)).toEqual({
@@ -7633,7 +7674,8 @@ test('protects the final enabled administrator in gateway mode', async ({page}) 
     state: 'ready', revision, content_hash: archiveHash,
     restart_required: false,
     authentication: {socket_enabled: true, socket_path: '/run/smithproxy/admin-auth.sock'},
-    administrators: [{name: 'security-admin', enabled: true}],
+    administrators: [{name: 'security-admin', enabled: true,
+      password_authentication: true, authorized_keys: []}],
   }}));
 
   await page.goto('/');
@@ -7665,8 +7707,10 @@ test('keeps administrator management independent from configuration read access'
     restart_required: false,
     authentication: {socket_enabled: true, socket_path: '/run/smithproxy/admin-auth.sock'},
     administrators: [
-      {name: 'security-admin', enabled: true},
-      {name: 'operations-admin', enabled: true},
+      {name: 'security-admin', enabled: true,
+        password_authentication: true, authorized_keys: []},
+      {name: 'operations-admin', enabled: true,
+        password_authentication: true, authorized_keys: []},
     ],
   }}));
   await page.route('**/api/v1/admin/administrators/create', async route => {
@@ -7717,8 +7761,10 @@ test('reloads administrator inventory after a concurrent mutation conflict', asy
       content_hash: archiveHash, restart_required: false,
       authentication: {socket_enabled: true, socket_path: '/run/smithproxy/admin-auth.sock'},
       administrators: [
-        {name: 'security-admin', enabled: true},
-        {name: 'operations-admin', enabled: !concurrent},
+        {name: 'security-admin', enabled: true,
+          password_authentication: true, authorized_keys: []},
+        {name: 'operations-admin', enabled: !concurrent,
+          password_authentication: true, authorized_keys: []},
       ],
     }});
   });
