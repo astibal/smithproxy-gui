@@ -4578,14 +4578,14 @@ export class SmithproxyApp extends LitElement {
   /** Build the same config-tree navigation an administrator would type manually. */
   private cliCommandsForDrawer(entry: DrawerEntry): ReadonlyArray<string> | undefined {
     if (this.drawerStartsEditable(entry)) return undefined;
-    if (entry.kind === 'settings') return ['configure terminal', 'edit settings'];
-    if (entry.kind === 'networking') return ['configure terminal', 'edit networking'];
-    if (entry.kind === 'captures') return ['configure terminal', 'edit captures'];
+    if (entry.kind === 'settings') return ['configure engine', 'edit settings'];
+    if (entry.kind === 'networking') return ['configure engine', 'edit networking'];
+    if (entry.kind === 'captures') return ['configure engine', 'edit captures'];
     const prefix = this.originPrefix(entry);
     if (!prefix) return undefined;
     const segments = [...prefix.matchAll(/([A-Za-z][A-Za-z0-9_]*)\.\[(\d+)\]\./gu)];
     if (segments.length === 0) return undefined;
-    const commands = ['configure terminal'];
+    const commands = ['configure engine'];
     for (const [, section, index] of segments) {
       commands.push(`edit ${section}`, `edit [${index}]`);
     }

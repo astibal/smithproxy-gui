@@ -1222,7 +1222,7 @@ test('offers the slide-out CLI only when a real broker capability is available',
   await expect(objectConsole).toBeVisible();
   await expect(objectConsole.getByLabel('Interactive Smithproxy terminal')).toBeVisible();
   await expect.poll(() => cliInputs.at(-1)?.toString())
-    .toBe('configure terminal\redit policy\redit [0]\r');
+    .toBe('configure engine\redit policy\redit [0]\r');
 
   // Reopening an object creates a new isolated CLI session and cannot reuse
   // a location left behind in either the global or previous object console.
@@ -1231,7 +1231,7 @@ test('offers the slide-out CLI only when a real broker capability is available',
   await editor.getByRole('button', {name: 'Open object in CLI'}).click();
   await expect.poll(() => cliConnections).toBe(2);
   await expect.poll(() => cliInputs.length).toBe(2);
-  expect(cliInputs.at(-1)?.toString()).toBe('configure terminal\redit policy\redit [0]\r');
+  expect(cliInputs.at(-1)?.toString()).toBe('configure engine\redit policy\redit [0]\r');
 });
 
 test('reconnects the CLI after the broker closes a session', async ({page}) => {
