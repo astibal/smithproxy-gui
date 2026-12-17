@@ -5,15 +5,12 @@ import {
   navigationIcons,
   networkNavigation,
   objectNavigation,
-  profileObjectNavigation,
-  securityObjectNavigation,
   systemNavigation,
   type LogsView,
   type MonitoringView,
   type NetworkView,
   type ObjectKindFilter,
   type PrimaryNavigationItem,
-  type ProfileObjectFilter,
   type SecurityObjectFilter,
   type SystemView,
 } from '../app/navigation';
@@ -26,21 +23,16 @@ export interface SidebarNavigationViewModel {
   expanded: Readonly<Record<ExpandableNavigationItem, boolean>>;
   networkView: NetworkView;
   objectKindFilter: ObjectKindFilter;
-  profileObjectFilter: ProfileObjectFilter;
   securityObjectFilter: SecurityObjectFilter;
   monitoringView: MonitoringView;
   logsView: LogsView;
   systemView: SystemView;
   badge(item: PrimaryNavigationItem): string | undefined;
   objectCount(category: (typeof objectNavigation)[number]): string | undefined;
-  profileCount(kind: ProfileObjectFilter): string;
-  signatureCount(kind: SecurityObjectFilter): string;
   selectPrimary(item: PrimaryNavigationItem): void;
   selectPolicyRules(): void;
   selectNetwork(kind: NetworkView): void;
   selectObject(kind: ObjectKindFilter, securityFilter?: SecurityObjectFilter): void;
-  selectProfile(kind: ProfileObjectFilter): void;
-  selectSecurity(kind: SecurityObjectFilter): void;
   selectMonitoring(kind: MonitoringView): void;
   selectLogs(kind: LogsView): void;
   selectSystem(kind: SystemView): void;
@@ -109,33 +101,6 @@ export function renderSidebarNavigation(model: SidebarNavigationViewModel): Temp
                       <span class="nav-count" aria-hidden="true">${model.objectCount(category)}</span>
                     ` : nothing}
                   </button>
-                  ${category.kind === 'profile' && model.activeSection === 'Objects' &&
-                    model.objectKindFilter === 'profile' ? html`
-                    <div class="nested-subnav" role="group" aria-label="Profile categories">
-                      ${profileObjectNavigation.map(profile => html`<button type="button"
-                        title=${profile.label}
-                        aria-current=${model.profileObjectFilter === profile.kind ? 'page' : nothing}
-                        @click=${() => model.selectProfile(profile.kind)}>
-                        <span class="nav-icon nested-nav-icon" data-kind=${profile.kind} aria-hidden="true"></span>
-                        <span class="nav-label">${profile.label}</span>
-                        <span class="nav-count" aria-hidden="true">${model.profileCount(profile.kind)}</span>
-                      </button>`)}
-                    </div>
-                  ` : nothing}
-                  ${category.kind === 'security' && category.securityFilter === 'signatures' &&
-                    model.activeSection === 'Objects' && model.objectKindFilter === 'security' &&
-                    model.securityObjectFilter !== 'trust' ? html`
-                    <div class="nested-subnav" role="group" aria-label="Signature categories">
-                      ${securityObjectNavigation.map(security => html`<button type="button"
-                        title=${security.label}
-                        aria-current=${model.securityObjectFilter === security.kind ? 'page' : nothing}
-                        @click=${() => model.selectSecurity(security.kind)}>
-                        <span class="nav-icon nested-nav-icon" data-kind=${security.kind} aria-hidden="true"></span>
-                        <span class="nav-label">${security.label}</span>
-                        <span class="nav-count" aria-hidden="true">${model.signatureCount(security.kind)}</span>
-                      </button>`)}
-                    </div>
-                  ` : nothing}
                 `)}
               </div>
             ` : nothing}

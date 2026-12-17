@@ -6112,7 +6112,7 @@ test('opens real operational views from dashboard runtime metrics', async ({page
   await expect(page.getByRole('table', {name: 'Configured ingress modes'})).toBeVisible();
 });
 
-test('opens focused profile, trust, and signature views from shallow object navigation', async ({page}) => {
+test('opens focused profile, trust, and signature views without nested sidebar navigation', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
   await page.goto('/');
   await page.getByRole('button', {name: 'Objects', exact: true}).click();
@@ -6133,7 +6133,7 @@ test('opens focused profile, trust, and signature views from shallow object navi
   await expect(page.getByRole('group', {name: 'Trust', exact: true})).not.toContainText('smtp/starttls');
 
   await page.getByRole('button', {name: 'Signatures', exact: true}).click();
-  const security = page.getByRole('group', {name: 'Signature categories'});
+  const security = page.getByRole('group', {name: 'Security categories'});
   await expect(page.getByRole('group', {name: 'All signatures'})).toContainText('smtp/starttls');
   await expect(page.getByRole('group', {name: 'All signatures'}))
     .not.toContainText('Certificate authority');
@@ -6145,7 +6145,7 @@ test('opens focused profile, trust, and signature views from shallow object navi
   await expectNoWcagViolations(page);
 });
 
-test('keeps nested object navigation distinguishable on a narrow viewport', async ({page}) => {
+test('keeps profile and signature filters in the content view on a narrow viewport', async ({page}) => {
   await page.setViewportSize({width: 390, height: 844});
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
   await page.goto('/');
@@ -6156,19 +6156,13 @@ test('keeps nested object navigation distinguishable on a narrow viewport', asyn
 
   const profiles = page.getByRole('group', {name: 'Profile categories'});
   await expect(profiles).toBeVisible();
-  await expect(profiles.getByRole('button', {name: 'TLS', exact: true}).locator('.nested-nav-icon'))
-    .toHaveAttribute('data-kind', 'tls');
-  await expect(profiles.getByRole('button', {name: 'Content', exact: true}).locator('.nested-nav-icon'))
-    .toHaveAttribute('data-kind', 'content');
+  await expect(categories.getByRole('group', {name: 'Profile categories'})).toHaveCount(0);
   await profiles.getByRole('button', {name: 'TLS', exact: true}).click();
   await expect(page.getByRole('heading', {level: 1, name: 'TLS profiles'})).toBeVisible();
 
   await categories.getByRole('button', {name: 'Signatures', exact: true}).click();
-  const signatures = page.getByRole('group', {name: 'Signature categories'});
-  await expect(signatures.getByRole('button', {name: 'STARTTLS signatures'}).locator('.nested-nav-icon'))
-    .toHaveAttribute('data-kind', 'starttls');
-  await expect(signatures.getByRole('button', {name: 'Detection signatures'}).locator('.nested-nav-icon'))
-    .toHaveAttribute('data-kind', 'detection');
+  const signatures = page.getByRole('group', {name: 'Security categories'});
+  await expect(categories.getByRole('group', {name: 'Security categories'})).toHaveCount(0);
   await signatures.getByRole('button', {name: 'STARTTLS signatures'}).click();
   await expect(page.getByRole('heading', {level: 1, name: 'STARTTLS signatures'})).toBeVisible();
   await expectNoWcagViolations(page);

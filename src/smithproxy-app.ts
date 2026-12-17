@@ -103,6 +103,8 @@ import {smithproxyAppStyles} from './app/smithproxy-app.styles';
 import {
   navigation,
   objectNavigation,
+  profileObjectNavigation,
+  securityFilterNavigation,
   securityObjectNavigation,
   sectionDescriptions,
   settingsEditorSections,
@@ -10534,6 +10536,30 @@ export class SmithproxyApp extends LitElement {
               }}>${label} <small>${count.toLocaleString()}</small></button>
           `)}
         </div>
+        ${this.objectKindFilter === 'profile' ? html`
+          <div class="inventory-tabs inventory-subtabs" role="group" aria-label="Profile categories">
+            ${profileObjectNavigation.map(profile => html`
+              <button type="button" aria-pressed=${this.profileObjectFilter === profile.kind}
+                @click=${() => {
+                  this.profileObjectFilter = profile.kind;
+                  this.objectBulkMessage = undefined;
+                  this.objectBulkDeleteConfirmation = undefined;
+                }}>${profile.label}</button>
+            `)}
+          </div>
+        ` : nothing}
+        ${this.objectKindFilter === 'security' ? html`
+          <div class="inventory-tabs inventory-subtabs" role="group" aria-label="Security categories">
+            ${securityFilterNavigation.map(security => html`
+              <button type="button" aria-pressed=${this.securityObjectFilter === security.kind}
+                @click=${() => {
+                  this.securityObjectFilter = security.kind;
+                  this.objectBulkMessage = undefined;
+                  this.objectBulkDeleteConfirmation = undefined;
+                }}>${security.label}</button>
+            `)}
+          </div>
+        ` : nothing}
         <div class="list-filters" role="search" aria-label="Filter configuration objects">
           ${this.objectKindFilter === 'address' ? html`
             <button class="primary object-create-button" type="button" aria-label="New address"
@@ -17145,16 +17171,6 @@ export class SmithproxyApp extends LitElement {
       if (category.securityFilter === 'trust') return trustCount.toLocaleString();
       return signatureCount.toLocaleString();
     };
-    const profileNavigationCount = (kind: ProfileObjectFilter): string => {
-      if (kind === 'all') return profileCount.toLocaleString();
-      const live = this.snapshot?.profiles.filter(profile => profile.type === kind).length ?? 0;
-      return effectiveCount(live, [profileCreateCollections[kind]]).toLocaleString();
-    };
-    const signatureNavigationCount = (kind: SecurityObjectFilter): string => {
-      if (kind === 'signatures') return signatureCount.toLocaleString();
-      const live = this.snapshot?.securityAssets?.signatures.filter(signature => signature.kind === kind).length ?? 0;
-      return effectiveCount(live, [`${kind}_signatures`]).toLocaleString();
-    };
     // Draft is a global configuration workspace, not a child of whichever
     // object type happened to produce its first pending operation.
     const visibleNavigation: ReadonlyArray<PrimaryNavigationItem> = this.draftChangeCount > 0
@@ -17178,15 +17194,12 @@ export class SmithproxyApp extends LitElement {
           },
           networkView: this.networkView,
           objectKindFilter: this.objectKindFilter,
-          profileObjectFilter: this.profileObjectFilter,
           securityObjectFilter: this.securityObjectFilter,
           monitoringView: this.monitoringView,
           logsView: this.logsView,
           systemView: this.systemView,
           badge: item => navigationBadge(item),
           objectCount: category => objectNavigationCount(category),
-          profileCount: kind => profileNavigationCount(kind),
-          signatureCount: kind => signatureNavigationCount(kind),
           selectPrimary: item => this.selectPrimaryNavigation(item),
           selectPolicyRules: () => {
             this.activeSection = 'Policy';
@@ -17200,11 +17213,6 @@ export class SmithproxyApp extends LitElement {
           selectObject: (kind, securityFilter) => {
             this.selectObjectView(kind, securityFilter ?? 'all');
           },
-          selectProfile: kind => {
-            this.selectObjectView('profile');
-            this.profileObjectFilter = kind;
-          },
-          selectSecurity: kind => this.selectObjectView('security', kind),
           selectMonitoring: kind => {
             this.activeSection = 'Monitoring';
             this.monitoringView = kind;

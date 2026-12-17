@@ -156,3 +156,12 @@ export const securityObjectNavigation: ReadonlyArray<{kind: SecurityObjectFilter
   {kind: 'starttls', label: 'STARTTLS signatures'},
   {kind: 'detection', label: 'Detection signatures'},
 ];
+
+export const securityFilterNavigation: ReadonlyArray<{
+  kind: SecurityObjectFilter;
+  label: string;
+}> = [
+  {kind: 'all', label: 'All trust and signatures'},
+  {kind: 'trust', label: 'Trust'},
+  ...securityObjectNavigation,
+];
