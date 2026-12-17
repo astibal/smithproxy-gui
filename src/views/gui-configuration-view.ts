@@ -245,44 +245,49 @@ function renderSummary(model: GuiConfigurationViewModel) {
 
   return html`
     <dl>
-      <dt>Configuration schema</dt><dd>${value?.schemaVersion ?? 'Not configured'}</dd>
       <dt>Running listener</dt><dd>${activeBackend ? backendEndpoint(activeBackend) : 'Not reported'}</dd>
       <dt>Saved startup listener</dt><dd>${savedBackend ? backendEndpoint(savedBackend) : 'Not configured'}
         ${backendRestartPending ? html` <span class="runtime-state warning">● differs from running</span>` :
           activeBackend && savedBackend ? html` <span class="runtime-state success">● active</span>` : nothing}</dd>
-      <dt>Frontend assets</dt><dd>${value?.frontend?.assetRoot ?? 'Packaged default'}</dd>
       <dt>Smithproxy API</dt><dd>${value?.smithproxy?.apiUrl ?? 'Not configured'}</dd>
-      <dt>Smithproxy API CA certificate</dt><dd>${value?.smithproxy?.caCert || 'System trust store'}</dd>
-      <dt>Saved API credential reference</dt><dd>${value?.smithproxy?.apiTokenFile ?? 'Not configured'}</dd>
-      <dt>Current API credential</dt><dd>${activeRuntime
+      <dt>Management credential</dt><dd>${activeRuntime
         ? html`<span class="runtime-state ${activeRuntime.smithproxyApiCredentialLoaded
           ? 'success' : activeRuntime.smithproxyApiCredentialConfigured ? 'warning' : ''}">
             ● ${activeRuntime.smithproxyApiCredentialLoaded ? 'Loaded'
               : activeRuntime.smithproxyApiCredentialConfigured ? 'Configured, not loaded' : 'Disabled'}
           </span>` : 'Not reported'}</dd>
-      <dt>Previous API credential</dt><dd>${activeRuntime
-        ? activeRuntime.previousSmithproxyApiCredentialLoaded ? 'Loaded for rotation overlap'
-          : activeRuntime.smithproxyApiCredentialConfigured ? 'No overlap credential loaded' : 'Disabled'
-        : 'Not reported'}</dd>
-      <dt>Saved CLI broker</dt><dd>${value?.smithproxy?.cliSocket || 'Disabled'}</dd>
-      <dt>CLI broker this boot</dt><dd>${activeRuntime
+      <dt>CLI console</dt><dd>${activeRuntime
         ? activeRuntime.cliBrokerConfigured ? 'Configured' : 'Disabled' : 'Not reported'}</dd>
-      <dt>Saved browser gateway</dt><dd>${value?.gateway?.secretFile ?? 'Not configured'}</dd>
-      <dt>Saved previous gateway credential</dt><dd>${value?.gateway?.previousSecretFile || 'Not configured'}</dd>
-      <dt>Gateway credential this boot</dt><dd>${activeRuntime
+      <dt>Browser gateway</dt><dd>${activeRuntime
         ? html`<span class="runtime-state ${activeRuntime.browserGatewayCredentialLoaded
           ? 'success' : activeRuntime.browserGatewayCredentialConfigured ? 'warning' : ''}">
             ● ${activeRuntime.browserGatewayCredentialLoaded ? 'Loaded'
               : activeRuntime.browserGatewayCredentialConfigured ? 'Configured, not loaded' : 'Disabled'}
           </span>` : 'Not reported'}</dd>
-      <dt>Previous gateway credential</dt><dd>${activeRuntime
-        ? activeRuntime.previousBrowserGatewayCredentialLoaded ? 'Loaded for rotation overlap'
-          : activeRuntime.browserGatewayCredentialConfigured ? 'No overlap credential loaded' : 'Disabled'
-        : 'Not reported'}</dd>
       <dt>Activation</dt><dd>${value?.restartRequired
         ? 'Saved startup settings activate after a controlled restart.'
         : 'The running process was started from this saved GUI configuration.'}</dd>
     </dl>
+    <details class="diagnostic-section">
+      <summary>Technical configuration details</summary>
+      <dl>
+        <dt>Configuration schema</dt><dd>${value?.schemaVersion ?? 'Not configured'}</dd>
+        <dt>Frontend assets</dt><dd>${value?.frontend?.assetRoot ?? 'Packaged default'}</dd>
+        <dt>Smithproxy API CA certificate</dt><dd>${value?.smithproxy?.caCert || 'System trust store'}</dd>
+        <dt>Saved API credential reference</dt><dd>${value?.smithproxy?.apiTokenFile ?? 'Not configured'}</dd>
+        <dt>Previous API credential</dt><dd>${activeRuntime
+          ? activeRuntime.previousSmithproxyApiCredentialLoaded ? 'Loaded for rotation overlap'
+            : activeRuntime.smithproxyApiCredentialConfigured ? 'No overlap credential loaded' : 'Disabled'
+          : 'Not reported'}</dd>
+        <dt>Saved CLI broker</dt><dd>${value?.smithproxy?.cliSocket || 'Disabled'}</dd>
+        <dt>Saved browser gateway</dt><dd>${value?.gateway?.secretFile ?? 'Not configured'}</dd>
+        <dt>Saved previous gateway credential</dt><dd>${value?.gateway?.previousSecretFile || 'Not configured'}</dd>
+        <dt>Previous gateway credential</dt><dd>${activeRuntime
+          ? activeRuntime.previousBrowserGatewayCredentialLoaded ? 'Loaded for rotation overlap'
+            : activeRuntime.browserGatewayCredentialConfigured ? 'No overlap credential loaded' : 'Disabled'
+          : 'Not reported'}</dd>
+      </dl>
+    </details>
     <div class="archive-actions">
       <button class="primary" type="button" ?disabled=${model.busy || !model.canPublish}
         @click=${model.edit}>${value?.state === 'ready'

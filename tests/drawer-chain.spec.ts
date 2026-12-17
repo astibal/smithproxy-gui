@@ -7223,11 +7223,11 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
   await expect(gui).toContainText('/run/gui/api-ca.pem');
   await expect(gui.getByText('Saved previous gateway credential', {exact: true})
     .locator('xpath=following-sibling::dd[1]')).toHaveText('Not configured');
-  await expect(gui.getByText('Current API credential', {exact: true})
+  await expect(gui.getByText('Management credential', {exact: true})
     .locator('xpath=following-sibling::dd[1]')).toContainText('Loaded');
   await expect(gui.getByText('Previous API credential', {exact: true})
     .locator('xpath=following-sibling::dd[1]')).toContainText('Loaded for rotation overlap');
-  await expect(gui.getByText('Gateway credential this boot', {exact: true})
+  await expect(gui.getByText('Browser gateway', {exact: true})
     .locator('xpath=following-sibling::dd[1]')).toContainText('Loaded');
   await expect(gui).toContainText('Running listener');
   await expect(gui).toContainText('Saved startup listener');
