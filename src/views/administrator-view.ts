@@ -1,0 +1,248 @@
+import {html, nothing, type TemplateResult} from 'lit';
+import type {AdministratorInventory, AdministratorRecord} from '../api/system-client';
+
+export interface AdministratorEditor {
+  mode: 'create' | 'password';
+  name: string;
+  password: string;
+  confirmation: string;
+}
+
+export interface AdministratorKeysEditor {
+  name: string;
+  authorizedKeys: string;
+}
+
+export interface AdministratorViewModel {
+  inventory: AdministratorInventory | undefined;
+  busy: boolean;
+  error: string | undefined;
+  success: string | undefined;
+  editor: AdministratorEditor | undefined;
+  keysEditor: AdministratorKeysEditor | undefined;
+  actionArmed: string | undefined;
+  authenticated: boolean;
+  currentAdministrator: string | null | undefined;
+  updateEditor(editor: AdministratorEditor | undefined): void;
+  updateKeysEditor(editor: AdministratorKeysEditor | undefined): void;
+  beginEditor(mode: AdministratorEditor['mode'], name?: string): void;
+  beginKeysEditor(administrator: AdministratorRecord): void;
+  saveEditor(): void;
+  saveKeys(): void;
+  setPasswordAuthentication(name: string, enabled: boolean): void;
+  setEnabled(name: string, enabled: boolean): void;
+  remove(name: string): void;
+  refresh(): void;
+}
+
+/**
+ * Renders the Core-owned administrator inventory without owning application
+ * state. Mutations remain in the application controller and enter this view as
+ * explicit callbacks, which keeps the security workflow visible at the seam.
+ */
+export function renderAdministratorView(model: AdministratorViewModel): TemplateResult {
+  const {inventory, editor, keysEditor} = model;
+  const enabledCount = inventory?.administrators.filter(item => item.enabled).length ?? 0;
+  const editorNameValid = editor !== undefined &&
+    /^[A-Za-z0-9._@-]{1,64}$/u.test(editor.name.trim());
+  const editorPasswordLengthInvalid = editor !== undefined && editor.password.length > 0 &&
+    (editor.password.length < 14 || editor.password.length > 1024);
+  const editorPasswordValid = editor !== undefined && editor.password.length >= 14 &&
+    editor.password.length <= 1024 && editor.password === editor.confirmation;
+  const editorConfirmationMismatch = editor !== undefined && editor.confirmation.length > 0 &&
+    editor.password !== editor.confirmation;
+  const inventoryUnavailableMessage = model.authenticated
+    ? 'Administrator inventory is unavailable from the authenticated Core admin API.'
+    : 'Administrator inventory is unavailable until configuration access is verified.';
+
+  return html`<article class="domain-card job-card" data-system-section="administrators">
+    <header>
+      <div><h3>Administrators</h3>
+        <p>Core-owned management identities from <code>admin.cfg</code></p></div>
+      <span class="runtime-state ${inventory && enabledCount > 0 ? 'success' : 'warning'}">
+        ● ${model.busy ? 'Loading' : inventory ? `${enabledCount} enabled` : 'Unavailable'}
+      </span>
+    </header>
+    ${editor ? html`
+      <form class="archive-resource-editor gui-config-editor"
+        @submit=${(event: SubmitEvent) => {
+          event.preventDefault();
+          model.saveEditor();
+        }}>
+        <label><span>Administrator name</span>
+          <input type="text" autocomplete="username" maxlength="64"
+            aria-invalid=${editor.name.length > 0 && !editorNameValid ? 'true' : 'false'}
+            aria-describedby="administrator-name-help"
+            ?readonly=${editor.mode === 'password'} .value=${editor.name}
+            @input=${(event: Event) => {
+              const input = event.currentTarget;
+              if (input instanceof HTMLInputElement) model.updateEditor({...editor, name: input.value});
+            }}>
+          <small id="administrator-name-help">Use 1 to 64 letters, digits, dots, underscores, hyphens, or @.</small>
+        </label>
+        <label><span>${editor.mode === 'create' ? 'Password' : 'New password'}</span>
+          <input type="password" autocomplete="new-password" maxlength="1024"
+            aria-invalid=${editorPasswordLengthInvalid ? 'true' : 'false'}
+            aria-describedby="administrator-password-help"
+            .value=${editor.password}
+            @input=${(event: Event) => {
+              const input = event.currentTarget;
+              if (input instanceof HTMLInputElement) model.updateEditor({...editor, password: input.value});
+            }}>
+        </label>
+        <label><span>Confirm password</span>
+          <input type="password" autocomplete="new-password" maxlength="1024"
+            aria-invalid=${editorConfirmationMismatch ? 'true' : 'false'}
+            aria-describedby=${editorConfirmationMismatch ? 'administrator-confirmation-error' : nothing}
+            .value=${editor.confirmation}
+            @input=${(event: Event) => {
+              const input = event.currentTarget;
+              if (input instanceof HTMLInputElement) {
+                model.updateEditor({...editor, confirmation: input.value});
+              }
+            }}>
+        </label>
+        ${editorConfirmationMismatch ? html`
+          <p id="administrator-confirmation-error" class="metrics-message danger" role="alert">
+            Passwords do not match.
+          </p>` : nothing}
+        <p id="administrator-password-help" class="metric-note">Passwords require 14 to 1024 characters.
+          Smithproxy Core hashes and publishes the verifier. This authenticated management action never exposes
+          the verifier or lets the GUI write <code>admin.cfg</code>.</p>
+        <div class="archive-actions">
+          <button class="primary" type="submit"
+            ?disabled=${model.busy || !editorNameValid || !editorPasswordValid}>
+            ${editor.mode === 'create' ? 'Create administrator' : 'Change password'}
+          </button>
+          <button class="secondary" type="button" ?disabled=${model.busy}
+            @click=${() => model.updateEditor(undefined)}>Cancel</button>
+        </div>
+      </form>
+    ` : keysEditor ? html`
+      <form class="archive-resource-editor gui-config-editor"
+        @submit=${(event: SubmitEvent) => {
+          event.preventDefault();
+          model.saveKeys();
+        }}>
+        <label><span>Administrator</span>
+          <input type="text" readonly .value=${keysEditor.name}>
+        </label>
+        <label><span>SSH authorized keys</span>
+          <textarea rows="8" spellcheck="false" autocomplete="off"
+            aria-describedby="administrator-keys-help"
+            .value=${keysEditor.authorizedKeys}
+            @input=${(event: Event) => {
+              const input = event.currentTarget;
+              if (input instanceof HTMLTextAreaElement) {
+                model.updateKeysEditor({...keysEditor, authorizedKeys: input.value});
+              }
+            }}></textarea>
+          <small id="administrator-keys-help">One OpenSSH public key per line, including an optional comment.
+            At most 32 keys are accepted. Saving replaces the complete list.</small>
+        </label>
+        <div class="archive-actions">
+          <button class="primary" type="submit" ?disabled=${model.busy}>Save SSH keys</button>
+          <button class="secondary" type="button" ?disabled=${model.busy}
+            @click=${() => model.updateKeysEditor(undefined)}>Cancel</button>
+        </div>
+      </form>
+    ` : html`
+      ${inventory && inventory.administrators.length > 0 ? html`
+        <div class="administrator-list" role="list" aria-label="Configured administrators">
+        ${inventory.administrators.map(administrator => {
+          const current = administrator.name === model.currentAdministrator;
+          const finalEnabled = administrator.enabled && enabledCount === 1;
+          const stateChangeProtected = current || finalEnabled;
+          const protectionDetail = current
+            ? 'Sign in as a different administrator before changing this account state.'
+            : finalEnabled
+              ? 'Create or enable another administrator before changing the final enabled account.'
+              : nothing;
+          const disableKey = `disable:${administrator.name}`;
+          const removeKey = `remove:${administrator.name}`;
+          const passwordAuthenticationKey = `password-authentication:${administrator.name}`;
+          return html`<span class="administrator-row" role="listitem">
+            <code>${administrator.name}</code>
+            <span class="runtime-state ${administrator.enabled ? 'success' : 'warning'}">
+              ● ${administrator.enabled ? 'Enabled' : 'Disabled'}
+            </span>
+            <small>${administrator.passwordAuthentication ? 'password login enabled' : 'key-only login'} ·
+              ${administrator.authorizedKeys.length} SSH
+              ${administrator.authorizedKeys.length === 1 ? 'key' : 'keys'}</small>
+            ${current ? html`<small>current session · protected from lockout</small>` : nothing}
+            ${!current && finalEnabled ? html`
+              <small>final enabled identity · protected from lockout</small>` : nothing}
+            <button class="secondary" type="button"
+              aria-label=${`Change password for ${administrator.name}`}
+              ?disabled=${model.busy}
+              @click=${() => model.beginEditor('password', administrator.name)}>
+              Change password
+            </button>
+            <button class="secondary" type="button"
+              aria-label=${`Edit SSH keys for ${administrator.name}`}
+              ?disabled=${model.busy}
+              @click=${() => model.beginKeysEditor(administrator)}>
+              Edit SSH keys
+            </button>
+            <button class=${model.actionArmed === passwordAuthenticationKey ? 'danger' : 'secondary'}
+              type="button"
+              aria-label=${administrator.passwordAuthentication
+                ? model.actionArmed === passwordAuthenticationKey
+                  ? `Confirm disable password login for ${administrator.name}`
+                  : `Disable password login for ${administrator.name}`
+                : `Enable password login for ${administrator.name}`}
+              ?disabled=${model.busy ||
+                (administrator.passwordAuthentication && administrator.authorizedKeys.length === 0)}
+              title=${administrator.passwordAuthentication && administrator.authorizedKeys.length === 0
+                ? 'Add at least one SSH key before disabling password login.' : nothing}
+              @click=${() => model.setPasswordAuthentication(
+                administrator.name, !administrator.passwordAuthentication)}>
+              ${administrator.passwordAuthentication
+                ? model.actionArmed === passwordAuthenticationKey ? 'Confirm key-only' : 'Use keys only'
+                : 'Enable password login'}
+            </button>
+            <button class=${model.actionArmed === disableKey ? 'danger' : 'secondary'}
+              aria-label=${administrator.enabled
+                ? model.actionArmed === disableKey
+                  ? `Confirm disable ${administrator.name}` : `Disable ${administrator.name}`
+                : `Enable ${administrator.name}`}
+              title=${protectionDetail} type="button"
+              ?disabled=${model.busy || stateChangeProtected}
+              @click=${() => model.setEnabled(administrator.name, !administrator.enabled)}>
+              ${administrator.enabled
+                ? model.actionArmed === disableKey ? 'Confirm disable' : 'Disable'
+                : 'Enable'}
+            </button>
+            <button class=${model.actionArmed === removeKey ? 'danger' : 'secondary'}
+              aria-label=${model.actionArmed === removeKey
+                ? `Confirm remove ${administrator.name}` : `Remove ${administrator.name}`}
+              title=${protectionDetail} type="button"
+              ?disabled=${model.busy || stateChangeProtected}
+              @click=${() => model.remove(administrator.name)}>
+              ${model.actionArmed === removeKey ? 'Confirm remove' : 'Remove'}
+            </button>
+          </span>`;
+        })}
+        </div>
+      ` : inventory ? html`
+        <p>Core returned no persistent administrators. Restore or bootstrap
+          <code>admin.cfg</code> before using administrator management.</p>
+      ` : html`<p>${inventoryUnavailableMessage}</p>`}
+      ${inventory && inventory.administrators.length > 0 ? html`
+        <p class="metric-note"><strong>Adding an administrator</strong> is authorized by your current
+          signed-in session.</p>` : nothing}
+      <div class="archive-actions">
+        <button class="primary" type="button"
+          ?disabled=${model.busy || !inventory || !model.authenticated}
+          @click=${() => model.beginEditor('create')}>Add administrator</button>
+        <button class="secondary" type="button"
+          ?disabled=${model.busy || !model.authenticated}
+          @click=${() => model.refresh()}>Refresh</button>
+      </div>
+    `}
+    ${model.error ? html`
+      <div class="metrics-message danger" role="alert">${model.error}</div>` : nothing}
+    ${model.success ? html`
+      <div class="metrics-message success" role="status">${model.success}</div>` : nothing}
+  </article>`;
+}

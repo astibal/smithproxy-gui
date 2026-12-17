@@ -1,0 +1,155 @@
+export const navigation = ['Dashboard', 'Network', 'Objects', 'Policy', 'Monitoring', 'Logs', 'System'];
+
+export const navigationIcons: Readonly<Record<string, string>> = {
+  Dashboard: '⌂', Network: '⌁', Objects: '◇', Policy: '≣', Draft: '✎',
+  Monitoring: '⌁', Logs: '≡', System: '⚙',
+};
+
+export const sectionDescriptions: Readonly<Record<string, string>> = {
+  Dashboard: 'Traffic, configuration, and operational status',
+  Network: 'Traffic activity, listeners, interfaces, and nearby systems',
+  Objects: 'Reusable configuration, profiles, and trust assets',
+  Policy: 'Ordered traffic decisions and inspection behavior',
+  Monitoring: 'Traffic, sessions, operational health, and capacity',
+  Logs: 'Operational events and administrative audit',
+  System: 'Configuration, captures, appearance, and management health',
+  Search: 'Configuration search results',
+  Draft: 'Review and commit pending configuration changes',
+};
+
+export type ObjectKindFilter = 'all' | 'address' | 'port' | 'protocol' | 'profile' | 'security';
+export type ObjectSectionKind = Exclude<ObjectKindFilter, 'all'>;
+export type SecurityObjectFilter = 'all' | 'trust' | 'signatures' | 'starttls' | 'detection';
+export type NetworkView = 'overview' | 'neighborhood' | 'interfaces' | 'configuration' | 'networking';
+export type MonitoringView = 'overview' | 'traffic' | 'sessions' | 'tls';
+export type LogsView = 'events' | 'audit';
+export type SystemView = 'configuration' | 'settings' | 'captures' | 'administrators' |
+  'gui-service' | 'integrations' | 'operations' | 'appearance' | 'control-plane';
+export type SettingsGroup = 'interfaces' | 'traffic' | 'workers' | 'listeners' | 'logging' |
+  'administration' | 'resolution' | 'certificates' | 'assets' | 'tuning' |
+  'management-api' | 'webhook' | 'debug';
+export type ProfileCreateType =
+  'routing' | 'tls' | 'detection' | 'dns' | 'authentication' | 'content' | 'ssh' | 'script';
+export type ProfileObjectFilter = 'all' | Exclude<ProfileCreateType, 'authentication'>;
+
+export const settingsEditorSections: ReadonlyArray<{group: SettingsGroup; label: string}> = [
+  {group: 'interfaces', label: 'Interfaces'},
+  {group: 'traffic', label: 'Traffic'},
+  {group: 'workers', label: 'Workers'},
+  {group: 'listeners', label: 'Listeners'},
+  {group: 'logging', label: 'Logging'},
+  {group: 'administration', label: 'Administration'},
+  {group: 'resolution', label: 'DNS'},
+  {group: 'certificates', label: 'Certificates'},
+  {group: 'assets', label: 'Resources'},
+  {group: 'tuning', label: 'Tuning'},
+  {group: 'management-api', label: 'Management API'},
+  {group: 'webhook', label: 'Webhook'},
+  {group: 'debug', label: 'Diagnostics'},
+];
+
+export const objectNavigation: ReadonlyArray<{
+  kind: ObjectKindFilter;
+  label: string;
+  icon: string;
+  securityFilter?: SecurityObjectFilter;
+}> = [
+  {kind: 'all', label: 'All objects', icon: '◇'},
+  {kind: 'address', label: 'Address objects', icon: '@'},
+  {kind: 'port', label: 'Port objects', icon: ':'},
+  {kind: 'protocol', label: 'Protocol objects', icon: '#'},
+  {kind: 'profile', label: 'Profiles and routing', icon: '≋'},
+  {kind: 'security', label: 'Trust', icon: '⌁', securityFilter: 'trust'},
+  {kind: 'security', label: 'Signatures', icon: '≈', securityFilter: 'signatures'},
+];
+
+export const networkNavigation: ReadonlyArray<{kind: NetworkView; label: string; icon: string}> = [
+  {kind: 'overview', label: 'Activity', icon: '≋'},
+  {kind: 'neighborhood', label: 'Neighborhood', icon: '⌘'},
+  {kind: 'interfaces', label: 'Interfaces', icon: '⇄'},
+  {kind: 'configuration', label: 'Listeners', icon: '≡'},
+  {kind: 'networking', label: 'Interception', icon: '↪'},
+];
+
+export const monitoringNavigation: ReadonlyArray<{kind: MonitoringView; label: string; icon: string}> = [
+  {kind: 'overview', label: 'Health', icon: '●'},
+  {kind: 'traffic', label: 'Traffic', icon: '↕'},
+  {kind: 'sessions', label: 'Sessions', icon: '≈'},
+  {kind: 'tls', label: 'TLS cache', icon: '◇'},
+];
+
+export const logsNavigation: ReadonlyArray<{kind: LogsView; label: string; icon: string}> = [
+  {kind: 'events', label: 'Operational events', icon: '≡'},
+  {kind: 'audit', label: 'Management audit', icon: '✓'},
+];
+
+export const systemNavigation: ReadonlyArray<{kind: SystemView; label: string; icon: string}> = [
+  {kind: 'settings', label: 'System settings', icon: '≡'},
+  {kind: 'captures', label: 'Captures', icon: '◉'},
+  {kind: 'configuration', label: 'Startup & backups', icon: '◇'},
+  {kind: 'administrators', label: 'Administrators', icon: '@'},
+  {kind: 'gui-service', label: 'GUI service', icon: '▣'},
+  {kind: 'integrations', label: 'Integrations', icon: '↗'},
+  {kind: 'operations', label: 'Operations', icon: '⚙'},
+  {kind: 'appearance', label: 'Appearance', icon: '◐'},
+  {kind: 'control-plane', label: 'Connectivity', icon: '⌘'},
+];
+
+export const systemViewPresentation: Readonly<Record<SystemView, {
+  title: string;
+  description: string;
+}>> = {
+  settings: {
+    title: 'System settings',
+    description: 'Listener, access, TLS, logging, and service behavior',
+  },
+  captures: {
+    title: 'Traffic captures',
+    description: 'Review and control local and remote traffic capture',
+  },
+  configuration: {
+    title: 'Startup configuration & backups',
+    description: 'Save, download, validate, and restore the startup configuration',
+  },
+  administrators: {
+    title: 'Administrators',
+    description: 'Manage identities and authenticated access to Smithproxy',
+  },
+  'gui-service': {
+    title: 'GUI service',
+    description: 'Configure the management frontend and its Smithproxy connection',
+  },
+  integrations: {
+    title: 'Integrations',
+    description: 'Configure external management and enrichment services',
+  },
+  operations: {
+    title: 'Operations',
+    description: 'Inspect background work and advanced management diagnostics',
+  },
+  appearance: {
+    title: 'Appearance',
+    description: 'Choose how this management interface looks',
+  },
+  'control-plane': {
+    title: 'Connectivity',
+    description: 'Inspect management connectivity and control-plane health',
+  },
+};
+
+export const profileObjectNavigation: ReadonlyArray<{kind: ProfileObjectFilter; label: string}> = [
+  {kind: 'all', label: 'All profiles'},
+  {kind: 'tls', label: 'TLS'},
+  {kind: 'content', label: 'Content'},
+  {kind: 'detection', label: 'Detection'},
+  {kind: 'routing', label: 'Routing'},
+  {kind: 'ssh', label: 'SSH'},
+  {kind: 'dns', label: 'DNS ALG'},
+  {kind: 'script', label: 'Script'},
+];
+
+export const securityObjectNavigation: ReadonlyArray<{kind: SecurityObjectFilter; label: string}> = [
+  {kind: 'signatures', label: 'All signatures'},
+  {kind: 'starttls', label: 'STARTTLS signatures'},
+  {kind: 'detection', label: 'Detection signatures'},
+];
