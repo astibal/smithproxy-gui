@@ -11480,6 +11480,8 @@ export class SmithproxyApp extends LitElement {
       return {...item, freshness, tone, current: item.state === 'ready' && freshness.state === 'fresh'};
     });
     const issueCount = items.filter(item => !item.current).length;
+    if (issueCount === 0) return nothing;
+
     return html`
       <section class="runtime-summary" aria-label="Operational health matrix">
         <details class="monitor-panel operational-health" ?open=${issueCount > 0}>
@@ -11606,6 +11608,8 @@ export class SmithproxyApp extends LitElement {
 
   private renderActiveAlerts() {
     const alerts = this.operationalAlerts.alerts;
+    if (!this.alertsError && alerts.length === 0) return nothing;
+
     return html`
       <section class="monitor-panel" aria-label="Active operational alerts">
         <div class="runtime-heading">
@@ -11876,71 +11880,12 @@ export class SmithproxyApp extends LitElement {
     `;
   }
 
-  private renderConfigurationInventory() {
-    const snapshot = this.snapshot;
-    const ready = snapshot?.state === 'ready';
-    if (!ready) {
-      return html`
-        <section class="monitor-panel" aria-label="Configuration workspace">
-          <div class="runtime-heading">
-            <div><h3>Configuration workspace</h3><p>Policies and reusable Smithproxy configuration</p></div>
-            <span class="runtime-state warning">● ${snapshot ? displayState(snapshot.state) : 'Discovering'}</span>
-          </div>
-          <div class="metrics-message" role="status">
-            ${snapshot?.detail ?? 'Waiting for authenticated configuration API access.'}
-          </div>
-        </section>`;
-    }
-    const open = (
-      section: 'Objects' | 'Policy', objectKind: ObjectKindFilter = 'all',
-      securityFilter: SecurityObjectFilter = 'all',
-    ) => {
-      if (section === 'Objects') this.selectObjectView(objectKind, securityFilter);
-      else this.activeSection = section;
-    };
-    const runningState = snapshot.unsaved ? 'Running config unsaved' : 'Running config saved';
-    const draftState = this.draftChangeCount > 0
-      ? `${this.draftChangeCount.toLocaleString()} draft change${this.draftChangeCount === 1 ? '' : 's'}`
-      : 'No draft changes';
-    const objectCount = snapshot.addresses.length + snapshot.ports.length + snapshot.protocols.length;
-    const authorityCount = snapshot.securityAssets?.certificateAuthorityCount ?? 0;
-    const signatureCount = snapshot.securityAssets
-      ? snapshot.securityAssets.starttlsSignatureCount + snapshot.securityAssets.detectionSignatureCount
-      : 0;
-    const shortcut = (label: string, count: number) => html`
-      <span>${label}</span><span class="dashboard-shortcut-count">
-        ${count.toLocaleString()}
-      </span>`;
-    return html`
-      <section class="monitor-panel" aria-label="Configuration workspace">
-        <div class="runtime-heading">
-          <div><h3>Configuration workspace</h3><p>${runningState} · ${draftState}</p></div>
-          <span class="runtime-state ${snapshot.unsaved || this.draftChangeCount > 0 ? 'warning' : 'success'}">
-            ● Ready
-          </span>
-        </div>
-        <div class="dashboard-shortcuts" role="group" aria-label="Configuration shortcuts">
-          <button class="secondary" type="button" title="Ordered traffic decisions"
-            @click=${() => open('Policy')}>${shortcut('Policies', snapshot.policies.length)}</button>
-          <button class="secondary" type="button" title="Addresses, ports, and protocols"
-            @click=${() => open('Objects')}>${shortcut('Objects', objectCount)}</button>
-          <button class="secondary" type="button" title="Inspection, content, and routing behavior"
-            @click=${() => open('Objects', 'profile')}>${shortcut('Profiles', snapshot.profiles.length)}</button>
-          <button class="secondary" type="button" title="Certificate authorities and trust roots"
-            @click=${() => open('Objects', 'security', 'trust')}>${shortcut('Trust', authorityCount)}</button>
-          <button class="secondary" type="button" title="STARTTLS and traffic detection rules"
-            @click=${() => open('Objects', 'security', 'signatures')}>${shortcut('Signatures', signatureCount)}</button>
-        </div>
-      </section>`;
-  }
-
   private renderDashboard() {
     return html`
       <div class="content dashboard" tabindex="0">
         ${this.renderRuntimeSummary(true)}
         ${this.renderActiveAlerts()}
         ${this.renderOperationalHealth()}
-        ${this.renderConfigurationInventory()}
       </div>
     `;
   }
@@ -17290,19 +17235,24 @@ export class SmithproxyApp extends LitElement {
           smithproxyTone: statusTone(this.systemStatus),
           smithproxyLabel: displayState(this.systemStatus.smithproxy),
           smithproxyTitle: this.systemStatusTitle(),
+          alertVisible: this.alertsError !== undefined || activeAlertCount > 0,
           alertTone,
           alertTitle: this.alertsError ?? (activeAlertCount
             ? 'Open active operational alerts' : 'No active operational alerts'),
           alertLabel: this.alertsError
             ? 'Unavailable' : activeAlertCount ? `${activeAlertCount} active` : 'Clear',
+          freshnessVisible: controlFreshness.state !== 'fresh',
           freshnessTone: this.freshnessTone(controlFreshness.state),
           freshnessTitle: `Last successful management connectivity check: ${
             this.sampleAgeLabel(this.systemStatus.lastSuccessAtUnixMs)}`,
           freshnessLabel: freshnessLabel(controlFreshness.state),
+          eventVisible: this.eventStreamError !== undefined || this.eventsError !== undefined ||
+            this.eventStreamState !== 'live',
           eventTone: streamTone,
           eventTitle: this.eventStreamError ?? this.eventsError ??
             'Open operational event transport health',
           eventLabel: displayState(this.eventStreamState),
+          operationVisible: this.jobsError !== undefined || !this.jobsAvailable || attentionJobCount > 0,
           operationTone: jobTone,
           operationTitle: this.jobsError ?? 'Open the bounded background operation queue',
           operationLabel: this.jobsError || !this.jobsAvailable

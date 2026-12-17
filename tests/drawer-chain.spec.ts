@@ -69,7 +69,7 @@ async function selectSecurityCategory(
   if (category === 'Trust') await selectObjectCategory(page, 'Trust');
   else {
     await selectObjectCategory(page, 'Signatures');
-    await page.getByRole('group', {name: 'Signature categories'})
+    await page.getByRole('group', {name: 'Security categories'})
       .getByRole('button', {name: category, exact: true}).click();
   }
   return page.getByRole('group', {name: category, exact: true});
@@ -1647,7 +1647,7 @@ test('loads authenticated runtime configuration and saves an atomic policy draft
   await expect(confirmDiscard).toBeVisible();
   await expect(page.getByText(/Draft: \d+ changes/u)).toBeVisible();
   await confirmDiscard.click();
-  await expect(page.getByText('Draft: 0 changes')).toBeVisible();
+  await expect(page.getByText('Draft: 0 changes')).toHaveCount(0);
   await expect(page.getByText('No pending changes')).toBeVisible();
 });
 
@@ -1961,15 +1961,13 @@ test('counts pending object creates and deletes in their own navigation categori
 
   await categories.getByRole('button', {name: 'Profiles and routing'}).click();
   const profiles = page.getByRole('group', {name: 'Profile categories'});
-  await expect(profiles.getByTitle('All profiles').locator('.nav-count')).toHaveText('9');
-  await expect(profiles.getByTitle('TLS').locator('.nav-count')).toHaveText('2');
-  await expect(profiles.getByTitle('Content').locator('.nav-count')).toHaveText('1');
+  await expect(profiles.getByRole('button')).toHaveCount(8);
+  await expect(profiles.locator('.nav-count')).toHaveCount(0);
 
   await categories.getByRole('button', {name: 'Signatures', exact: true}).click();
-  const signatures = page.getByRole('group', {name: 'Signature categories'});
-  await expect(signatures.getByTitle('All signatures').locator('.nav-count')).toHaveText('1');
-  await expect(signatures.getByTitle('STARTTLS signatures').locator('.nav-count')).toHaveText('0');
-  await expect(signatures.getByTitle('Detection signatures').locator('.nav-count')).toHaveText('1');
+  const signatures = page.getByRole('group', {name: 'Security categories'});
+  await expect(signatures.getByRole('button')).toHaveCount(5);
+  await expect(signatures.locator('.nav-count')).toHaveCount(0);
 });
 
 test('collapses all-object sections and reopens filtered results', async ({page}) => {
@@ -2025,7 +2023,7 @@ test('rejects an entity rename when an affected reference is augment-owned', asy
     'policy.[0].dst is owned by an active augment layer and cannot be changed here.',
   )).toBeVisible();
   await expect.poll(() => state.draftMutationBatches).toHaveLength(0);
-  await expect(page.getByText('Draft: 0 changes')).toBeVisible();
+  await expect(page.getByText('Draft: 0 changes')).toHaveCount(0);
 });
 
 test('renames an already pending entity without retaining an intermediate reference', async ({page}) => {
@@ -2086,7 +2084,7 @@ test('removes ordinary pending values when editors restore the live configuratio
     changes: [],
     removePaths: ['settings.ssl_workers'],
   });
-  await expect(page.getByText('Draft: 0 changes')).toBeVisible();
+  await expect(page.getByText('Draft: 0 changes')).toHaveCount(0);
 });
 
 test('removes a pending rename and its cascaded references when restored', async ({page}) => {
@@ -2117,7 +2115,7 @@ test('removes a pending rename and its cascaded references when restored', async
       'routing.[0].dnat_address',
     ],
   }]);
-  await expect(page.getByText('Draft: 0 changes')).toBeVisible();
+  await expect(page.getByText('Draft: 0 changes')).toHaveCount(0);
 });
 
 test('removes a pending rename only after its draft reference changes', async ({page}) => {
@@ -2737,7 +2735,7 @@ test('validates and atomically commits the draft with one administrator action',
   await expect(commit).toBeEnabled();
   await commit.click();
 
-  await expect(page.getByText('Draft: 0 changes')).toBeVisible();
+  await expect(page.getByText('Draft: 0 changes')).toHaveCount(0);
   await expect(page.getByText('No pending changes')).toBeVisible();
   await expect(page.getByRole('status').filter({hasText: 'Configuration committed'})).toContainText(
     '1 operations · 1 warnings',
@@ -2791,7 +2789,7 @@ test('does not report its own revision when polling overlaps an atomic commit', 
   await expect(page.getByRole('status').filter({
     hasText: 'Running configuration changed.',
   })).toHaveCount(0);
-  await expect(page.getByText('Draft: 0 changes')).toBeVisible();
+  await expect(page.getByText('Draft: 0 changes')).toHaveCount(0);
   await expect(page.getByRole('button', {name: /Review draft/u})).toHaveCount(0);
 
   // Once the committed revision has been acknowledged, a later unrelated
@@ -4191,7 +4189,7 @@ test('moves a stable policy and removes the operation when order is restored', a
   await expect(editor.getByLabel('Draft order')).toHaveValue('last');
   await editor.getByLabel('Draft order').selectOption('first');
   await editor.getByRole('button', {name: 'Update draft order'}).click();
-  await expect(page.getByText('Draft: 0 changes')).toBeVisible();
+  await expect(page.getByText('Draft: 0 changes')).toHaveCount(0);
   await expect(editor.getByLabel('Draft order')).toHaveValue('first');
   await editor.getByRole('button', {name: 'Cancel'}).click();
   await page.getByRole('button', {name: 'Policy', exact: true}).click();
@@ -4449,7 +4447,7 @@ test('reorders and deletes stable nested content rules', async ({page}) => {
   await expect(ruleEditor.getByLabel('Draft order')).toHaveValue('last');
   await ruleEditor.getByLabel('Draft order').selectOption('first');
   await ruleEditor.getByRole('button', {name: 'Update draft order'}).click();
-  await expect(page.getByText('Draft: 0 changes')).toBeVisible();
+  await expect(page.getByText('Draft: 0 changes')).toHaveCount(0);
   expect(state.structuralRemovalRequests).toHaveLength(1);
   expect(state.structuralRemovalRequests![0]).toMatchObject({expectedVersion: 1, csrf: '1'});
 
@@ -4590,7 +4588,7 @@ test('reorders and deletes stable signature flow steps', async ({page}) => {
   await expect(flowEditor.getByLabel('Draft order')).toHaveValue('last');
   await flowEditor.getByLabel('Draft order').selectOption('first');
   await flowEditor.getByRole('button', {name: 'Update draft order'}).click();
-  await expect(page.getByText('Draft: 0 changes')).toBeVisible();
+  await expect(page.getByText('Draft: 0 changes')).toHaveCount(0);
   expect(state.structuralRemovalRequests).toHaveLength(1);
   expect(state.structuralRemovalRequests![0]).toMatchObject({expectedVersion: 1, csrf: '1'});
 
@@ -5045,7 +5043,7 @@ test('opens a policy and its referenced address object', async ({page}) => {
 
   await expect(addressEditor.getByRole('button', {name: 'Save to draft'})).toBeEnabled();
   await expect(addressEditor.getByRole('status')).toHaveText('Validation ready');
-  await expect(page.getByText('Draft: 0 changes')).toBeVisible();
+  await expect(page.getByText('Draft: 0 changes')).toHaveCount(0);
 
   await page.keyboard.press('Escape');
   await expect(addressEditor).not.toBeVisible();
@@ -5648,14 +5646,15 @@ test('shows live Smithproxy status transitions', async ({page}) => {
   await expect(page.getByText('Management: Online')).toBeVisible();
   await expect(page.getByText('Smithproxy: Ready')).toBeVisible();
   const statusbar = page.getByRole('contentinfo', {name: 'System status'});
-  await expect(statusbar).toContainText('Alerts: Clear');
+  await expect(statusbar).not.toContainText('Alerts:');
   await expect(statusbar).toContainText('Config: Unavailable');
-  await expect(statusbar).toContainText('Freshness: Fresh');
-  await expect(statusbar).toContainText('Events: Live');
+  await expect(statusbar).not.toContainText('Freshness:');
+  await expect(statusbar).not.toContainText('Events: Live');
   await expect(statusbar).not.toContainText('API:');
   await expect(statusbar).not.toContainText('Revision ');
   await expect(statusbar).toContainText('Events: Connecting', {timeout: 4_000});
-  await statusbar.getByRole('button', {name: /Freshness: Fresh/u}).click();
+  await page.getByRole('button', {name: 'System', exact: true}).click();
+  await page.getByRole('button', {name: 'Connectivity', exact: true}).click();
   await expect(page.getByRole('heading', {level: 2, name: 'Management connectivity'})).toBeVisible();
   await expect(page.getByRole('button', {name: 'Connectivity'})).toHaveAttribute('aria-current', 'page');
   const connectionMetric = page.getByText('Smithproxy connection', {exact: true}).locator('..');
@@ -5669,7 +5668,7 @@ test('shows live Smithproxy status transitions', async ({page}) => {
   await expect(incidentTimeline).toContainText('No connectivity incident was observed');
   await page.getByRole('button', {name: 'Dashboard', exact: true}).click();
   const activeAlerts = page.getByRole('region', {name: 'Active operational alerts'});
-  await expect(activeAlerts.getByText('● Clear', {exact: true})).toBeVisible();
+  await expect(activeAlerts).toHaveCount(0);
   await expect(page.getByRole('region', {name: 'Runtime metrics summary'}).getByText('4', {exact: true})).toBeVisible();
   await page.getByRole('button', {name: 'Monitoring', exact: true}).click();
   await page.getByRole('group', {name: 'Monitoring categories'})
@@ -5748,9 +5747,9 @@ test('shows live Smithproxy status transitions', async ({page}) => {
   state.smithproxy = 'ready';
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(page.getByText('Smithproxy: Ready')).toBeVisible();
-  await expect(statusbar).toContainText('Alerts: Clear');
+  await expect(statusbar).not.toContainText('Alerts:');
   await page.getByRole('button', {name: 'Dashboard', exact: true}).click();
-  await expect(activeAlerts.getByText('● Clear', {exact: true})).toBeVisible();
+  await expect(activeAlerts).toHaveCount(0);
   await page.getByRole('button', {name: 'System', exact: true}).click();
   await page.getByRole('group', {name: 'System categories'})
     .getByRole('button', {name: 'Connectivity'}).click();
@@ -5758,16 +5757,11 @@ test('shows live Smithproxy status transitions', async ({page}) => {
   await expect(incidentTimeline).toContainText('No connectivity incident was observed');
   await page.getByRole('button', {name: 'Dashboard', exact: true}).click();
   const health = page.getByRole('region', {name: 'Operational health matrix'});
-  await expect(health).toContainText('All current');
-  await expect(health.getByRole('table', {name: 'Operational subsystem health'})).not.toBeVisible();
-  await health.locator('summary').click();
-  const healthTable = health.getByRole('table', {name: 'Operational subsystem health'});
-  await expect(healthTable.getByRole('row').filter({hasText: 'Management connection'})).toContainText('Ready · Fresh');
-  await expect(healthTable.getByRole('row').filter({hasText: 'TLS cache'})).toContainText('Ready · Fresh');
+  await expect(health).toHaveCount(0);
 });
 
-test('opens every operational health subsystem in its administrator view', async ({page}) => {
-  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+test('opens every operational health subsystem from an actionable health matrix', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'unreachable'}, true);
   await page.goto('/');
 
   const routes = [
@@ -5932,7 +5926,7 @@ test('ignores late configuration and draft snapshots after gateway revocation', 
   await expect(statusbar).toContainText('Config: Unavailable');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('heading', {name: 'Configuration unavailable'})).toBeVisible();
-  await expect(statusbar).toContainText('Draft: 0 changes');
+  await expect(statusbar).not.toContainText('Draft: 0 changes');
   expect(failedRequests).toEqual(expect.arrayContaining([
     '/api/v1/config/snapshot', '/api/v1/config/draft',
   ]));
@@ -6010,7 +6004,7 @@ test('does not fabricate configuration without configuration API access', async 
 
   const statusbar = page.getByRole('contentinfo', {name: 'System status'});
   await expect(statusbar).toContainText('Config: Unavailable');
-  await expect(statusbar).toContainText('Draft: 0 changes');
+  await expect(statusbar).not.toContainText('Draft: 0 changes');
   await page.getByRole('button', {name: 'Policy', exact: true}).click();
   await expect(page.getByRole('heading', {name: 'Configuration unavailable'})).toBeVisible();
   await expect(page.getByText('office-net')).toHaveCount(0);
@@ -6047,47 +6041,17 @@ test('retries capability discovery before recovering configuration access', asyn
   expect(state.authSessionRequests).toBeGreaterThanOrEqual(2);
 });
 
-test('offers compact configuration shortcuts on the operational dashboard', async ({page}) => {
+test('keeps the healthy dashboard focused on live runtime information', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
   await page.goto('/');
 
   expect(await page.locator('.content.dashboard > section').evaluateAll(sections =>
     sections.map(section => section.getAttribute('aria-label')),
-  )).toEqual([
-    'Runtime metrics summary',
-    'Active operational alerts',
-    'Operational health matrix',
-    'Configuration workspace',
-  ]);
-  const inventory = page.getByRole('region', {name: 'Configuration workspace'});
-  await expect(inventory).toContainText('Running config saved · No draft changes');
-  const shortcuts = inventory.getByRole('group', {name: 'Configuration shortcuts'});
-  await expect(shortcuts.getByRole('button')).toHaveCount(5);
-  await expect(shortcuts.getByRole('button', {name: /Policies/u})).toContainText('1');
-  await expect(shortcuts.getByRole('button', {name: /Objects/u})).toContainText('4');
-  await expect(shortcuts.getByRole('button', {name: /Profiles/u})).toContainText('8');
-  await expect(shortcuts.getByRole('button', {name: /Trust/u})).toContainText('1');
-  await expect(shortcuts.getByRole('button', {name: /Signatures/u})).toContainText('2');
-  await expect(inventory.getByText('Total', {exact: true})).toHaveCount(0);
+  )).toEqual(['Runtime metrics summary']);
+  await expect(page.getByRole('region', {name: 'Active operational alerts'})).toHaveCount(0);
+  await expect(page.getByRole('region', {name: 'Operational health matrix'})).toHaveCount(0);
+  await expect(page.getByRole('region', {name: 'Configuration workspace'})).toHaveCount(0);
   await expectNoWcagViolations(page);
-
-  await shortcuts.getByRole('button', {name: /Objects/u}).click();
-  await expect(page.getByRole('heading', {level: 1, name: 'All objects'})).toBeVisible();
-  await expect(page.getByRole('group', {name: 'Address objects'})).toContainText('office');
-
-  await page.getByRole('button', {name: 'Dashboard', exact: true}).click();
-  await shortcuts.getByRole('button', {name: /Profiles/u}).click();
-  await expect(page.getByRole('heading', {level: 1, name: 'Profiles and routing'})).toBeVisible();
-  await expect(page.getByRole('group', {name: 'Profiles and routing'})).toContainText('inspect');
-  await expect(page.getByRole('group', {name: 'Address objects'})).toHaveCount(0);
-
-  await page.getByRole('button', {name: 'Dashboard', exact: true}).click();
-  await shortcuts.getByRole('button', {name: /Trust/u}).click();
-  await expect(page.getByRole('heading', {level: 1, name: 'Trust'})).toBeVisible();
-  await expect(page.getByRole('group', {name: 'Trust', exact: true})).toBeVisible();
-  await page.getByRole('button', {name: 'Dashboard', exact: true}).click();
-  await shortcuts.getByRole('button', {name: /Signatures/u}).click();
-  await expect(page.getByRole('heading', {level: 1, name: 'All signatures'})).toBeVisible();
 });
 
 test('opens real operational views from dashboard runtime metrics', async ({page}) => {
@@ -6689,7 +6653,7 @@ test('removes an open live editor when gateway configuration access is revoked',
   await expect(statusbar).toContainText('Config: Unavailable');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(policy).toHaveCount(0);
-  await expect(statusbar).toContainText('Draft: 0 changes');
+  await expect(statusbar).not.toContainText('Draft: 0 changes');
 });
 
 test('clears draft state without discarding live config when draft capability is revoked', async ({page}) => {
@@ -6714,7 +6678,7 @@ test('clears draft state without discarding live config when draft capability is
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
 
   await expect(statusbar).toContainText('Config: Ready');
-  await expect(statusbar).toContainText('Draft: 0 changes');
+  await expect(statusbar).not.toContainText('Draft: 0 changes');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('button', {name: /Policy 1 office internet accept/i})).toBeVisible();
 });
@@ -6801,11 +6765,7 @@ test('polls only monitoring surfaces advertised for the current session', async 
   expect(requests).not.toContain('/api/v1/audit/recent');
   expect(requests).not.toContain('/api/v1/network/interfaces/summary');
 
-  const health = page.getByRole('region', {name: 'Operational health matrix'});
-  await health.locator('summary').click();
-  const healthTable = health.getByRole('table', {name: 'Operational subsystem health'});
-  await expect(healthTable.getByRole('row').filter({hasText: 'Traffic metrics'})).toBeVisible();
-  await expect(healthTable.getByRole('row').filter({hasText: 'Interfaces'})).toHaveCount(0);
+  await expect(page.getByRole('region', {name: 'Operational health matrix'})).toHaveCount(0);
 
   await page.getByRole('button', {name: 'System', exact: true}).click();
   await page.getByRole('group', {name: 'System categories'})
@@ -6885,7 +6845,7 @@ test('loads independent monitoring surfaces concurrently', async ({page}) => {
 
   await page.goto('/');
   await expect(page.getByRole('region', {name: 'Runtime metrics summary'})).toContainText('19');
-  await expect(page.getByRole('region', {name: 'Active operational alerts'})).toContainText('Clear');
+  await expect(page.getByRole('region', {name: 'Active operational alerts'})).toHaveCount(0);
   expect(pending.size).toBe(0);
 
   await page.getByRole('button', {name: 'Monitoring', exact: true}).click();
@@ -6978,7 +6938,7 @@ test('diagnoses an invalid event stream and recovers only after an explicit retr
 
   state.invalidEventStream = false;
   await transport.getByRole('button', {name: 'Reconnect'}).click();
-  await expect(statusbar).toContainText('Events: Live');
+  await expect(statusbar).not.toContainText('Events: Live');
   await expect.poll(() => state.eventStreamRequests ?? 0).toBeGreaterThanOrEqual(2);
   await expect(transport.getByRole('article').filter({hasText: 'Last update'}))
     .not.toContainText('Never');
@@ -7095,8 +7055,7 @@ test('keeps an unsaved running configuration visible on mobile', async ({page}) 
   const unsaved = page.getByRole('button', {name: '● Running config: Unsaved'});
   await expect(unsaved).toBeVisible();
   await expect(page.locator('.statusbar')).not.toContainText('Running config: unsaved');
-  await expect(page.getByRole('region', {name: 'Configuration workspace'}))
-    .toContainText('Running config unsaved');
+  await expect(page.getByRole('region', {name: 'Configuration workspace'})).toHaveCount(0);
   await page.getByRole('button', {name: 'System', exact: true}).click();
   await page.getByRole('button', {name: 'Operations', exact: true}).click();
   await expect(page.getByRole('heading', {level: 2, name: 'Operations'})).toBeVisible();
@@ -7932,7 +7891,7 @@ test('exposes network, object, and system vertical slices', async ({page}) => {
   });
   await expect(jobsCard).toContainText('Available');
   await expect(jobsCard).toContainText('No background operations have been recorded');
-  await expect(page.getByRole('button', {name: '● Operations: Idle'})).toBeVisible();
+  await expect(page.getByRole('button', {name: '● Operations: Idle'})).toHaveCount(0);
   const [diagnosticsDownload] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('button', {name: 'Download diagnostics'}).click(),
@@ -8969,13 +8928,11 @@ test('declares the Saslik appearance contract and remains usable on mobile', asy
   expect(titleBox).not.toBeNull();
   expect(refreshBox).not.toBeNull();
   expect(Math.abs(titleBox!.y - refreshBox!.y)).toBeLessThan(6);
-  const inventory = page.getByRole('region', {name: 'Configuration workspace'});
-  await expect(inventory).toBeVisible();
-  await expect.poll(() => inventory.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await expect(page.getByRole('region', {name: 'Configuration workspace'})).toHaveCount(0);
   await expect.poll(() => page.evaluate(() =>
     document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   const statusbar = page.getByRole('contentinfo', {name: 'System status'});
-  await expect(statusbar).toContainText('Alerts: Clear');
+  await expect(statusbar).not.toContainText('Alerts:');
   await expect(statusbar).toContainText('Config: Ready');
   await expect.poll(() => statusbar.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
   await statusbar.evaluate(element => { element.scrollLeft = element.scrollWidth; });

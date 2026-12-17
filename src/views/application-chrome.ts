@@ -37,15 +37,19 @@ export interface StatusBarViewModel {
   smithproxyTone: StatusTone;
   smithproxyLabel: string;
   smithproxyTitle: string;
+  alertVisible: boolean;
   alertTone: StatusTone;
   alertTitle: string;
   alertLabel: string;
+  freshnessVisible: boolean;
   freshnessTone: StatusTone;
   freshnessTitle: string;
   freshnessLabel: string;
+  eventVisible: boolean;
   eventTone: StatusTone;
   eventTitle: string;
   eventLabel: string;
+  operationVisible: boolean;
   operationTone: StatusTone;
   operationTitle: string;
   operationLabel: string;
@@ -167,30 +171,36 @@ export function renderStatusBar(model: StatusBarViewModel): TemplateResult {
     <span class="system-state ${model.smithproxyTone}" title=${model.smithproxyTitle} aria-live="polite">
       ● Smithproxy: ${model.smithproxyLabel}
     </span>
-    <button class="status-action status-secondary system-state ${model.alertTone}" type="button"
-      title=${model.alertTitle} aria-live="polite" @click=${() => model.openDashboard()}>
-      ● Alerts: ${model.alertLabel}
-    </button>
-    <button class="status-action status-secondary system-state ${model.freshnessTone}" type="button"
-      title=${model.freshnessTitle} @click=${() => model.openConnectivity()}>
-      ● Freshness: ${model.freshnessLabel}
-    </button>
-    <button class="status-action status-secondary system-state ${model.eventTone}" type="button"
-      title=${model.eventTitle} @click=${() => model.openOperations()}>
-      ● Events: ${model.eventLabel}
-    </button>
-    <button class="status-action status-secondary system-state ${model.operationTone}" type="button"
-      title=${model.operationTitle} @click=${() => model.openOperations()}>
-      ● Operations: ${model.operationLabel}
-    </button>
-    <button class="status-action status-secondary ${model.draftChangeCount ? 'draft' : ''}" type="button"
-      ?disabled=${model.draftChangeCount === 0}
-      title=${model.draftChangeCount > 0
-        ? 'Open pending configuration changes'
-        : 'No pending configuration changes'}
-      @click=${() => model.openDraft()}>
-      Draft: ${model.draftChangeCount} changes
-    </button>
+    ${model.alertVisible ? html`
+      <button class="status-action status-secondary system-state ${model.alertTone}" type="button"
+        title=${model.alertTitle} aria-live="polite" @click=${() => model.openDashboard()}>
+        ● Alerts: ${model.alertLabel}
+      </button>
+    ` : nothing}
+    ${model.freshnessVisible ? html`
+      <button class="status-action status-secondary system-state ${model.freshnessTone}" type="button"
+        title=${model.freshnessTitle} @click=${() => model.openConnectivity()}>
+        ● Freshness: ${model.freshnessLabel}
+      </button>
+    ` : nothing}
+    ${model.eventVisible ? html`
+      <button class="status-action status-secondary system-state ${model.eventTone}" type="button"
+        title=${model.eventTitle} @click=${() => model.openOperations()}>
+        ● Events: ${model.eventLabel}
+      </button>
+    ` : nothing}
+    ${model.operationVisible ? html`
+      <button class="status-action status-secondary system-state ${model.operationTone}" type="button"
+        title=${model.operationTitle} @click=${() => model.openOperations()}>
+        ● Operations: ${model.operationLabel}
+      </button>
+    ` : nothing}
+    ${model.draftChangeCount > 0 ? html`
+      <button class="status-action status-secondary draft" type="button"
+        title="Open pending configuration changes" @click=${() => model.openDraft()}>
+        Draft: ${model.draftChangeCount} changes
+      </button>
+    ` : nothing}
     ${model.unmappedConfigurationCount > 0 ? html`
       <button class="status-action status-secondary system-state danger" type="button"
         title="Open configuration fields that this GUI version cannot safely edit"
