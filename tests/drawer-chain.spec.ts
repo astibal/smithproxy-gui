@@ -8552,12 +8552,12 @@ test('shows and saves the complete typed system and capture configuration', asyn
   const apiPosture = page.getByRole('article').filter({
     has: page.getByRole('heading', {name: 'Management access'}),
   });
-  await expect(apiPosture).toContainText('Port 55580 · 900s token TTL');
+  await expect(apiPosture).toContainText('EndpointPort 55580');
   await page.getByRole('button', {name: 'Integrations', exact: true}).click();
   const webhookPosture = page.getByRole('article').filter({
     has: page.getByRole('heading', {name: 'Webhook posture'}),
   });
-  await expect(webhookPosture).toContainText('resolver.example');
+  await expect(webhookPosture).toContainText('Sift endpoint');
   await page.getByRole('button', {name: 'Captures', exact: true}).click();
   const captureCard = page.getByRole('article').filter({
     has: page.getByRole('heading', {name: 'Capture posture'}),

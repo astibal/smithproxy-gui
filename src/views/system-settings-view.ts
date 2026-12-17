@@ -52,15 +52,13 @@ export function renderSystemSettingsView(model: SystemSettingsViewModel): Templa
       </dl>
     </article>
     <article class="domain-card" data-system-section="settings">
-      <header><div><h3>Listener endpoints</h3><p>Configured local ports and certificate status caches</p></div>
+      <header><div><h3>Listener endpoints</h3><p>Configured local service ports</p></div>
         <button class="secondary" type="button" @click=${open('listeners')}>Open listener settings</button>
       </header>
       <dl>
         <dt>Plaintext / TLS</dt><dd>${setting('plaintext_port', settings.ports.plaintext)} / ${setting('ssl_port', settings.ports.tls)}</dd>
         <dt>UDP / QUIC</dt><dd>${setting('udp_port', settings.ports.udp)} / ${setting('quic_port', settings.ports.quic)}</dd>
         <dt>HTTP CONNECT</dt><dd>${setting('http_connect_port', settings.ports.httpConnect)}</dd>
-        <dt>OCSP status TTL</dt><dd>${setting('ssl_ocsp_status_ttl', settings.ocspStatusTtl).toLocaleString()} s</dd>
-        <dt>CRL status TTL</dt><dd>${setting('ssl_crl_status_ttl', settings.crlStatusTtl).toLocaleString()} s</dd>
       </dl>
     </article>
     <article class="domain-card" data-system-section="settings">
@@ -70,12 +68,7 @@ export function renderSystemSettingsView(model: SystemSettingsViewModel): Templa
       <dl>
         <dt>Log level / console</dt><dd>${setting('log_level', settings.logging.level)} / ${setting('log_console', settings.logging.console) ? 'On' : 'Off'}</dd>
         <dt>Log file</dt><dd><code>${settings.logging.file || 'Not configured'}</code></dd>
-        <dt>TLS key log</dt><dd><code>${settings.logging.sslKeyFile || 'Not configured'}</code></dd>
-        <dt>Default payload capture</dt><dd>${setting('default_write_payload', settings.logging.defaultWritePayload) ? 'Enabled' : 'Disabled'}</dd>
-        <dt>Payload directory</dt><dd><code>${settings.logging.payloadDirectory || 'Not configured'}</code></dd>
-        <dt>Single PCAP quota</dt><dd>${setting('write_pcap_single_quota', settings.logging.pcapSingleQuota).toLocaleString()}</dd>
         <dt>Syslog</dt><dd>${settings.logging.syslogServer ? html`<code>${settings.logging.syslogServer}</code> · IPv${setting('syslog_family', settings.logging.syslogFamily)}` : 'Not configured'}</dd>
-        <dt>Syslog port / facility / level</dt><dd>${setting('syslog_port', settings.logging.syslogPort)} / ${setting('syslog_facility', settings.logging.syslogFacility)} / ${setting('syslog_level', settings.logging.syslogLevel)}</dd>
       </dl>
     </article>
     <article class="domain-card" data-system-section="settings">
@@ -97,7 +90,6 @@ export function renderSystemSettingsView(model: SystemSettingsViewModel): Templa
       <dl>
         <dt>SOCKS async DNS</dt><dd>${setting('socks.async_dns', settings.auxiliary.socksAsyncDns) ? 'Enabled' : 'Disabled'}</dd>
         <dt>SOCKS IP preference</dt><dd>${setting('socks.prefer_ipv6', settings.auxiliary.socksPreferIpv6) ? 'Prefer IPv6' : 'Default order'}</dd>
-        <dt>UDP quick ports</dt><dd>${settingStrings('udp_quick_ports', settings.auxiliary.udpQuickPorts).join(', ') || 'None'}</dd>
         <dt>Nameservers</dt><dd>${settingStrings('nameservers', settings.nameservers).join(', ') || 'System defaults'}</dd>
       </dl>
     </article>
@@ -107,11 +99,8 @@ export function renderSystemSettingsView(model: SystemSettingsViewModel): Templa
       </header>
       <dl>
         <dt>Certificates</dt><dd><code>${settings.auxiliary.certificatesPath || 'Not configured'}</code></dd>
-        <dt>CA bundle path</dt><dd><code>${settings.auxiliary.caBundlePath || 'Not configured'}</code></dd>
         <dt>CA bundle file</dt><dd><code>${settings.auxiliary.caBundleFile || 'Not configured'}</code></dd>
         <dt>CA password</dt><dd>${settings.auxiliary.certificatePasswordConfigured ? 'Configured' : 'Not configured'}</dd>
-        <dt>Certificate transparency log</dt><dd><code>${settings.auxiliary.certificateTransparencyLog || 'Not configured'}</code></dd>
-        <dt>Custom certificate fallback</dt><dd><code>${settings.auxiliary.customCertificateFallbackDirectory || 'Disabled'}</code></dd>
       </dl>
     </article>
     <article class="domain-card" data-system-section="settings">
@@ -120,23 +109,14 @@ export function renderSystemSettingsView(model: SystemSettingsViewModel): Templa
       </header>
       <dl>
         <dt>Message assets</dt><dd><code>${settings.auxiliary.messagesDirectory || 'Not configured'}</code></dd>
-        <dt>Payload filename</dt><dd><code>${settings.auxiliary.payloadFilePrefix || '(no prefix)'}</code> … <code>${settings.auxiliary.payloadFileSuffix || '(no suffix)'}</code></dd>
         <dt>Web rating key</dt><dd>${settings.auxiliary.webRatingKeyConfigured ? 'Configured' : 'Not configured'}</dd>
       </dl>
     </article>
     <article class="domain-card" data-system-section="settings">
-      <header><div><h3>Performance tuning</h3><p>Advanced transport capacity and timeouts</p></div>
+      <header><div><h3>Performance tuning</h3><p>Advanced transport capacity and timeout controls</p></div>
         <button class="secondary" type="button" @click=${open('tuning')}>Open tuning settings</button>
       </header>
-      <dl>
-        <dt>Host buffer</dt><dd>${setting('tuning.host_bufsz_min', settings.auxiliary.tuning.hostBufferMin)} bytes</dd>
-        <dt>Maximum multiplier</dt><dd>${setting('tuning.host_bufsz_max_multiplier', settings.auxiliary.tuning.hostBufferMaxMultiplier)}</dd>
-        <dt>I/O batch</dt><dd>${setting('tuning.host_io_batch', settings.auxiliary.tuning.hostIoBatch).toLocaleString()} bytes</dd>
-        <dt>QUIC receive buffer</dt><dd>${setting('tuning.quic_listener_rcvbuf', settings.auxiliary.tuning.quicListenerReceiveBuffer).toLocaleString()} bytes</dd>
-        <dt>QUIC inbox</dt><dd>${setting('tuning.quic_inbox_packets', settings.auxiliary.tuning.quicInboxPackets).toLocaleString()} packets / ${setting('tuning.quic_inbox_bytes', settings.auxiliary.tuning.quicInboxBytes).toLocaleString()} bytes</dd>
-        <dt>Open / idle timeout</dt><dd>${setting('tuning.host_open_timeout', settings.auxiliary.tuning.hostOpenTimeout)}s / ${setting('tuning.host_idle_timeout', settings.auxiliary.tuning.hostIdleTimeout)}s</dd>
-        <dt>Neighbor cache</dt><dd>${setting('tuning.nbr_cache_size', settings.auxiliary.tuning.neighborCacheSize).toLocaleString()} entries</dd>
-      </dl>
+      <p class="metric-note">Review these values only when diagnosing capacity, latency, or resource pressure.</p>
     </article>
     <article class="domain-card" data-system-section="administrators">
       <header><div><h3>Management access</h3><p>Listener exposure and authentication posture</p></div>
@@ -146,8 +126,7 @@ export function renderSystemSettingsView(model: SystemSettingsViewModel): Templa
         <dt>Admission</dt><dd>${setting('accept_api', settings.acceptApi) ? 'Enabled' : 'Disabled'}</dd>
         <dt>API keys</dt><dd>${settings.httpApi.keyCount} configured</dd>
         <dt>Allowed IPs</dt><dd>${settingStrings('http_api.allowed_ips', settings.httpApi.allowedIps).join(', ') || 'None'}</dd>
-        <dt>Endpoint</dt><dd>Port ${setting('http_api.port', settings.httpApi.port)} · ${setting('http_api.key_timeout', settings.httpApi.keyTimeout)}s token TTL</dd>
-        <dt>Token refresh</dt><dd>${setting('http_api.key_extend_on_access', settings.httpApi.keyExtendOnAccess) ? 'On access' : 'Fixed expiry'}</dd>
+        <dt>Endpoint</dt><dd>Port ${setting('http_api.port', settings.httpApi.port)}</dd>
         <dt>Loopback only</dt><dd>${setting('http_api.loopback_only', settings.httpApi.loopbackOnly) ? 'Yes' : 'No'}</dd>
         <dt>Bind address</dt><dd><code>${settings.httpApi.bindAddress || 'Default'}</code></dd>
         <dt>Bind interface</dt><dd><code>${settings.httpApi.bindInterface || 'Default'}</code></dd>
@@ -168,12 +147,6 @@ export function renderSystemSettingsView(model: SystemSettingsViewModel): Templa
         <dt>Sift endpoint</dt><dd><code>${settings.webhook.siftUrl || 'Not configured'}</code></dd>
         <dt>Sift tenant / instance</dt><dd><code>${settings.webhook.siftTenant || 'Not configured'}</code> / <code>${settings.webhook.siftInstance || 'Not configured'}</code></dd>
         <dt>Host identity</dt><dd><code>${settings.webhook.hostId || 'Not configured'}</code></dd>
-        <dt>Bound interface</dt><dd><code>${settings.webhook.bindInterface || 'Default'}</code></dd>
-        <dt>Sift payload limit</dt><dd>${setting('webhook.sift_payload_limit_per_direction', settings.webhook.siftPayloadLimitPerDirection)} bytes / direction</dd>
-        <dt>LoreD enrichment</dt><dd>${setting('webhook.sift_lored_mode', settings.webhook.siftLoredMode)} · URLs ${setting('webhook.sift_lored_include_url', settings.webhook.siftLoredIncludeUrl) ? 'included' : 'excluded'}</dd>
-        <dt>Ping interval</dt><dd>${setting('webhook.ping_interval', settings.webhook.pingInterval)}s</dd>
-        <dt>API override</dt><dd>${setting('webhook.api_override', settings.webhook.apiOverride) ? 'Allowed' : 'Blocked'}</dd>
-        <dt>Nameservers</dt><dd>${settingStrings('nameservers', settings.nameservers).join(', ') || 'None'}</dd>
       </dl>
     </article>
   `;
