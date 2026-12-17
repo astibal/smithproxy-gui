@@ -270,7 +270,7 @@ Result validate_signature(const std::string_view field, const DraftScalar& value
         if (*nested == "side") return valid(enumerated(value, {"r", "w"}));
         if (*nested == "type") return valid(enumerated(value, {"regex", "simple"}));
         if (*nested == "bytes_start" || *nested == "bytes_max") {
-            return valid(bounded_integer(value, 0, 9007199254740991LL));
+            return valid(bounded_integer(value, 0, 2147483647));
         }
         if (*nested == "signature") return valid(opaque_text(value, 65536U));
         return Result::UnknownPath;
@@ -366,8 +366,14 @@ Result validate_indexed(const std::string_view path, const DraftScalar& value) {
 
 Result validate_settings(const std::string_view field, const DraftScalar& value) {
     if (const auto nested = indexed_suffix(field, "interfaces")) {
-        if (*nested == "role" || *nested == "match.if_name" || *nested == "match.if_address") {
-            return valid(bounded_text(value, 128U, *nested != "role"));
+        if (*nested == "description" || *nested == "match" || *nested == "role") {
+            return valid(bounded_text(value, 128U, true));
+        }
+        if (*nested == "match_type") {
+            const auto* match_type = text(value);
+            const bool valid_type = match_type != nullptr &&
+                (match_type->empty() || *match_type == "if_name" || *match_type == "if_address");
+            return valid(valid_type);
         }
         return Result::UnknownPath;
     }
@@ -390,6 +396,7 @@ Result validate_settings(const std::string_view field, const DraftScalar& value)
         std::string_view{"socks.ipver_mixing"}, std::string_view{"socks.prefer_ipv6"},
         std::string_view{"socks.proxy_authorization"},
         std::string_view{"http_connect.proxy_authorization"},
+        std::string_view{"cli.ssh.enabled"},
     };
     if (one_of(field, booleans)) return valid(boolean(value));
     struct IntegerRule { std::string_view path; std::int64_t minimum; std::int64_t maximum; };
@@ -403,10 +410,11 @@ Result validate_settings(const std::string_view field, const DraftScalar& value)
         IntegerRule{"socks_port", 1024, 65535}, IntegerRule{"http_connect_port", 1024, 65535},
         IntegerRule{"ssl_ocsp_status_ttl", 0, 2147483647},
         IntegerRule{"ssl_crl_status_ttl", 0, 2147483647},
-        IntegerRule{"write_pcap_single_quota", 0, 9007199254740991LL}, IntegerRule{"log_level", 0, 8},
+        IntegerRule{"write_pcap_single_quota", 0, 8796093022207LL}, IntegerRule{"log_level", 0, 8},
         IntegerRule{"syslog_port", 0, 65535}, IntegerRule{"syslog_facility", 0, 32},
         IntegerRule{"syslog_level", 0, 8}, IntegerRule{"syslog_family", 4, 6},
-        IntegerRule{"cli.port", 1024, 65535}, IntegerRule{"webhook.ping_interval", 0, 2147483647},
+        IntegerRule{"cli.ssh.port", 1, 65535},
+        IntegerRule{"webhook.ping_interval", 0, 2147483647},
         IntegerRule{"webhook.nbr_update_interval", 0, 2147483647},
         IntegerRule{"webhook.nbr_tag_refresh_age", 0, 2147483647},
         IntegerRule{"http_api.key_timeout", 1, 4294967295LL}, IntegerRule{"http_api.port", 1024, 65535},
@@ -452,6 +460,9 @@ Result validate_settings(const std::string_view field, const DraftScalar& value)
     if (field == "webhook.sift_lored_mode") {
         return valid(enumerated(value, {"disabled", "optional", "required"}));
     }
+    if (field == "cli.ssh.address") {
+        return valid(bounded_text(value, 255U));
+    }
     constexpr std::array write_only{
         std::string_view{"webhook.url"}, std::string_view{"syslog_server"},
         std::string_view{"write_payload_dir"}, std::string_view{"log_file"},
@@ -461,7 +472,7 @@ Result validate_settings(const std::string_view field, const DraftScalar& value)
         std::string_view{"ca_bundle_path"}, std::string_view{"ca_bundle_file"},
         std::string_view{"admin.group"}, std::string_view{"messages_dir"},
         std::string_view{"write_payload_file_prefix"}, std::string_view{"write_payload_file_suffix"},
-        std::string_view{"cli.enable_password"}, std::string_view{"web_rating.wot_key"},
+        std::string_view{"cli.ssh.bind_interface"}, std::string_view{"web_rating.wot_key"},
         std::string_view{"http_api.bind_address"}, std::string_view{"http_api.bind_interface"},
         std::string_view{"webhook.sift_url"}, std::string_view{"webhook.sift_tenant_id"},
         std::string_view{"webhook.sift_instance_id"}, std::string_view{"webhook.hostid"},
@@ -550,7 +561,7 @@ Result validate_capture(const std::string_view field, const DraftScalar& value) 
     if (field == "remote.gre_format") {
         return valid(enumerated(value, {"traffic", "pcapng", "spq1"}));
     }
-    if (field == "local.pcap_quota") return valid(bounded_integer(value, 0, 9007199254740991LL));
+    if (field == "local.pcap_quota") return valid(bounded_integer(value, 0, 8796093022207LL));
     if (field == "remote.tun_ttl") return valid(bounded_integer(value, 0, 255));
     constexpr std::array write_only{
         std::string_view{"local.dir"}, std::string_view{"local.file_prefix"},
@@ -568,6 +579,20 @@ Result validate_debug(const std::string_view field, const DraftScalar& value) {
         std::string_view{"log_srclines_always"},
     };
     if (one_of(field, globals)) return valid(boolean(value));
+
+    constexpr std::array boolean_modules{
+        std::string_view{"log.mtrace"}, std::string_view{"log.openssl_mem_dbg"},
+    };
+    if (one_of(field, boolean_modules)) return valid(boolean(value));
+
+    constexpr std::array level_modules{
+        std::string_view{"log.sslcom"}, std::string_view{"log.sslmitmcom"},
+        std::string_view{"log.sslcertstore"}, std::string_view{"log.proxy"},
+        std::string_view{"log.epoll"}, std::string_view{"log.alg_dns"},
+        std::string_view{"log.pkt_dns"},
+    };
+    if (one_of(field, level_modules)) return valid(bounded_integer(value, 0, 10));
+
     if (!field.starts_with("log.") || field.size() <= 4U || field.find('.', 4U) != std::string_view::npos) {
         return Result::UnknownPath;
     }

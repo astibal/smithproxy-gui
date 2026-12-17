@@ -17,7 +17,6 @@
 #include "operational_alerts.hpp"
 #include "operational_event_store.hpp"
 #include "path.hpp"
-#include "password.hpp"
 #include "runtime_metrics.hpp"
 #include "revision.hpp"
 #include "smithproxy_client.hpp"
@@ -47,38 +46,41 @@ int main() {
     unsetenv("SMITHPROXY_CA_CERT");
     unsetenv("SMITHPROXY_GUI_GATEWAY_SECRET");
     unsetenv("SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS");
-    unsetenv("SMITHPROXY_CLI");
+    unsetenv("SMITHPROXY_CLI_SOCKET");
 
     AdminSessionStore admin_sessions;
-    const auto admin_session = admin_sessions.issue("security-admin", 1000);
+    const auto admin_session = admin_sessions.issue(
+        "security-admin", std::string(32U, 'a'), 1000);
     assert(admin_session);
     assert(admin_session->token.size() == 64U);
-    assert(admin_sessions.authenticate(admin_session->token, 1001) == "security-admin");
+    const auto authenticated_admin = admin_sessions.authenticate(admin_session->token, 1001);
+    assert(authenticated_admin);
+    assert(authenticated_admin->administrator == "security-admin");
+    assert(authenticated_admin->upstream_access_token == std::string(32U, 'a'));
 
-    const auto password_verifier = create_password_verifier(
-        "security-admin", "correct horse battery staple");
-    assert(password_verifier);
-    assert(password_verifier->salt.size() == 32U);
-    assert(password_verifier->verifier.size() == 64U);
-    assert(verify_password(*password_verifier, "correct horse battery staple"));
-    assert(!verify_password(*password_verifier, "wrong horse battery staple"));
-    assert(!create_password_verifier("security-admin", "too-short"));
     assert(!admin_sessions.authenticate(std::string(64U, 'f'), 1001));
     assert(!admin_sessions.authenticate(admin_session->token,
                                         1000 + AdminSessionStore::ttl_seconds));
     assert(admin_sessions.size(1000 + AdminSessionStore::ttl_seconds) == 0U);
-    const auto revoked_session = admin_sessions.issue("operator", 2000);
+    const auto revoked_session = admin_sessions.issue(
+        "operator", std::string(32U, 'c'), 2000);
     assert(revoked_session);
     admin_sessions.revoke(revoked_session->token);
     assert(!admin_sessions.authenticate(revoked_session->token, 2001));
-    const auto first_peer_session = admin_sessions.issue("peer", 3000);
-    const auto second_peer_session = admin_sessions.issue("peer", 3000);
-    const auto survivor_session = admin_sessions.issue("survivor", 3000);
+    const auto first_peer_session = admin_sessions.issue(
+        "peer", std::string(32U, 'e'), 3000);
+    const auto second_peer_session = admin_sessions.issue(
+        "peer", std::string(32U, '1'), 3000);
+    const auto survivor_session = admin_sessions.issue(
+        "survivor", std::string(32U, '3'), 3000);
     assert(first_peer_session && second_peer_session && survivor_session);
     admin_sessions.revoke_administrator("peer");
     assert(!admin_sessions.authenticate(first_peer_session->token, 3001));
     assert(!admin_sessions.authenticate(second_peer_session->token, 3001));
-    assert(admin_sessions.authenticate(survivor_session->token, 3001) == "survivor");
+    const auto authenticated_survivor =
+        admin_sessions.authenticate(survivor_session->token, 3001);
+    assert(authenticated_survivor);
+    assert(authenticated_survivor->administrator == "survivor");
 
     assert(websocket_accept("dGhlIHNhbXBsZSBub25jZQ==") == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
     assert(websocket_accept("not-a-websocket-key") == "");
@@ -702,7 +704,7 @@ int main() {
     assert(validate_draft_schema({"settings.syslog_level", std::int64_t{9}}) ==
            DraftSchemaResult::InvalidValue);
     assert(validate_draft_schema({"settings.cli.port", std::int64_t{1023}}) ==
-           DraftSchemaResult::InvalidValue);
+           DraftSchemaResult::UnknownPath);
     assert(validate_draft_schema({"settings.http_api.port", std::int64_t{1024}}) ==
            DraftSchemaResult::Valid);
     assert(validate_draft_schema({"settings.http_api.port", std::int64_t{65535}}) ==
@@ -735,16 +737,16 @@ int main() {
     assert(validate_draft_schema({"networking.bypass.[0].port", std::int64_t{-1}}) ==
            DraftSchemaResult::InvalidValue);
     assert(validate_draft_schema({
-        "settings.write_pcap_single_quota", std::int64_t{9007199254740991LL},
+        "settings.write_pcap_single_quota", std::int64_t{8796093022207LL},
     }) == DraftSchemaResult::Valid);
     assert(validate_draft_schema({
-        "settings.write_pcap_single_quota", std::int64_t{9007199254740992LL},
+        "settings.write_pcap_single_quota", std::int64_t{8796093022208LL},
     }) == DraftSchemaResult::InvalidValue);
     assert(validate_draft_schema({
-        "captures.local.pcap_quota", std::int64_t{9007199254740991LL},
+        "captures.local.pcap_quota", std::int64_t{8796093022207LL},
     }) == DraftSchemaResult::Valid);
     assert(validate_draft_schema({
-        "captures.local.pcap_quota", std::int64_t{9007199254740992LL},
+        "captures.local.pcap_quota", std::int64_t{8796093022208LL},
     }) == DraftSchemaResult::InvalidValue);
     assert(schema_draft.upsert(0U, {"captures.remote.tun_type", std::string("vxlan")}) ==
            DraftMutationResult::InvalidValue);
@@ -824,7 +826,7 @@ int main() {
         "auth_profiles.[0].identities", std::vector<std::string>{},
     }) == DraftSchemaResult::Valid);
     assert(validate_draft_schema({
-        "settings.interfaces.[0].match.if_name", std::string("lan0"),
+        "settings.interfaces.[0].match", std::string("lan0"),
     }) == DraftSchemaResult::Valid);
     assert(validate_draft_schema({
         "policy.[0].src", std::vector<std::string>{},
@@ -1532,8 +1534,10 @@ int main() {
     }));
 
     transaction_snapshot.settings->interface_roles = {
-        {.id = "interface-role-0", .if_name = "lan0", .if_address = "", .role = "inside"},
-        {.id = "interface-role-1", .if_name = "wan0", .if_address = "", .role = "outside"},
+        {.id = "interface-role-0", .description = "LAN", .match_type = "if_name",
+         .match = "lan0", .role = "inside"},
+        {.id = "interface-role-1", .description = "WAN", .match_type = "if_name",
+         .match = "wan0", .role = "outside"},
     };
     v2_draft.changes = {
         {"settings.interfaces.[1].role", std::string("internet")},
@@ -1546,8 +1550,9 @@ int main() {
             .parent_id = std::nullopt,
             .position = {DraftPositionKind::Before, "interface-role-1"},
             .fields = {
-                {"match.if_name", std::string("dmz0")},
-                {"match.if_address", std::string("")},
+                {"description", std::string("DMZ")},
+                {"match_type", std::string("if_name")},
+                {"match", std::string("dmz0")},
                 {"role", std::string("dmz")},
             },
         },
@@ -1567,12 +1572,16 @@ int main() {
         },
         {{"op", "add"}, {"path", "settings.interfaces"}, {"name", ""}},
         {
-            {"op", "set"}, {"path", "settings.interfaces.[2].match.if_address"},
-            {"value", {{"type", "string"}, {"data", ""}}},
+            {"op", "set"}, {"path", "settings.interfaces.[2].description"},
+            {"value", {{"type", "string"}, {"data", "DMZ"}}},
         },
         {
-            {"op", "set"}, {"path", "settings.interfaces.[2].match.if_name"},
+            {"op", "set"}, {"path", "settings.interfaces.[2].match"},
             {"value", {{"type", "string"}, {"data", "dmz0"}}},
+        },
+        {
+            {"op", "set"}, {"path", "settings.interfaces.[2].match_type"},
+            {"value", {{"type", "string"}, {"data", "if_name"}}},
         },
         {
             {"op", "set"}, {"path", "settings.interfaces.[2].role"},
@@ -1885,7 +1894,8 @@ int main() {
     assert(!unconfigured_monitor.note_config_committed(canonical_revision_b));
     SmithproxyMonitor undiscovered_monitor{SmithproxyConfig{
         .api_url = "https://127.0.0.1:1",
-        .api_key = "not-sent-before-capability-readiness",
+        .api_credential = std::make_shared<RuntimeCredentialPair>(
+            "not-sent-before-capability-readiness"),
         .ca_cert = "/nonexistent",
     }, true};
     assert(undiscovered_monitor.validate_transaction(transaction_draft).state == "unavailable");
@@ -2236,7 +2246,7 @@ int main() {
         R"({"success":{"script_profiles":{"bad":{"type":"7"}}}})",
         "script_profiles", "script").profiles);
     const auto settings = parse_config_settings(
-        R"({"success":{"settings":{"accept_tproxy":"true","policy_fail_open":"false","plaintext_workers":"2","ssl_workers":"4","quic_workers":"-1","socks_workers":"-1","plaintext_port":"50080","ssl_port":"50443","udp_port":"50080","dtls_port":"50444","quic_port":"443","socks_port":"1081","http_connect_port":"3128","tpool_log":"true","ssl_ocsp_status_ttl":"1800","ssl_crl_status_ttl":"86400","default_write_payload":"false","write_payload_dir":"/private/payloads","write_pcap_single_quota":"100","log_level":"6","log_file":"/private/messages.log","log_console":"true","sslkeylog_file":"/private/tls.keys","syslog_server":"192.0.2.60","syslog_port":"514","syslog_facility":"23","syslog_level":"6","syslog_family":"4","udp_quick_ports":["0"],"certs_path":"/private/certs","certs_ca_key_password":"password","ca_bundle_path":"/private/ca","messages_dir":"/private/messages","write_payload_file_prefix":"prefix","write_payload_file_suffix":"suffix","cli":{"port":"50000","enable_password":"password"},"web_rating":{"wot_key":"key"},"socks":{"async_dns":"true","ipver_mixing":"false","prefer_ipv6":"true"},"nameservers":["192.0.2.53"],"http_api":{"keys":["secret"],"allowed_ips":["127.0.0.1"],"loopback_only":"true"},"webhook":{"enabled":"true","tls_verify":"true","url":"https://private.example/","sift":"true","sift_url":"http://private-sift/","sift_tenant_id":"tenant","sift_instance_id":"instance","sift_payload_limit_per_direction":"524288","hostid":"host","bind_interface":"vrf0","ping_interval":"60","nbr_update_interval":"600","nbr_tag_refresh_age":"240","task_debug":"true","task_debug_dump":"false"}}}})");
+        R"({"success":{"settings":{"accept_tproxy":"true","policy_fail_open":"false","plaintext_workers":"2","ssl_workers":"4","quic_workers":"-1","socks_workers":"-1","plaintext_port":"50080","ssl_port":"50443","udp_port":"50080","dtls_port":"50444","quic_port":"443","socks_port":"1081","http_connect_port":"3128","tpool_log":"true","ssl_ocsp_status_ttl":"1800","ssl_crl_status_ttl":"86400","default_write_payload":"false","write_payload_dir":"/private/payloads","write_pcap_single_quota":"100","log_level":"6","log_file":"/private/messages.log","log_console":"true","sslkeylog_file":"/private/tls.keys","syslog_server":"192.0.2.60","syslog_port":"514","syslog_facility":"23","syslog_level":"6","syslog_family":"4","udp_quick_ports":["0"],"certs_path":"/private/certs","certs_ca_key_password":"password","ca_bundle_path":"/private/ca","messages_dir":"/private/messages","write_payload_file_prefix":"prefix","write_payload_file_suffix":"suffix","cli":{"ssh":{"enabled":"true","port":"2200"}},"web_rating":{"wot_key":"key"},"socks":{"async_dns":"true","ipver_mixing":"false","prefer_ipv6":"true"},"nameservers":["192.0.2.53"],"http_api":{"keys":["secret"],"allowed_ips":["127.0.0.1"],"loopback_only":"true"},"webhook":{"enabled":"true","tls_verify":"true","url":"https://private.example/","sift":"true","sift_url":"http://private-sift/","sift_tenant_id":"tenant","sift_instance_id":"instance","sift_payload_limit_per_direction":"524288","hostid":"host","bind_interface":"vrf0","ping_interval":"60","nbr_update_interval":"600","nbr_tag_refresh_age":"240","task_debug":"true","task_debug_dump":"false"}}}})");
     assert(settings.settings);
     assert(settings.settings->accept_tproxy);
     assert(settings.settings->tls_workers == 4);
@@ -2251,10 +2261,10 @@ int main() {
     assert(settings.settings->udp_quick_port_count == 1U);
     assert(settings.settings->udp_quick_ports == std::vector<std::string>{"0"});
     assert(settings.settings->certificate_password_configured);
-    assert(settings.settings->cli_password_configured);
+    assert(settings.settings->cli_ssh_enabled);
     assert(settings.settings->web_rating_key_configured);
     assert(settings.settings->present_groups == std::vector<std::string>({
-        "cli", "web_rating", "socks", "http_api", "webhook",
+        "cli", "web_rating", "socks", "http_api", "webhook", "cli.ssh",
     }));
     assert(settings.settings->socks_async_dns);
     assert(settings.settings->dtls_port == 50444U);
@@ -2262,6 +2272,16 @@ int main() {
     assert(settings.settings->thread_pool_logging);
     assert(!settings.settings->socks_ip_version_mixing);
     assert(settings.settings->socks_prefer_ipv6);
+    const auto interface_settings = parse_config_settings(
+        R"({"success":{"settings":{"interfaces":[{"description":"LAN","match_type":"if_name","match":"lan0","role":"Inside"},{"description":"","match_type":"","match":"","role":""}]}}})");
+    assert(interface_settings.settings);
+    assert(interface_settings.settings->interface_roles.size() == 2U);
+    assert(interface_settings.settings->interface_roles[0].description == "LAN");
+    assert(interface_settings.settings->interface_roles[0].match_type == "if_name");
+    assert(interface_settings.settings->interface_roles[0].match == "lan0");
+    assert(interface_settings.settings->interface_roles[1].match_type.empty());
+    assert(!parse_config_settings(
+        R"({"success":{"settings":{"interfaces":[{"description":"bad","match_type":"unknown","match":"lan0","role":"Inside"}]}}})").settings);
     assert(settings.settings->webhook_sift_enabled);
     assert(settings.settings->webhook_sift_url_configured);
     assert(settings.settings->webhook_sift_tenant_configured);
@@ -2320,14 +2340,15 @@ int main() {
     assert(!parse_config_settings(
         R"({"success":{"settings":{"quic_workers":"-2"}}})").settings);
     const auto boundary_settings = parse_config_settings(
-        R"({"success":{"settings":{"plaintext_port":"1024","ssl_port":"1024","udp_port":"1024","dtls_port":"1024","quic_port":"1","socks_port":"1024","http_connect_port":"1024","ssl_ocsp_status_ttl":"9007199254740991","ssl_crl_status_ttl":"9007199254740991","write_pcap_single_quota":"9007199254740991","log_level":"8","syslog_facility":"32","syslog_level":"8","cli":{"port":"1024"},"http_api":{"port":"65535"}}}})");
+        R"({"success":{"settings":{"plaintext_port":"1024","ssl_port":"1024","udp_port":"1024","dtls_port":"1024","quic_port":"1","socks_port":"1024","http_connect_port":"1024","ssl_ocsp_status_ttl":"2147483647","ssl_crl_status_ttl":"2147483647","write_pcap_single_quota":"8796093022207","log_level":"8","syslog_facility":"32","syslog_level":"8","cli":{"ssh":{"port":"1"}},"http_api":{"port":"65535"}}}})");
     assert(boundary_settings.settings);
     assert(boundary_settings.settings->plaintext_port == 1024U);
     assert(boundary_settings.settings->quic_port == 1U);
-    assert(boundary_settings.settings->ocsp_status_ttl == 9007199254740991ULL);
-    assert(boundary_settings.settings->crl_status_ttl == 9007199254740991ULL);
-    assert(boundary_settings.settings->write_pcap_single_quota == 9007199254740991ULL);
+    assert(boundary_settings.settings->ocsp_status_ttl == 2147483647ULL);
+    assert(boundary_settings.settings->crl_status_ttl == 2147483647ULL);
+    assert(boundary_settings.settings->write_pcap_single_quota == 8796093022207ULL);
     assert(boundary_settings.settings->syslog_facility == 32U);
+    assert(boundary_settings.settings->cli_ssh_port == 1U);
     assert(boundary_settings.settings->api_port == 65535U);
     assert(!parse_config_settings(
         R"({"success":{"settings":{"plaintext_port":"1023"}}})").settings);
@@ -2338,13 +2359,13 @@ int main() {
     assert(!parse_config_settings(
         R"({"success":{"settings":{"syslog_facility":"33"}}})").settings);
     assert(!parse_config_settings(
-        R"({"success":{"settings":{"cli":{"port":"1023"}}}})").settings);
+        R"({"success":{"settings":{"cli":{"ssh":{"port":"0"}}}}})").settings);
     assert(!parse_config_settings(
         R"({"success":{"settings":{"http_api":{"port":"1023"}}}})").settings);
     assert(!parse_config_settings(
-        R"({"success":{"settings":{"write_pcap_single_quota":"9007199254740992"}}})").settings);
+        R"({"success":{"settings":{"write_pcap_single_quota":"8796093022208"}}})").settings);
     assert(!parse_config_settings(
-        R"({"success":{"settings":{"ssl_ocsp_status_ttl":"9007199254740992"}}})").settings);
+        R"({"success":{"settings":{"ssl_ocsp_status_ttl":"2147483648"}}})").settings);
     const auto networking = parse_config_networking(
         R"({"success":{"networking":{"table":"edge_proxy","control_socket":"/run/smithproxy-networkd/blue/control.sock","placement":"after","interfaces":["inside0","inside1"],"tenant_index":"7","tenant_ranges":["10.0.0.0/8"],"tcp_all":"false","udp_all":"true","ipv6_udp":"false","tcp_ports":["80"],"tls_ports":["443"],"udp_ports":["53"],"dtls_ports":["4433"],"drop_udp_ports":["443"],"redirect_tcp_port":"51080","redirect_tls_port":"51443","redirect_dns_port":"51053","redirect_exempt_uids":["0","1000"],"redirect_exempt_lan":"true","bypass":[{"source":"10.1.0.0/16","destination":"192.0.2.10","port":"443"}],"manage_routing":"false","manage_sysctls":"false","routing_table":"100","routing_priority":"10000","forwarding":"true","nonlocal_bind":"true","tcp_low_latency":"true","tcp_syn_retries":"3","mark":"1","mask":"255","blackhole_max_ttl_ms":"60000"}}})");
     assert(networking.networking);
@@ -2423,11 +2444,11 @@ int main() {
     assert(partial_captures.captures->remote_destination_configured);
     assert(partial_captures.captures->remote_ttl == 1U);
     const auto boundary_captures = parse_config_captures(
-        R"({"success":{"captures":{"local":{"enabled":"true","dir":"/tmp","format":"pcap_single","pcap_quota":"9007199254740991"},"remote":{"enabled":"false","tun_type":"gre","gre_format":"traffic","tun_dst":"","tun_ttl":"1"}}}})");
+        R"({"success":{"captures":{"local":{"enabled":"true","dir":"/tmp","format":"pcap_single","pcap_quota":"8796093022207"},"remote":{"enabled":"false","tun_type":"gre","gre_format":"traffic","tun_dst":"","tun_ttl":"1"}}}})");
     assert(boundary_captures.captures);
-    assert(boundary_captures.captures->local_quota_mib == 9007199254740991ULL);
+    assert(boundary_captures.captures->local_quota_mib == 8796093022207ULL);
     assert(!parse_config_captures(
-        R"({"success":{"captures":{"local":{"enabled":"true","dir":"/tmp","format":"pcap_single","pcap_quota":"9007199254740992"},"remote":{"enabled":"false","tun_type":"gre","gre_format":"traffic","tun_dst":"","tun_ttl":"1"}}}})").captures);
+        R"({"success":{"captures":{"local":{"enabled":"true","dir":"/tmp","format":"pcap_single","pcap_quota":"8796093022208"},"remote":{"enabled":"false","tun_type":"gre","gre_format":"traffic","tun_dst":"","tun_ttl":"1"}}}})").captures);
     assert(!parse_config_captures(
         R"({"success":{"captures":{"local":{"enabled":"true","dir":"/tmp","format":"raw"},"remote":{"enabled":"false","tun_type":"gre","gre_format":"traffic","tun_dst":"","tun_ttl":"1"}}}})").captures);
     const auto security_assets = parse_config_security_assets(
@@ -2509,57 +2530,71 @@ int main() {
     assert(parsed.config->port == 18082);
     assert(!parsed.config->smithproxy_cli);
 
-    setenv("SMITHPROXY_CLI", "10.240.0.26:55000", 1);
+    const auto environment_ca =
+        std::filesystem::temp_directory_path() / "smithproxy-gui-environment-ca.pem";
+    {
+        std::ofstream certificate(environment_ca);
+        certificate << "test-ca";
+    }
+    setenv("SMITHPROXY_API_URL", "https://127.0.0.1:55555/", 1);
+    setenv("SMITHPROXY_CA_CERT", environment_ca.c_str(), 1);
+    const auto file_backed_environment = parse_config(
+        static_cast<int>(argv.size()), argv.data(), "/srv/gui");
+    assert(file_backed_environment.config);
+    assert(file_backed_environment.config->smithproxy);
+    assert(file_backed_environment.config->smithproxy->api_url ==
+           "https://127.0.0.1:55555");
+    assert(file_backed_environment.config->smithproxy->api_credential);
+
+    setenv("SMITHPROXY_API_KEY", "legacy-api-token-0123456789abcdef", 1);
+    const auto legacy_environment = parse_config(
+        static_cast<int>(argv.size()), argv.data(), "/srv/gui");
+    assert(legacy_environment.config);
+    assert(!legacy_environment.config->smithproxy->api_credential->accepts(
+        "legacy-api-token-0123456789abcdef"));
+    assert(std::getenv("SMITHPROXY_API_KEY") == nullptr);
+
+    unsetenv("SMITHPROXY_CA_CERT");
+    const auto incomplete_environment = parse_config(
+        static_cast<int>(argv.size()), argv.data(), "/srv/gui");
+    assert(!incomplete_environment.config);
+    assert(std::getenv("SMITHPROXY_API_KEY") == nullptr);
+    unsetenv("SMITHPROXY_API_URL");
+    std::filesystem::remove(environment_ca);
+
+    setenv("SMITHPROXY_CLI_SOCKET", "/run/smithproxy-cli.sock", 1);
     const auto cli_configured = parse_config(
         static_cast<int>(argv.size()), argv.data(), "/srv/gui");
     assert(cli_configured.config);
     assert(cli_configured.config->smithproxy_cli);
-    assert(cli_configured.config->smithproxy_cli->host == "10.240.0.26");
-    assert(cli_configured.config->smithproxy_cli->port == 55000U);
+    assert(cli_configured.config->smithproxy_cli->socket_path == "/run/smithproxy-cli.sock");
 
-    setenv("SMITHPROXY_CLI", "[2001:db8::7]:55000", 1);
-    const auto cli_ipv6 = parse_config(static_cast<int>(argv.size()), argv.data(), "/srv/gui");
-    assert(cli_ipv6.config);
-    assert(cli_ipv6.config->smithproxy_cli->host == "2001:db8::7");
-
-    for (const char* invalid : {"55000", ":55000", "host:", "host:0", "host:65536",
-                                "host:port", "host:22:33", "bad host:55000",
-                                "https://host:55000", "[2001:db8::7]55000"}) {
-        setenv("SMITHPROXY_CLI", invalid, 1);
+    for (const char* invalid : {"smithproxy-cli.sock", "127.0.0.1:50000", "/bad\npath"}) {
+        setenv("SMITHPROXY_CLI_SOCKET", invalid, 1);
         const auto rejected = parse_config(
             static_cast<int>(argv.size()), argv.data(), "/srv/gui");
         assert(!rejected.config);
     }
-    unsetenv("SMITHPROXY_CLI");
+    unsetenv("SMITHPROXY_CLI_SOCKET");
 
     setenv("SMITHPROXY_GUI_GATEWAY_SECRET", "short", 1);
-    const auto invalid_secret = parse_config(static_cast<int>(argv.size()), argv.data(), "/srv/gui");
-    assert(!invalid_secret.config);
+    const auto ignored_secret = parse_config(
+        static_cast<int>(argv.size()), argv.data(), "/srv/gui");
+    assert(ignored_secret.config);
+    assert(!ignored_secret.config->gateway_credential);
     assert(std::getenv("SMITHPROXY_GUI_GATEWAY_SECRET") == nullptr);
     setenv("SMITHPROXY_GUI_GATEWAY_SECRET", "0123456789abcdef0123456789abcdef", 1);
-    const auto authenticated = parse_config(static_cast<int>(argv.size()), argv.data(), "/srv/gui");
-    assert(authenticated.config);
-    assert(authenticated.config->gateway_secret == "0123456789abcdef0123456789abcdef");
+    const auto ignored_valid_secret = parse_config(
+        static_cast<int>(argv.size()), argv.data(), "/srv/gui");
+    assert(ignored_valid_secret.config);
+    assert(!ignored_valid_secret.config->gateway_credential);
     assert(std::getenv("SMITHPROXY_GUI_GATEWAY_SECRET") == nullptr);
 
     setenv("SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS", "previous-0123456789abcdef01234567", 1);
-    const auto previous_without_current = parse_config(
+    const auto ignored_previous = parse_config(
         static_cast<int>(argv.size()), argv.data(), "/srv/gui");
-    assert(!previous_without_current.config);
-    assert(std::getenv("SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS") == nullptr);
-    setenv("SMITHPROXY_GUI_GATEWAY_SECRET", "0123456789abcdef0123456789abcdef", 1);
-    setenv("SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS", "previous-0123456789abcdef01234567", 1);
-    const auto rotating = parse_config(static_cast<int>(argv.size()), argv.data(), "/srv/gui");
-    assert(rotating.config);
-    assert(rotating.config->previous_gateway_secret == "previous-0123456789abcdef01234567");
-    assert(std::getenv("SMITHPROXY_GUI_GATEWAY_SECRET") == nullptr);
-    assert(std::getenv("SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS") == nullptr);
-    setenv("SMITHPROXY_GUI_GATEWAY_SECRET", "0123456789abcdef0123456789abcdef", 1);
-    setenv("SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS", "0123456789abcdef0123456789abcdef", 1);
-    const auto duplicate_secrets = parse_config(
-        static_cast<int>(argv.size()), argv.data(), "/srv/gui");
-    assert(!duplicate_secrets.config);
-    assert(std::getenv("SMITHPROXY_GUI_GATEWAY_SECRET") == nullptr);
+    assert(ignored_previous.config);
+    assert(!ignored_previous.config->gateway_credential);
     assert(std::getenv("SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS") == nullptr);
 
     setenv("SMITHPROXY_API_KEY", "boot-api-token-0123456789abcdef0", 1);
@@ -2577,7 +2612,9 @@ int main() {
     std::filesystem::remove_all(gui_config_root);
     std::filesystem::create_directories(gui_config_root);
     const auto api_token_path = gui_config_root / "api.token";
+    const auto previous_api_token_path = gui_config_root / "api.previous.token";
     const auto gateway_secret_path = gui_config_root / "gateway.secret";
+    const auto previous_gateway_secret_path = gui_config_root / "gateway.previous.secret";
     const auto ca_path = gui_config_root / "ca.pem";
     const auto gui_config_path = gui_config_root / "gui.cfg";
     {
@@ -2589,13 +2626,16 @@ int main() {
         ca << "test-ca";
         std::ofstream gui(gui_config_path);
         gui << "gui = {\n"
-               "  schema_version = 3;\n"
+               "  schema_version = 6;\n"
                "  backend = { bind_address = \"0.0.0.0\"; port = 18443; base_path = \"/admin\"; };\n"
                "  frontend = { asset_root = \"" << gui_config_root.string() << "\"; };\n"
                "  smithproxy = { api_url = \"https://127.0.0.1:55555/\"; ca_cert = \""
             << ca_path.string() << "\"; api_token_file = \"" << api_token_path.string()
-            << "\"; cli_endpoint = \"127.0.0.1:50000\"; };\n"
-               "  gateway = { secret_file = \"" << gateway_secret_path.string() << "\"; };\n"
+            << "\"; previous_api_token_file = \"" << previous_api_token_path.string()
+            << "\"; cli_socket = \"/run/smithproxy-cli.sock\"; };\n"
+               "  gateway = { secret_file = \"" << gateway_secret_path.string()
+            << "\"; previous_secret_file = \"" << previous_gateway_secret_path.string()
+            << "\"; };\n"
                "};\n";
     }
     const auto owner_only = std::filesystem::perms::owner_read | std::filesystem::perms::owner_write;
@@ -2611,14 +2651,56 @@ int main() {
     assert(gui_bootstrap.config->asset_root == gui_config_root.string());
     assert(gui_bootstrap.config->smithproxy);
     assert(gui_bootstrap.config->smithproxy->api_url == "https://127.0.0.1:55555");
-    assert(gui_bootstrap.config->smithproxy->api_key == "boot-api-token-0123456789abcdef0");
+    assert(gui_bootstrap.config->smithproxy->api_credential->current() ==
+        "boot-api-token-0123456789abcdef0");
     assert(gui_bootstrap.config->smithproxy_cli);
-    assert(gui_bootstrap.config->gateway_secret);
+    assert(gui_bootstrap.config->startup_bootstrap);
+    assert(gui_bootstrap.config->gateway_credential->loaded());
+    std::filesystem::permissions(
+        gui_config_path, owner_only | std::filesystem::perms::group_write,
+        std::filesystem::perm_options::replace);
+    assert(!parse_gui_config_file(gui_config_path, "/srv/gui").config);
+    std::filesystem::permissions(
+        gui_config_path, owner_only,
+        std::filesystem::perm_options::replace);
+    {
+        const std::string rotated = "rotated-api-token-0123456789abcdef";
+        const std::string previous = "boot-api-token-0123456789abcdef0";
+        std::ofstream current(api_token_path, std::ios::trunc);
+        current << rotated;
+        current.close();
+        std::ofstream old(previous_api_token_path);
+        old << previous;
+        old.close();
+        std::filesystem::permissions(
+            previous_api_token_path, owner_only,
+            std::filesystem::perm_options::replace);
+        assert(gui_bootstrap.config->smithproxy->api_credential->refresh(true));
+        assert(gui_bootstrap.config->smithproxy->api_credential->current() == rotated);
+        assert(gui_bootstrap.config->smithproxy->api_credential->accepts(previous));
+        const std::string next = "next-api-token-0123456789abcdef012";
+        std::ofstream next_current(api_token_path, std::ios::trunc);
+        next_current << next;
+        next_current.close();
+        assert(gui_bootstrap.config->smithproxy->api_credential->accepts(next));
+    }
+    assert(!gui_bootstrap_restart_required(
+        *gui_bootstrap.config, gui_bootstrap.config->startup_bootstrap));
+    auto changed_gui_bootstrap = *gui_bootstrap.config->startup_bootstrap;
+    changed_gui_bootstrap.port += 1U;
+    assert(gui_bootstrap_restart_required(*gui_bootstrap.config, changed_gui_bootstrap));
+    assert(gui_bootstrap_restart_required(*gui_bootstrap.config, std::nullopt));
+    AppConfig command_line_bootstrap;
+    assert(!gui_bootstrap_restart_required(command_line_bootstrap, std::nullopt));
+    assert(gui_bootstrap_restart_required(command_line_bootstrap, changed_gui_bootstrap));
     {
         std::ofstream token(api_token_path, std::ios::trunc);
         token << "too-short";
     }
-    assert(!parse_gui_config_file(gui_config_path, "/srv/gui").config);
+    const auto invalid_runtime_credential =
+        parse_gui_config_file(gui_config_path, "/srv/gui");
+    assert(invalid_runtime_credential.config);
+    assert(!invalid_runtime_credential.config->smithproxy->api_credential->loaded());
     {
         std::ofstream token(api_token_path, std::ios::trunc);
         token << "boot-api-token-0123456789abcdef0";
@@ -2631,26 +2713,6 @@ int main() {
     assert(archive_bootstrap.config->base_path == "/gui");
     assert(archive_bootstrap.config->api_token_file == "/run/gui/token");
     assert(archive_bootstrap.config->schema_version == 1U);
-    // Schema two introduces persistent administrator verifiers.
-    const auto administrator_bootstrap = parse_gui_bootstrap(
-        "gui = { schema_version = 2; administrators = ("
-        "{ name = \"security-admin\"; algorithm = \"scrypt\"; "
-        "salt = \"0123456789abcdef0123456789abcdef\"; "
-        "verifier = \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"; "
-        "cost = 32768L; block_size = 8; parallelism = 1; }); };\n");
-    assert(administrator_bootstrap.config);
-    assert(administrator_bootstrap.config->schema_version == 2U);
-    assert(administrator_bootstrap.config->administrators.size() == 1U);
-    assert(administrator_bootstrap.config->administrators.front().name == "security-admin");
-    const auto serialized_administrator_bootstrap =
-        serialize_gui_bootstrap(*administrator_bootstrap.config);
-    assert(serialized_administrator_bootstrap);
-    const auto reparsed_administrator_bootstrap =
-        parse_gui_bootstrap(*serialized_administrator_bootstrap);
-    assert(reparsed_administrator_bootstrap.config);
-    assert(reparsed_administrator_bootstrap.config->administrators.size() == 1U);
-    assert(reparsed_administrator_bootstrap.config->administrators.front().verifier ==
-           administrator_bootstrap.config->administrators.front().verifier);
     const auto frontend_bootstrap = parse_gui_bootstrap(
         "gui = { schema_version = 3; frontend = { "
         "asset_root = \"/usr/share/smithproxy-gui\"; }; };\n");
@@ -2658,7 +2720,7 @@ int main() {
     assert(frontend_bootstrap.config->asset_root == "/usr/share/smithproxy-gui");
     const auto serialized_frontend_bootstrap = serialize_gui_bootstrap(*frontend_bootstrap.config);
     assert(serialized_frontend_bootstrap);
-    assert(serialized_frontend_bootstrap->find("schema_version = 3") != std::string::npos);
+    assert(serialized_frontend_bootstrap->find("schema_version = 6") != std::string::npos);
     assert(!parse_gui_bootstrap(
         "gui = { schema_version = 2; frontend = { asset_root = \"/srv/gui\"; }; };\n").config);
     assert(!parse_gui_bootstrap(
@@ -2683,7 +2745,7 @@ int main() {
         assert(!parse_gui_bootstrap(source).config);
     }
     assert(!parse_gui_bootstrap(
-        "gui = { backend = { bind_address = \"0.0.0.0\"; }; };\n").config);
+        "gui = { backend = { bind_address = \"not-an-address\"; }; };\n").config);
     assert(!parse_gui_bootstrap(
         "gui = { smithproxy = { api_url = \"https://127.0.0.1:55555\"; "
         "ca_cert = \"relative-ca.pem\"; api_token_file = \"/run/gui/token\"; }; };\n").config);
@@ -2692,6 +2754,18 @@ int main() {
     assert(!parse_gui_bootstrap(
         "gui = { gateway = { secret_file = \"/run/gui/secret\"; "
         "previous_secret_file = \"/run/gui/secret\"; }; };\n").config);
+    assert(!parse_gui_bootstrap(
+        "gui = { gateway = { secret_file = \"/run/gui/secret\"; "
+        "previous_secret_file = \"/var/lib/gui/secret.previous\"; }; };\n").config);
+    const auto derived_previous_paths = parse_gui_bootstrap(
+        "gui = { smithproxy = { api_url = \"https://127.0.0.1:55555\"; "
+        "ca_cert = \"/run/gui/ca.pem\"; api_token_file = \"/srv/gui/token\"; }; "
+        "gateway = { secret_file = \"/srv/gui/gateway\"; }; };\n");
+    assert(derived_previous_paths.config);
+    assert(derived_previous_paths.config->previous_api_token_file ==
+           "/srv/gui/token.previous");
+    assert(derived_previous_paths.config->gateway_previous_secret_file ==
+           "/srv/gui/gateway.previous");
     assert(!parse_gui_bootstrap(
         "gui = { smithproxy = { api_url = \"https://127.0.0.1:55555\"; "
         "ca_cert = \"/run/gui/ca.pem\"; api_token_file = \"/run/gui/credential\"; }; "
@@ -2704,10 +2778,11 @@ int main() {
     std::filesystem::permissions(
         api_token_path, owner_only | std::filesystem::perms::group_read,
         std::filesystem::perm_options::replace);
-    assert(!parse_gui_config_file(gui_config_path, "/srv/gui").config);
+    assert(parse_gui_config_file(gui_config_path, "/srv/gui").config);
     std::filesystem::permissions(api_token_path, owner_only, std::filesystem::perm_options::replace);
     std::vector<std::string> file_arguments{
-        "smithproxy-gui", "--config", gui_config_path.string(), "--port", "19443",
+        "smithproxy-gui", "--gui-config-file", gui_config_path.string(),
+        "--port", "19443",
     };
     std::vector<char*> file_argv;
     for (auto& argument : file_arguments) file_argv.push_back(argument.data());
@@ -2715,8 +2790,59 @@ int main() {
         static_cast<int>(file_argv.size()), file_argv.data(), "/srv/gui");
     assert(configured_from_file.config);
     assert(configured_from_file.config->port == 19443U);
+
+    const auto override_api_token_path = gui_config_root / "override-api.token";
+    const auto override_gateway_secret_path = gui_config_root / "override-gateway.secret";
+    {
+        std::ofstream token(override_api_token_path);
+        token << "override-api-token-0123456789abcdef";
+        std::ofstream gateway(override_gateway_secret_path);
+        gateway << "override-gateway-secret-0123456789abcdef";
+    }
+    std::filesystem::permissions(
+        override_api_token_path, owner_only, std::filesystem::perm_options::replace);
+    std::filesystem::permissions(
+        override_gateway_secret_path, owner_only, std::filesystem::perm_options::replace);
+    setenv("SMITHPROXY_GUI_RUNTIME_KEY_FILE", override_api_token_path.c_str(), 1);
+    setenv("SMITHPROXY_GUI_GATEWAY_SECRET_FILE", override_gateway_secret_path.c_str(), 1);
+    const auto location_overrides = parse_config(
+        static_cast<int>(file_argv.size()), file_argv.data(), "/srv/gui");
+    assert(location_overrides.config);
+    assert(location_overrides.config->smithproxy->api_credential->accepts(
+        "override-api-token-0123456789abcdef"));
+    assert(location_overrides.config->gateway_credential->accepts(
+        "override-gateway-secret-0123456789abcdef"));
+    unsetenv("SMITHPROXY_GUI_RUNTIME_KEY_FILE");
+    unsetenv("SMITHPROXY_GUI_GATEWAY_SECRET_FILE");
+
+    {
+        std::ofstream gui(gui_config_path, std::ios::trunc);
+        gui << "gui = {\n"
+               "  schema_version = 6;\n"
+               "  backend = { bind_address = \"127.0.0.1\"; port = 18443; base_path = \"/admin\"; };\n"
+               "  frontend = { asset_root = \"" << gui_config_root.string() << "\"; };\n"
+               "  smithproxy = { credential_enabled = false; api_url = \"https://127.0.0.1:55555/\"; ca_cert = \""
+            << ca_path.string() << "\"; api_token_file = \"" << api_token_path.string()
+            << "\"; previous_api_token_file = \"" << previous_api_token_path.string()
+            << "\"; };\n"
+               "  gateway = { credential_enabled = false; secret_file = \""
+            << gateway_secret_path.string() << "\"; previous_secret_file = \""
+            << previous_gateway_secret_path.string() << "\"; };\n"
+               "};\n";
+    }
+    setenv("SMITHPROXY_API_KEY", "ignored-incomplete-environment-value", 1);
+    setenv("SMITHPROXY_GUI_GATEWAY_SECRET", "0123456789abcdef0123456789abcdef", 1);
+    const auto disabled_gateway = parse_config(
+        static_cast<int>(file_argv.size()), file_argv.data(), "/srv/gui");
+    assert(disabled_gateway.config);
+    assert(disabled_gateway.config->smithproxy);
+    assert(!disabled_gateway.config->smithproxy->api_credential);
+    assert(!disabled_gateway.config->gateway_credential);
+    assert(std::getenv("SMITHPROXY_API_KEY") == nullptr);
+    assert(std::getenv("SMITHPROXY_GUI_GATEWAY_SECRET") == nullptr);
+
     std::vector<std::string> duplicate_file_arguments{
-        "smithproxy-gui", "--config", gui_config_path.string(),
+        "smithproxy-gui", "--gui-config-file", gui_config_path.string(),
         "--config", gui_config_path.string(),
     };
     std::vector<char*> duplicate_file_argv;
@@ -2728,16 +2854,16 @@ int main() {
     std::vector<std::string> remote_arguments{"smithproxy-gui", "--bind", "0.0.0.0"};
     std::vector<char*> remote_argv;
     for (auto& argument : remote_arguments) remote_argv.push_back(argument.data());
-    const auto unauthenticated_remote = parse_config(
+    const auto standalone_remote = parse_config(
         static_cast<int>(remote_argv.size()), remote_argv.data(), "/srv/gui");
-    assert(!unauthenticated_remote.config);
-    assert(unauthenticated_remote.error ==
-           "non-loopback bind requires SMITHPROXY_GUI_GATEWAY_SECRET");
+    assert(standalone_remote.config);
+    assert(!standalone_remote.config->gateway_credential);
 
     setenv("SMITHPROXY_GUI_GATEWAY_SECRET", "0123456789abcdef0123456789abcdef", 1);
     const auto authenticated_remote = parse_config(
         static_cast<int>(remote_argv.size()), remote_argv.data(), "/srv/gui");
     assert(authenticated_remote.config);
+    assert(!authenticated_remote.config->gateway_credential);
     unsetenv("SMITHPROXY_GUI_GATEWAY_SECRET");
     return 0;
 }

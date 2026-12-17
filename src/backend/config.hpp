@@ -1,36 +1,58 @@
 #pragma once
 
 #include <cstdint>
+#include <chrono>
 #include <filesystem>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <vector>
 
 namespace smithproxy::gui {
 
+class RuntimeCredentialPair {
+public:
+    enum class Source { Files };
+
+    RuntimeCredentialPair(
+        std::filesystem::path current_path,
+        std::optional<std::filesystem::path> previous_path,
+        Source source);
+    RuntimeCredentialPair(
+        std::string current,
+        std::optional<std::string> previous = std::nullopt);
+    ~RuntimeCredentialPair();
+
+    // Polling is intentionally cheap and bounded. Authentication failures use
+    // force=true so rotation convergence never waits for the normal interval.
+    bool refresh(bool force = false) const;
+    [[nodiscard]] std::optional<std::string> current() const;
+    [[nodiscard]] bool accepts(std::string_view supplied) const;
+    [[nodiscard]] bool loaded() const;
+    [[nodiscard]] bool previous_loaded() const;
+
+private:
+    std::filesystem::path current_path_;
+    std::optional<std::filesystem::path> previous_path_;
+    mutable std::mutex mutex_;
+    mutable std::optional<std::string> current_;
+    mutable std::optional<std::string> previous_;
+    mutable std::string load_error_;
+    mutable std::chrono::steady_clock::time_point checked_at_{};
+    mutable std::chrono::steady_clock::time_point rejected_checked_at_{};
+};
+
 struct SmithproxyConfig {
     std::string api_url;
-    std::string api_key;
+    std::shared_ptr<RuntimeCredentialPair> api_credential;
     std::filesystem::path ca_cert;
 };
 
 // Address of the existing Smithproxy libcli2 broker. The GUI uses this
 // transport for an authenticated terminal and never starts an operating-system shell.
 struct SmithproxyCliConfig {
-    std::string host;
-    std::uint16_t port{};
-};
-
-// Persistent administrator verifier. gui.cfg never contains the original
-// password; the bounded scrypt parameters are validated before use.
-struct GuiAdministratorConfig {
-    std::string name;
-    std::string salt;
-    std::string verifier;
-    std::uint64_t cost{32768U};
-    std::uint32_t block_size{8U};
-    std::uint32_t parallelism{1U};
+    std::filesystem::path socket_path;
 };
 
 // Persistent bootstrap values stored in core-owned gui.cfg. Paths identify
@@ -44,10 +66,18 @@ struct GuiBootstrapConfig {
     std::optional<std::string> api_url;
     std::optional<std::string> ca_cert;
     std::optional<std::string> api_token_file;
-    std::optional<std::string> cli_endpoint;
+    std::optional<std::string> previous_api_token_file;
+    bool api_credential_enabled{true};
+    std::uint32_t api_credential_bootstrap_freshness_seconds{300};
+    std::uint32_t api_credential_rotation_seconds{86400};
+    std::uint32_t api_credential_overlap_seconds{3600};
+    std::optional<std::string> cli_socket;
     std::optional<std::string> gateway_secret_file;
     std::optional<std::string> gateway_previous_secret_file;
-    std::vector<GuiAdministratorConfig> administrators;
+    bool gateway_credential_enabled{true};
+    std::uint32_t gateway_credential_bootstrap_freshness_seconds{300};
+    std::uint32_t gateway_credential_rotation_seconds{86400};
+    std::uint32_t gateway_credential_overlap_seconds{3600};
 };
 
 struct GuiBootstrapParseResult {
@@ -62,10 +92,12 @@ struct AppConfig {
     std::filesystem::path asset_root;
     std::optional<SmithproxyConfig> smithproxy;
     std::optional<SmithproxyCliConfig> smithproxy_cli;
-    std::optional<std::string> gateway_secret;
-    std::optional<std::string> previous_gateway_secret;
+    std::shared_ptr<RuntimeCredentialPair> gateway_credential;
     std::optional<std::filesystem::path> gui_config_path;
-    std::vector<GuiAdministratorConfig> administrators;
+    // Exact persistent bootstrap loaded for this process. Keep credential
+    // references, never credential contents, so the management API can tell
+    // whether the current archive has changed since this boot.
+    std::optional<GuiBootstrapConfig> startup_bootstrap;
 };
 
 struct ParseResult {
@@ -74,6 +106,8 @@ struct ParseResult {
     bool show_help{};
 };
 
+// True for any address in the IPv4 loopback block.
+bool is_loopback_bind_address(const std::string& address);
 ParseResult parse_config(int argc, char** argv, const std::filesystem::path& default_asset_root);
 // Loads the Smithproxy-core-owned libconfig section exposed read-only from the
 // active CFtar. Secret values remain in protected runtime files referenced by
@@ -83,9 +117,14 @@ ParseResult parse_gui_config_file(
 // Parses archive content without opening referenced credentials. The CFG API
 // uses this validation before publishing a replacement gui.cfg resource.
 GuiBootstrapParseResult parse_gui_bootstrap(std::string_view source);
-// Emits the complete validated resource, including opaque administrator
-// verifiers, for publication through Smithproxy's atomic archive API.
+// Emits the complete validated service bootstrap resource for publication
+// through Smithproxy's atomic archive API.
 std::optional<std::string> serialize_gui_bootstrap(const GuiBootstrapConfig& config);
+// True when the saved bootstrap would change the next process start. A process
+// started without gui.cfg has no persistent baseline, so any saved resource is
+// necessarily pending activation.
+bool gui_bootstrap_restart_required(
+    const AppConfig& active, const std::optional<GuiBootstrapConfig>& saved);
 std::filesystem::path resolve_default_asset_root(
     const std::filesystem::path& executable,
     const std::filesystem::path& build_asset_root,

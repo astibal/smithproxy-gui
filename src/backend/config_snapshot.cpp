@@ -29,6 +29,7 @@ constexpr std::uint64_t maximum_config_integer = 2147483647U;
 bool valid_name(const std::string& value);
 
 constexpr std::size_t maximum_unmapped_paths = 128U;
+constexpr std::string_view internal_config_section = "*_internal_*";
 
 bool safe_config_field_name(const std::string_view value) {
     if (value.empty()) return false;
@@ -99,7 +100,13 @@ std::vector<std::string> unmapped_fixed_schema_paths(const Json& config) {
                 append_unmapped_fields(*value, std::string{"settings."} + group, allowed, paths);
             }
         };
-        inspect_group("cli", {"port", "enable_password"});
+        inspect_group("cli", {"ssh"});
+        if (const auto cli = settings->find("cli"); cli != settings->end() && cli->is_object()) {
+            if (const auto ssh = cli->find("ssh"); ssh != cli->end()) {
+                append_unmapped_fields(
+                    *ssh, "settings.cli.ssh", {"enabled", "address", "port", "bind_interface"}, paths);
+            }
+        }
         inspect_group("web_rating", {"wot_key"});
         inspect_group("admin", {"group"});
         inspect_group("tuning", {
@@ -121,13 +128,9 @@ std::vector<std::string> unmapped_fixed_schema_paths(const Json& config) {
         });
         if (const auto rules = settings->find("interfaces"); rules != settings->end() && rules->is_array()) {
             for (const auto& rule : *rules) {
-                append_unmapped_fields(rule, "settings.interfaces[]", {"match", "role"}, paths);
-                if (rule.is_object()) {
-                    if (const auto match = rule.find("match"); match != rule.end()) {
-                        append_unmapped_fields(*match, "settings.interfaces[].match",
-                                               {"if_name", "if_address"}, paths);
-                    }
-                }
+                append_unmapped_fields(
+                    rule, "settings.interfaces[]",
+                    {"description", "match_type", "match", "role"}, paths);
             }
         }
     }
@@ -638,7 +641,12 @@ ConfigSnapshotParseResult parse_config_state(const std::string_view payload) {
     };
     std::vector<std::string> unmapped_sections;
     for (const auto& [name, ignored] : config.items()) {
-        if (!mapped_sections.contains(name)) unmapped_sections.push_back(name);
+        // Core owns this synthetic versioning/catalogue subtree. It is not an
+        // administrator-facing setting and therefore cannot be schema drift.
+        const bool core_internal = name == internal_config_section;
+        if (!mapped_sections.contains(name) && !core_internal) {
+            unmapped_sections.push_back(name);
+        }
     }
     std::sort(unmapped_sections.begin(), unmapped_sections.end());
     auto unmapped_paths = unmapped_fixed_schema_paths(config);
@@ -1023,16 +1031,26 @@ ConfigSettingsParseResult parse_config_settings(const std::string_view payload) 
         interface_roles.reserve(rules->size());
         for (std::size_t index = 0; index < rules->size(); ++index) {
             const auto& rule = (*rules)[index];
-            if (!rule.is_object() || !rule.contains("match") || !rule["match"].is_object()) {
+            if (!rule.is_object()) {
                 return {std::nullopt, "Smithproxy returned invalid interface role rule"};
             }
-            const auto role = bounded_string(rule, "role", maximum_name_length);
-            const auto if_name = bounded_string(rule["match"], "if_name", maximum_name_length, true);
-            const auto if_address = bounded_string(rule["match"], "if_address", maximum_name_length, true);
-            if (!role || !if_name || !if_address || (if_name->empty() && if_address->empty())) {
+            const auto description = bounded_string(
+                rule, "description", maximum_name_length, true);
+            const auto match_type = bounded_string(
+                rule, "match_type", maximum_name_length, true);
+            const auto match = bounded_string(rule, "match", maximum_name_length, true);
+            const auto role = bounded_string(rule, "role", maximum_name_length, true);
+            if (!description || !match_type || !match || !role) {
                 return {std::nullopt, "Smithproxy returned invalid interface role selector"};
             }
-            interface_roles.push_back({stable_id("interface-role", index), *if_name, *if_address, *role});
+            const bool known_match_type = match_type->empty() ||
+                                          *match_type == "if_name" ||
+                                          *match_type == "if_address";
+            if (!known_match_type) {
+                return {std::nullopt, "Smithproxy returned unknown interface role match type"};
+            }
+            interface_roles.push_back({
+                stable_id("interface-role", index), *description, *match_type, *match, *role});
         }
     }
     const auto plaintext_workers = optional_signed_decimal(*value, "plaintext_workers", 0, -1, 4096);
@@ -1049,15 +1067,16 @@ ConfigSettingsParseResult parse_config_settings(const std::string_view payload) 
     const auto quic_port = optional_decimal(*value, "quic_port", 443U, 65535U);
     const auto socks_port = optional_decimal(*value, "socks_port", 1080U, 65535U);
     const auto http_connect_port = optional_decimal(*value, "http_connect_port", 3128U, 65535U);
-    constexpr std::uint64_t maximum_json_safe_integer = 9007199254740991ULL;
+    constexpr std::uint64_t maximum_status_ttl = 2147483647ULL;
     const auto ocsp_status_ttl = optional_decimal(
-        *value, "ssl_ocsp_status_ttl", 1800U, maximum_json_safe_integer);
+        *value, "ssl_ocsp_status_ttl", 1800U, maximum_status_ttl);
     const auto crl_status_ttl = optional_decimal(
-        *value, "ssl_crl_status_ttl", 86400U, maximum_json_safe_integer);
+        *value, "ssl_crl_status_ttl", 86400U, maximum_status_ttl);
     const auto default_write_payload = boolean_scalar(*value, "default_write_payload", false);
     const auto payload_directory = bounded_string(*value, "write_payload_dir", maximum_value_length, true);
+    constexpr std::uint64_t maximum_capture_quota_mib = 8796093022207ULL;
     const auto write_pcap_single_quota = optional_decimal(
-        *value, "write_pcap_single_quota", 100U, maximum_json_safe_integer);
+        *value, "write_pcap_single_quota", 100U, maximum_capture_quota_mib);
     const auto log_level = optional_decimal(*value, "log_level", 6U, 8U);
     const auto log_file = bounded_string(*value, "log_file", maximum_value_length, true);
     const auto log_console = boolean_scalar(*value, "log_console", true);
@@ -1089,8 +1108,17 @@ ConfigSettingsParseResult parse_config_settings(const std::string_view payload) 
         return {std::nullopt, "Smithproxy returned invalid CLI settings"};
     }
     const Json& cli = cli_value != value->end() && cli_value->is_object() ? *cli_value : empty;
-    const auto cli_port = optional_decimal(cli, "port", 50000U, 65535U);
-    const auto cli_password = bounded_string(cli, "enable_password", maximum_value_length, true);
+    const auto ssh_value = cli.find("ssh");
+    if (ssh_value != cli.end() && !ssh_value->is_object()) {
+        return {std::nullopt, "Smithproxy returned invalid CLI SSH settings"};
+    }
+    const Json& cli_ssh = ssh_value != cli.end() && ssh_value->is_object() ? *ssh_value : empty;
+    const auto cli_ssh_enabled = boolean_scalar(cli_ssh, "enabled", false);
+    auto cli_ssh_address = bounded_string(cli_ssh, "address", maximum_name_length, true);
+    const auto cli_ssh_port = optional_decimal(cli_ssh, "port", 2200U, 65535U);
+    const auto cli_ssh_bind_interface = bounded_string(
+        cli_ssh, "bind_interface", maximum_name_length, true);
+    if (cli_ssh_address && cli_ssh_address->empty()) *cli_ssh_address = "127.0.0.1";
 
     const auto rating_value = value->find("web_rating");
     if (rating_value != value->end() && !rating_value->is_object()) {
@@ -1216,9 +1244,9 @@ ConfigSettingsParseResult parse_config_settings(const std::string_view payload) 
         !udp_quick_ports || !certificates_path || !certificate_password || !certificate_transparency_log ||
         !custom_certificate_fallback_directory ||
         !ca_bundle_path || !ca_bundle_file ||
-        !messages_directory || !payload_file_prefix || !payload_file_suffix || !cli_port ||
-        *cli_port < 1024U ||
-        !cli_password || !rating_key || !admin_group || !tuning_host_buffer_min ||
+        !messages_directory || !payload_file_prefix || !payload_file_suffix || !cli_ssh_enabled ||
+        !cli_ssh_address || !cli_ssh_port || *cli_ssh_port < 1U ||
+        !cli_ssh_bind_interface || !rating_key || !admin_group || !tuning_host_buffer_min ||
         *tuning_host_buffer_min < 1500U || !tuning_host_buffer_max_multiplier ||
         *tuning_host_buffer_max_multiplier == 0U || !tuning_host_write_full ||
         *tuning_host_write_full < 1024U || !tuning_host_io_batch || *tuning_host_io_batch < 16384U ||
@@ -1266,6 +1294,8 @@ ConfigSettingsParseResult parse_config_settings(const std::string_view payload) 
     for (const auto* group : optional_groups) {
         if (value->contains(group)) present_groups.emplace_back(group);
     }
+    if (ssh_value != cli.end()) present_groups.emplace_back("cli.ssh");
+
     return {ConfigSystemSettings{
                 *accept_tproxy, *accept_redirect, *accept_socks, *accept_http_connect, *accept_api,
                 *extended_local_destination_protection,
@@ -1282,7 +1312,8 @@ ConfigSettingsParseResult parse_config_settings(const std::string_view payload) 
                 !custom_certificate_fallback_directory->empty(),
                 !ca_bundle_path->empty(), !ca_bundle_file->empty(),
                 !messages_directory->empty(), !payload_file_prefix->empty(),
-                !payload_file_suffix->empty(), *cli_port, !cli_password->empty(),
+                !payload_file_suffix->empty(), *cli_ssh_enabled, *cli_ssh_port,
+                !cli_ssh_bind_interface->empty(),
                 !rating_key->empty(), !admin_group->empty(), *tuning_host_buffer_min,
                 *tuning_host_buffer_max_multiplier, *tuning_host_write_full, *tuning_host_io_batch,
                 *tuning_tls_write_chunk, *tuning_quic_listener_receive_buffer,
@@ -1308,7 +1339,8 @@ ConfigSettingsParseResult parse_config_settings(const std::string_view payload) 
                 *certificates_path, *certificate_password, *certificate_transparency_log,
                 *custom_certificate_fallback_directory, *ca_bundle_path,
                 *ca_bundle_file, *messages_directory, *payload_file_prefix,
-                *payload_file_suffix, *cli_password, *rating_key, *admin_group, *api_keys,
+                *payload_file_suffix, *cli_ssh_address, *cli_ssh_bind_interface,
+                *rating_key, *admin_group, *api_keys,
                 *bind_address, *bind_interface,
                 *webhook_url, *webhook_sift_url, *webhook_sift_tenant,
                 *webhook_sift_instance, *webhook_host_id, *webhook_bind_interface,
@@ -1566,9 +1598,9 @@ ConfigCapturesParseResult parse_config_captures(const std::string_view payload) 
     const auto configured_local_format = bounded_string(local, "format", 16U, true);
     const auto local_format = configured_local_format && configured_local_format->empty()
         ? std::optional<std::string>{"pcap_single"} : configured_local_format;
-    constexpr std::uint64_t maximum_json_safe_integer = 9007199254740991ULL;
+    constexpr std::uint64_t maximum_capture_quota_mib = 8796093022207ULL;
     const auto local_quota = optional_decimal(
-        local, "pcap_quota", 0U, maximum_json_safe_integer);
+        local, "pcap_quota", 0U, maximum_capture_quota_mib);
     const auto remote_enabled = boolean_scalar(remote, "enabled", false);
     const auto configured_tunnel_type = bounded_string(remote, "tun_type", 16U, true);
     const auto tunnel_type = configured_tunnel_type && configured_tunnel_type->empty()

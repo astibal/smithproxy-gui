@@ -9,6 +9,7 @@ import type {
   ConfigSnapshot,
   ConfigValue,
   ConfigUsage,
+  InterfaceRoleRule,
   PolicySummary,
   NetworkingSettings,
   PortObject,
@@ -90,12 +91,13 @@ const settingsProvenanceFields = new Set([
   'webhook.api_override', 'webhook.task_debug',
   'webhook.task_debug_dump', 'default_write_payload', 'log_console', 'tpool_log',
   'socks.async_dns', 'socks.ipver_mixing', 'socks.prefer_ipv6', 'socks.proxy_authorization',
-  'http_connect.proxy_authorization', 'plaintext_workers',
+  'http_connect.proxy_authorization', 'cli.ssh.enabled', 'plaintext_workers',
   'ssl_workers', 'udp_workers', 'dtls_workers', 'quic_workers', 'socks_workers',
   'http_connect_workers', 'plaintext_port', 'ssl_port', 'udp_port', 'dtls_port',
   'quic_port', 'socks_port', 'http_connect_port', 'ssl_ocsp_status_ttl', 'ssl_crl_status_ttl',
   'write_pcap_single_quota', 'log_level', 'syslog_port', 'syslog_facility', 'syslog_level',
-  'syslog_family', 'cli.port', 'webhook.ping_interval', 'webhook.nbr_update_interval',
+  'syslog_family', 'cli.ssh.port', 'webhook.ping_interval',
+  'webhook.nbr_update_interval',
   'webhook.nbr_tag_refresh_age', 'http_api.key_timeout', 'http_api.port',
   'tuning.host_bufsz_min', 'tuning.host_bufsz_max_multiplier', 'tuning.host_write_full',
   'tuning.host_io_batch', 'tuning.tls_write_chunk', 'tuning.host_open_timeout',
@@ -111,6 +113,15 @@ const captureProvenanceFields = new Set([
 
 const debugProvenanceFields = new Set([
   'log_data_crc', 'log_sockets', 'log_online_cx_name', 'log_srclines', 'log_srclines_always',
+]);
+
+const networkingProvenanceFields = new Set([
+  'table', 'control_socket', 'placement', 'interfaces', 'tenant_index', 'tenant_ranges',
+  'tcp_all', 'udp_all', 'ipv6_udp', 'tcp_ports', 'tls_ports', 'udp_ports', 'dtls_ports',
+  'drop_udp_ports', 'redirect_tcp_port', 'redirect_tls_port', 'redirect_dns_port',
+  'redirect_exempt_uids', 'redirect_exempt_lan', 'manage_routing', 'manage_sysctls',
+  'routing_table', 'routing_priority', 'forwarding', 'nonlocal_bind', 'tcp_low_latency',
+  'tcp_syn_retries', 'mark', 'mask', 'blackhole_max_ttl_ms',
 ]);
 
 function isObject(value: unknown): value is JsonObject {
@@ -134,6 +145,12 @@ function parseConfigSave(value: unknown): ConfigSaveResult {
 function provenancePathAllowed(path: string): boolean {
   if (path.startsWith('settings.')) return settingsProvenanceFields.has(path.slice(9));
   if (path.startsWith('captures.')) return captureProvenanceFields.has(path.slice(9));
+  if (path.startsWith('networking.')) {
+    const field = path.slice('networking.'.length);
+    if (networkingProvenanceFields.has(field)) return true;
+    const nested = /^bypass\.\[(0|[1-9][0-9]{0,3})\]\.(source|destination|port)$/u.exec(field);
+    return nested !== null && Number(nested[1]) < MAX_OBJECTS;
+  }
   if (path.startsWith('debug.')) {
     const field = path.slice(6);
     return debugProvenanceFields.has(field) || /^log\.[A-Za-z0-9_-]+$/u.test(field);
@@ -252,6 +269,8 @@ function safeBoolean(value: unknown, label: string): boolean {
   if (typeof value !== 'boolean') throw new Error(`Invalid ${label}.`);
   return value;
 }
+
+export const MAXIMUM_CAPTURE_QUOTA_MIB = 8_796_093_022_207;
 
 function nullableInteger(value: unknown, label: string): number | null {
   return value === null ? null : safeInteger(value, label, Number.MAX_SAFE_INTEGER);
@@ -704,7 +723,8 @@ export function parseConfigSnapshot(value: unknown): ConfigSnapshot {
     const udpQuickPorts = stringArray(value.settings.auxiliary.udp_quick_ports, 'UDP quick port');
     const allowedIps = stringArray(value.settings.http_api.allowed_ips, 'API allowed IP');
     const settingsGroups = new Set<string>([
-      'cli', 'web_rating', 'admin', 'tuning', 'socks', 'http_connect', 'http_api', 'webhook',
+      'cli', 'cli.ssh', 'web_rating', 'admin', 'tuning', 'socks', 'http_connect', 'http_api',
+      'webhook',
     ]);
     const presentGroups = boundedArray(
       value.settings.present_groups, 'present settings groups', settingsGroups.size,
@@ -715,14 +735,20 @@ export function parseConfigSnapshot(value: unknown): ConfigSnapshot {
     ).map(item => {
       if (!isObject(item)) throw new Error('Invalid interface role rule.');
       const id = safeString(item.id, 'interface role ID', 128);
-      const interfaceName = optionalString(item.if_name, 'interface role name selector');
-      const interfaceAddress = optionalString(item.if_address, 'interface role address selector');
-      const role = safeString(item.role, 'interface role', 128);
-      if (interfaceRoleIds.has(id) || (!interfaceName && !interfaceAddress)) {
+      const description = optionalString(item.description, 'interface role description');
+      const matchType = optionalString(item.match_type, 'interface role match type');
+      const match = optionalString(item.match, 'interface role selector');
+      const role = optionalString(item.role, 'interface role', 128);
+      if (interfaceRoleIds.has(id) ||
+          (matchType !== '' && matchType !== 'if_name' && matchType !== 'if_address')) {
         throw new Error('Invalid interface role rule.');
       }
       interfaceRoleIds.add(id);
-      return {id, interfaceName, interfaceAddress, role};
+      return {
+        id, description,
+        matchType: matchType as InterfaceRoleRule['matchType'],
+        match, role,
+      };
     });
     if (udpQuickPorts.some(port => !/^\d{1,5}$/u.test(port) || Number(port) > 65535) ||
         value.settings.nameserver_count !== nameservers.length ||
@@ -766,10 +792,10 @@ export function parseConfigSnapshot(value: unknown): ConfigSnapshot {
         httpConnect: rangedInteger(value.settings.ports.http_connect, 'HTTP CONNECT port', 1024, 65535),
       },
       ocspStatusTtl: safeInteger(
-        value.settings.ocsp_status_ttl, 'OCSP status TTL', Number.MAX_SAFE_INTEGER,
+        value.settings.ocsp_status_ttl, 'OCSP status TTL', 2_147_483_647,
       ),
       crlStatusTtl: safeInteger(
-        value.settings.crl_status_ttl, 'CRL status TTL', Number.MAX_SAFE_INTEGER,
+        value.settings.crl_status_ttl, 'CRL status TTL', 2_147_483_647,
       ),
       logging: {
         defaultWritePayload: safeBoolean(
@@ -782,7 +808,7 @@ export function parseConfigSnapshot(value: unknown): ConfigSnapshot {
           value.settings.logging.payload_directory_configured, 'payload directory state',
         ),
         pcapSingleQuota: safeInteger(
-          value.settings.logging.pcap_single_quota, 'single PCAP quota', Number.MAX_SAFE_INTEGER,
+          value.settings.logging.pcap_single_quota, 'single PCAP quota', MAXIMUM_CAPTURE_QUOTA_MIB,
         ),
         level: safeInteger(value.settings.logging.level, 'log level', 8),
         fileConfigured: safeBoolean(value.settings.logging.file_configured, 'log file state'),
@@ -859,11 +885,22 @@ export function parseConfigSnapshot(value: unknown): ConfigSnapshot {
         payloadFileSuffix: optionalString(
           value.settings.auxiliary.payload_file_suffix, 'payload filename suffix', 255,
         ),
-        cliPort: rangedInteger(value.settings.auxiliary.cli_port, 'CLI port', 1024, 65535),
-        cliPasswordConfigured: safeBoolean(
-          value.settings.auxiliary.cli_password_configured, 'CLI password state',
+        cliSshEnabled: safeBoolean(
+          value.settings.auxiliary.cli_ssh_enabled, 'CLI SSH state',
         ),
-        cliPassword: optionalString(value.settings.auxiliary.cli_password, 'CLI password', 65536),
+        cliSshAddress: safeString(
+          value.settings.auxiliary.cli_ssh_address, 'CLI SSH address', 255,
+        ),
+        cliSshPort: rangedInteger(
+          value.settings.auxiliary.cli_ssh_port, 'CLI SSH port', 1, 65535,
+        ),
+        cliSshBindInterfaceConfigured: safeBoolean(
+          value.settings.auxiliary.cli_ssh_bind_interface_configured,
+          'CLI SSH bind-interface state',
+        ),
+        cliSshBindInterface: optionalString(
+          value.settings.auxiliary.cli_ssh_bind_interface, 'CLI SSH bind interface', 255,
+        ),
         webRatingKeyConfigured: safeBoolean(
           value.settings.auxiliary.web_rating_key_configured, 'web-rating key state',
         ),
@@ -1169,7 +1206,7 @@ export function parseConfigSnapshot(value: unknown): ConfigSnapshot {
         fileSuffix: optionalString(value.captures.local.file_suffix, 'local capture filename suffix', 255),
         format: localFormat as 'pcap_single' | 'pcap' | 'smcap',
         quotaMiB: safeInteger(
-          value.captures.local.quota_mib, 'local capture quota', Number.MAX_SAFE_INTEGER,
+          value.captures.local.quota_mib, 'local capture quota', MAXIMUM_CAPTURE_QUOTA_MIB,
         ),
       },
       remote: {
@@ -1381,7 +1418,10 @@ export function parseConfigSnapshot(value: unknown): ConfigSnapshot {
   }
   const unmappedSections = boundedArray(
     value.unmapped_sections, 'unmapped configuration sections', 64,
-  ).map(item => safeString(item, 'unmapped configuration section', 128));
+  ).map(item => safeString(item, 'unmapped configuration section', 128))
+    // Older Core/GUI backend combinations may still report this synthetic
+    // metadata tree. It is implemented by Core, not unsupported configuration.
+    .filter(section => section !== '*_internal_*');
   if (new Set(unmappedSections).size !== unmappedSections.length) {
     throw new Error('Invalid unmapped configuration sections.');
   }

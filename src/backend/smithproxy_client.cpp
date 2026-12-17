@@ -1,9 +1,12 @@
 #include "smithproxy_client.hpp"
 
+#include "log.hpp"
 #include "revision.hpp"
+#include "secret.hpp"
 
 #include <curl/curl.h>
 #include <nlohmann/json.hpp>
+#include <openssl/evp.h>
 
 #include <algorithm>
 #include <array>
@@ -26,6 +29,27 @@ struct HeaderCleanup {
     void operator()(curl_slist* headers) const { curl_slist_free_all(headers); }
 };
 
+struct CurlStringCleanup {
+    void operator()(char* value) const { curl_free(value); }
+};
+
+// Clears curl's percent-encoded credential buffer before releasing it.
+struct CurlSecretCleanup {
+    void operator()(char* value) const {
+        if(value != nullptr) secret::cleanse(value, std::char_traits<char>::length(value));
+        curl_free(value);
+    }
+};
+
+// Owns the form body until curl completes and clears it on every return path.
+struct SecretString {
+    std::string value;
+
+    ~SecretString() {
+        secret::cleanse(value);
+    }
+};
+
 std::size_t discard_body(char*, const std::size_t size, const std::size_t count, void*) {
     return size * count;
 }
@@ -37,6 +61,11 @@ struct ResponseBuffer {
 };
 
 constexpr std::size_t transaction_response_limit = 1024U * 1024U;
+
+std::string runtime_api_key(const SmithproxyConfig& config) {
+    if(!config.api_credential) return {};
+    return config.api_credential->current().value_or("");
+}
 
 std::size_t collect_body(char* data, const std::size_t size, const std::size_t count, void* context) {
     auto& response = *static_cast<ResponseBuffer*>(context);
@@ -191,19 +220,53 @@ bool valid_session_token(const std::string_view token) {
     });
 }
 
+std::optional<std::string> sha256_hex(const std::string_view value) {
+    std::array<unsigned char, 32> digest{};
+    unsigned int size = 0;
+    if(EVP_Digest(
+           value.data(), value.size(), digest.data(), &size,
+           EVP_sha256(), nullptr) != 1 || size != digest.size()) {
+        return std::nullopt;
+    }
+    constexpr char hex[] = "0123456789abcdef";
+    std::string result;
+    result.reserve(digest.size() * 2U);
+    for(const auto byte : digest) {
+        result += hex[byte >> 4];
+        result += hex[byte & 15];
+    }
+    return result;
+}
+
 curl_slist* append_session_headers(
-    curl_slist* headers, const std::string_view auth_token,
-    const std::string_view csrf_token) {
-    const std::array values{
-        "Cookie: __sx_api=" + std::string(auth_token) +
-            "; __Host-csrf_token=" + std::string(csrf_token),
-        "csrf_token: " + std::string(csrf_token),
+    curl_slist* headers, const SmithproxyConfig& config,
+    const std::string_view access_token) {
+    const std::array runtime_values{
+        "X-API-Key: " + runtime_api_key(config),
         std::string{"Content-Type: application/json"},
         std::string{"Accept: application/json"},
     };
-    for (const auto& value : values) {
+    for (const auto& value : runtime_values) {
         auto* updated = curl_slist_append(headers, value.c_str());
         if (!updated) {
+            curl_slist_free_all(headers);
+            return nullptr;
+        }
+        headers = updated;
+    }
+    if(!access_token.empty()) {
+        const auto authorization = "Authorization: Bearer " +
+            std::string(access_token);
+        auto* updated = curl_slist_append(headers, authorization.c_str());
+        if(!updated) {
+            curl_slist_free_all(headers);
+            return nullptr;
+        }
+        headers = updated;
+    } else if(const auto gateway_token = CoreManagementScope::current_gateway_token()) {
+        const auto gateway = "X-Smithproxy-GUI-Gateway: " + *gateway_token;
+        auto* updated = curl_slist_append(headers, gateway.c_str());
+        if(!updated) {
             curl_slist_free_all(headers);
             return nullptr;
         }
@@ -213,6 +276,67 @@ curl_slist* append_session_headers(
 }
 
 } // namespace
+
+namespace {
+thread_local std::optional<CoreManagementScope::Authority> core_management_authority;
+}
+
+CoreManagementScope::CoreManagementScope(
+    Gateway, const std::string_view gateway_token)
+    : CoreManagementScope(Authority{
+          .kind = Authority::Kind::gateway,
+          .credential = std::string(gateway_token),
+      }) {}
+
+CoreManagementScope::CoreManagementScope(const std::string_view access_token)
+    : CoreManagementScope(Authority{
+          .kind = Authority::Kind::administrator_bearer,
+          .credential = std::string(access_token),
+      }) {}
+
+CoreManagementScope::CoreManagementScope(Authority authority)
+    : previous_authority_(std::move(core_management_authority)) {
+
+    core_management_authority = std::move(authority);
+}
+
+CoreManagementScope::~CoreManagementScope() {
+
+    core_management_authority = std::move(previous_authority_);
+}
+
+std::optional<CoreManagementScope::Authority>
+CoreManagementScope::current_authority() {
+
+    return core_management_authority;
+}
+
+std::optional<std::string> CoreManagementScope::current_access_token() {
+
+    if(!core_management_authority) return std::nullopt;
+    if(core_management_authority->kind == Authority::Kind::gateway) {
+        return std::string{};
+    }
+    return core_management_authority->credential;
+}
+
+std::optional<std::string> CoreManagementScope::current_gateway_token() {
+
+    if(!core_management_authority ||
+       core_management_authority->kind != Authority::Kind::gateway) {
+        return std::nullopt;
+    }
+    return core_management_authority->credential;
+}
+
+namespace {
+curl_slist* current_administrator_headers(const SmithproxyConfig& config) {
+    const auto access_token = CoreManagementScope::current_access_token();
+    return access_token
+        ? append_session_headers(nullptr, config, *access_token)
+        : nullptr;
+}
+}
 
 SmithproxyMonitor::SmithproxyMonitor(
     std::optional<SmithproxyConfig> config,
@@ -260,73 +384,101 @@ void SmithproxyMonitor::stop() {
 SmithproxyMonitor::UpstreamSessionResult SmithproxyMonitor::upstream_session(
     const std::optional<std::string_view> rejected_auth_token) const {
     if (!config_) return {std::nullopt, "Smithproxy authorization is not configured"};
-    std::scoped_lock lock(upstream_session_mutex_);
-    if (upstream_session_ &&
-        (!rejected_auth_token || upstream_session_->auth_token != *rejected_auth_token)) {
-        return {upstream_session_, {}};
+    const auto access_token = CoreManagementScope::current_access_token();
+    if(!access_token) {
+        return {std::nullopt, "no Core management authority is active"};
     }
-    upstream_session_.reset();
-
-    std::unique_ptr<CURL, CurlCleanup> curl(curl_easy_init());
-    if (!curl) {
-        return {std::nullopt, "Cannot initialize the Smithproxy authorization client"};
+    const bool gateway_authority = access_token->empty();
+    if(!gateway_authority && !valid_session_token(*access_token)) {
+        return {std::nullopt, "invalid delegated administrator bearer"};
     }
-    auto* raw_headers = curl_slist_append(nullptr, "Content-Type: application/json");
-    if (!raw_headers) {
-        return {std::nullopt, "Cannot prepare the Smithproxy authorization request"};
+    if(rejected_auth_token && *access_token == *rejected_auth_token) {
+        return {std::nullopt, "delegated administrator bearer was rejected"};
     }
-    auto* updated_headers = curl_slist_append(raw_headers, "Accept: application/json");
-    if (!updated_headers) {
-        curl_slist_free_all(raw_headers);
-        return {std::nullopt, "Cannot prepare the Smithproxy authorization request"};
-    }
-    std::unique_ptr<curl_slist, HeaderCleanup> headers(updated_headers);
-    const auto request = nlohmann::json{{"access_key", config_->api_key}}.dump();
-    ResponseBuffer response{.limit = 4096U, .body = {}, .exceeded = false};
-    configure_request(curl.get(), *config_, config_->api_url + "/api/authorize", headers.get());
-    curl_easy_setopt(curl.get(), CURLOPT_POST, 1L);
-    curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDS, request.data());
-    curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDSIZE_LARGE,
-                     static_cast<curl_off_t>(request.size()));
-    curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, collect_body);
-    curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &response);
-    const auto result = curl_easy_perform(curl.get());
-    if (response.exceeded) {
-        return {std::nullopt, "Smithproxy authorization response exceeded the limit"};
-    }
-    if (result != CURLE_OK) {
-        return {std::nullopt, std::string("Cannot reach the Smithproxy authorization endpoint: ") +
-                                  curl_easy_strerror(result)};
-    }
-    long status_code{};
-    curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &status_code);
-    if (status_code != 200L) {
-        return {std::nullopt, "Smithproxy authorization returned HTTP " +
-                                  std::to_string(status_code)};
-    }
-
-    const auto document = nlohmann::json::parse(response.body, nullptr, false);
-    if (document.is_discarded() || !document.is_object()) {
-        return {std::nullopt, "Smithproxy authorization returned invalid JSON"};
-    }
-    if (!document.contains("auth_token") || !document["auth_token"].is_string() ||
-        !document.contains("csrf_token") || !document["csrf_token"].is_string()) {
-        return {std::nullopt, "Smithproxy authorization omitted required session tokens"};
-    }
-    UpstreamSession session{
-        .auth_token = document["auth_token"].get<std::string>(),
-        .csrf_token = document["csrf_token"].get<std::string>(),
-    };
-    if (!valid_session_token(session.auth_token) || !valid_session_token(session.csrf_token)) {
-        return {std::nullopt, "Smithproxy authorization returned invalid session token metadata"};
-    }
-    upstream_session_ = session;
-    return {std::move(session), {}};
+    return {UpstreamSession{.access_token = *access_token}, {}};
 }
 
 SmithproxyStatus SmithproxyMonitor::status() const {
     std::scoped_lock lock(mutex_);
     return status_;
+}
+
+void SmithproxyMonitor::refresh_authorized() {
+    const auto access_token = CoreManagementScope::current_access_token();
+    if(!access_token) return;
+
+    {
+        const auto status_lock = std::scoped_lock(mutex_);
+        if(status_.state != "ready") return;
+    }
+
+    auto refresh_lock = std::unique_lock(authorized_refresh_mutex_);
+    const auto now = std::chrono::steady_clock::now();
+    if(now - authorized_refresh_at_ < std::chrono::seconds(1)) return;
+    authorized_refresh_at_ = now;
+
+    const auto metrics = fetch_runtime_metrics();
+    const auto tls_cache = fetch_tls_cache_metrics();
+    const auto sessions = fetch_live_sessions();
+    const auto neighbors = fetch_neighbor_metrics();
+    const auto interfaces = fetch_interface_metrics();
+    const auto config = config_enabled_
+        ? std::optional<ConfigSnapshot>{fetch_config_snapshot()}
+        : std::nullopt;
+    const auto transaction_capabilities = config_enabled_
+        ? std::optional<TransactionCapabilities>{fetch_transaction_capabilities()}
+        : std::nullopt;
+
+    auto status_lock = std::scoped_lock(mutex_);
+    auto refreshed_metrics = metrics;
+    refreshed_metrics.history = std::move(status_.runtime_metrics.history);
+    if(refreshed_metrics.state == "ready") {
+        refreshed_metrics.last_success_at = refreshed_metrics.checked_at;
+    }
+    refreshed_metrics.history.push_back({
+        refreshed_metrics.state,
+        refreshed_metrics.checked_at,
+        refreshed_metrics.sessions_active,
+        refreshed_metrics.bytes_up,
+        refreshed_metrics.bytes_down,
+    });
+    if(refreshed_metrics.history.size() > 60U) {
+        refreshed_metrics.history.erase(refreshed_metrics.history.begin());
+    }
+    status_.runtime_metrics = std::move(refreshed_metrics);
+
+    auto refreshed_tls_cache = tls_cache;
+    if(refreshed_tls_cache.state == "ready") {
+        refreshed_tls_cache.last_success_at = refreshed_tls_cache.checked_at;
+    }
+    status_.tls_cache_metrics = std::move(refreshed_tls_cache);
+
+    auto refreshed_sessions = sessions;
+    if(refreshed_sessions.state == "ready") {
+        refreshed_sessions.last_success_at = refreshed_sessions.checked_at;
+        reconcile_live_sessions(
+            refreshed_sessions, status_.live_sessions, refreshed_sessions.checked_at);
+    }
+    status_.live_sessions = std::move(refreshed_sessions);
+
+    auto refreshed_neighbors = neighbors;
+    if(refreshed_neighbors.state == "ready") {
+        refreshed_neighbors.last_success_at = refreshed_neighbors.checked_at;
+    }
+    status_.neighbor_metrics = std::move(refreshed_neighbors);
+
+    auto refreshed_interfaces = interfaces;
+    const bool interface_sample_accepted =
+        refreshed_interfaces.state == "ready" ||
+        refreshed_interfaces.state == "degraded";
+    if(interface_sample_accepted) {
+        refreshed_interfaces.last_success_at = refreshed_interfaces.sampled_at;
+    }
+    status_.interface_metrics = std::move(refreshed_interfaces);
+    if(config) status_.config_snapshot = *config;
+    if(transaction_capabilities) {
+        status_.transaction_capabilities = *transaction_capabilities;
+    }
 }
 
 TransactionResponse SmithproxyMonitor::validate_transaction(const DraftSnapshot& draft) const {
@@ -402,7 +554,7 @@ ConfigSaveResponse SmithproxyMonitor::save_config(
         std::unique_ptr<CURL, CurlCleanup> curl(curl_easy_init());
         if (!curl) return config_save_failure("unavailable");
         auto* raw_headers = append_session_headers(
-            nullptr, session.auth_token, session.csrf_token);
+            nullptr, *config_, session.access_token);
         if (!raw_headers) return config_save_failure("unavailable");
         auto* updated_headers = curl_slist_append(raw_headers, "Expect:");
         if (!updated_headers) {
@@ -425,7 +577,7 @@ ConfigSaveResponse SmithproxyMonitor::save_config(
         }
         curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &status_code);
         if ((status_code == 401L || status_code == 403L) && attempt == 0U) {
-            rejected_auth_token = session.auth_token;
+            rejected_auth_token = session.access_token;
             continue;
         }
         break;
@@ -472,8 +624,7 @@ ArchiveApiResponse SmithproxyMonitor::archive_api(
                              path == "/api/config/archive/resources" ||
                              path.starts_with("/api/config/archive/resource?path="))) ||
         (method == "POST" && (path == "/api/config/archive/validate" ||
-                              path == "/api/config/archive/restore" ||
-                              path == "/api/gui/enrollment/consume")) ||
+                              path == "/api/config/archive/restore")) ||
         ((method == "PUT" || method == "DELETE") &&
          path.starts_with("/api/config/archive/resource?path="));
     if(!allowed || path.find_first_of("\r\n") != std::string_view::npos) return {};
@@ -482,25 +633,18 @@ ArchiveApiResponse SmithproxyMonitor::archive_api(
     for(unsigned attempt = 0U; attempt < 2U; ++attempt) {
         curl_slist* raw_headers = nullptr;
         std::optional<UpstreamSession> session;
-        if(method == "GET") {
-            raw_headers = curl_slist_append(
-                nullptr, ("X-API-Key: " + config_->api_key).c_str());
+        const auto session_result = upstream_session(rejected_auth_token);
+        if(!session_result.session) {
+            return {.status = 401L, .body = {}, .transport_ok = false};
         }
-        else {
-            const auto session_result = upstream_session(rejected_auth_token);
-            if(!session_result.session) {
-                return {.status = 401L, .body = {}, .transport_ok = false};
-            }
-            session = *session_result.session;
-            raw_headers = append_session_headers(
-                nullptr, session->auth_token, session->csrf_token);
-        }
+        session = *session_result.session;
+        raw_headers = append_session_headers(
+            nullptr, *config_, session->access_token);
         if(!raw_headers) return {};
 
-        const bool json_request = path == "/api/gui/enrollment/consume";
         const std::vector<std::string> values{
             "Accept: application/json, application/vnd.smithproxy.cftar, application/octet-stream",
-            json_request ? "Content-Type: application/json" : "Content-Type: application/octet-stream",
+            "Content-Type: application/octet-stream",
             "Expect:",
         };
         for(const auto& value : values) {
@@ -546,9 +690,9 @@ ArchiveApiResponse SmithproxyMonitor::archive_api(
 
         long status{};
         curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &status);
-        if(method != "GET" && session &&
+        if(session &&
            (status == 401L || status == 403L) && attempt == 0U) {
-            rejected_auth_token = session->auth_token;
+            rejected_auth_token = session->access_token;
             continue;
         }
         return {.status = status, .body = std::move(response.body), .transport_ok = true};
@@ -556,32 +700,321 @@ ArchiveApiResponse SmithproxyMonitor::archive_api(
     return {.status = 401L, .body = {}, .transport_ok = false};
 }
 
-GuiEnrollmentResponse SmithproxyMonitor::consume_gui_enrollment(
-    const std::string_view token) const {
-    const bool valid_token = token.size() == 64U &&
-        std::all_of(token.begin(), token.end(), [](const unsigned char value) {
+AdministratorApiResponse SmithproxyMonitor::administrator_api(
+    const std::string_view method,
+    const std::string_view path,
+    const std::string_view body,
+    const std::vector<std::string>& extra_headers) const {
+    if(!config_ || !config_enabled_) return {};
+
+    const bool inventory = method == "GET" && path == "/api/admin/administrators";
+    const bool create_or_remove =
+        (method == "POST" || method == "DELETE") &&
+        path == "/api/admin/administrators";
+    const bool change_password = method == "PUT" &&
+        path == "/api/admin/administrators/password";
+    const bool change_enabled = method == "PATCH" &&
+        path == "/api/admin/administrators/enabled";
+    const bool change_authorized_keys = method == "PUT" &&
+        path == "/api/admin/administrators/authorized-keys";
+    const bool change_password_authentication = method == "PATCH" &&
+        path == "/api/admin/administrators/password-authentication";
+    const bool cli_ticket = method == "POST" &&
+        path == "/api/admin/cli-ticket";
+
+    // Keep the backend proxy fail-closed: only explicitly modelled Core admin
+    // operations may cross this authenticated transport helper.
+    const bool allowed = inventory || create_or_remove ||
+        change_password || change_enabled || change_authorized_keys ||
+        change_password_authentication || cli_ticket;
+
+    if(!allowed || path.find_first_of("\r\n") != std::string_view::npos)
+        return {};
+
+    std::optional<std::string> rejected_auth_token;
+    for(unsigned attempt = 0U; attempt < 2U; ++attempt) {
+        const auto session_result = upstream_session(rejected_auth_token);
+        if(!session_result.session) {
+            return {.status = 401L, .body = {}, .transport_ok = false};
+        }
+        const auto session = *session_result.session;
+        auto* raw_headers = append_session_headers(
+            nullptr, *config_, session.access_token);
+
+        const std::vector<std::string> values{
+            "Accept: application/json",
+            "Content-Type: application/json",
+            "Expect:",
+        };
+        for(const auto& value : values) {
+            auto* updated = curl_slist_append(raw_headers, value.c_str());
+            if(!updated) {
+                curl_slist_free_all(raw_headers);
+                return {};
+            }
+            raw_headers = updated;
+        }
+        for(const auto& value : extra_headers) {
+            if(value.find_first_of("\r\n") != std::string::npos) {
+                curl_slist_free_all(raw_headers);
+                return {};
+            }
+            auto* updated = curl_slist_append(raw_headers, value.c_str());
+            if(!updated) {
+                curl_slist_free_all(raw_headers);
+                return {};
+            }
+            raw_headers = updated;
+        }
+
+        std::unique_ptr<CURL, CurlCleanup> curl(curl_easy_init());
+        if(!curl) {
+            curl_slist_free_all(raw_headers);
+            return {};
+        }
+        std::unique_ptr<curl_slist, HeaderCleanup> headers(raw_headers);
+        ResponseBuffer response{.limit = 64U * 1024U, .body = {}, .exceeded = false};
+        configure_request(
+            curl.get(), *config_, config_->api_url + std::string(path), headers.get());
+        curl_easy_setopt(curl.get(), CURLOPT_TIMEOUT_MS, 10000L);
+        const std::string method_text(method);
+        curl_easy_setopt(curl.get(), CURLOPT_CUSTOMREQUEST, method_text.c_str());
+        if(method != "GET") {
+            curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDS, body.data());
+            curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDSIZE_LARGE,
+                             static_cast<curl_off_t>(body.size()));
+        }
+        curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, collect_body);
+        curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &response);
+        if(curl_easy_perform(curl.get()) != CURLE_OK || response.exceeded)
+            return {};
+
+        long status{};
+        curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &status);
+        const bool rejected = status == 401L || status == 403L;
+        if(rejected && attempt == 0U) {
+            rejected_auth_token = session.access_token;
+            continue;
+        }
+        return {
+            .status = status,
+            .body = std::move(response.body),
+            .transport_ok = true,
+        };
+    }
+    return {.status = 401L, .body = {}, .transport_ok = false};
+}
+
+AdministratorLoginResponse SmithproxyMonitor::login_administrator(
+    const std::string_view administrator,
+    const std::string_view password,
+    const std::optional<std::string_view> new_password,
+    const std::optional<std::string_view> client_address) const {
+    if(!config_ || !config_enabled_) return {};
+
+    std::unique_ptr<CURL, CurlCleanup> curl(curl_easy_init());
+    if(!curl) return {};
+    auto* raw_headers = curl_slist_append(
+        nullptr, "Content-Type: application/x-www-form-urlencoded");
+    if(!raw_headers) return {};
+    auto* updated_headers = curl_slist_append(raw_headers, "Accept: application/json");
+    if(!updated_headers) {
+        curl_slist_free_all(raw_headers);
+        return {};
+    }
+    raw_headers = updated_headers;
+    updated_headers = curl_slist_append(
+        raw_headers, ("X-API-Key: " + runtime_api_key(*config_)).c_str());
+    if(!updated_headers) {
+        curl_slist_free_all(raw_headers);
+        return {};
+    }
+    raw_headers = updated_headers;
+    if(client_address) {
+        const auto forwarded_address =
+            "X-Smithproxy-GUI-Client-Address: " + std::string(*client_address);
+        updated_headers = curl_slist_append(raw_headers, forwarded_address.c_str());
+        if(!updated_headers) {
+            curl_slist_free_all(raw_headers);
+            return {};
+        }
+    }
+    std::unique_ptr<curl_slist, HeaderCleanup> headers(updated_headers);
+    std::unique_ptr<char, CurlStringCleanup> encoded_administrator(
+        curl_easy_escape(curl.get(), administrator.data(),
+                         static_cast<int>(administrator.size())));
+    std::unique_ptr<char, CurlSecretCleanup> encoded_password(
+        curl_easy_escape(curl.get(), password.data(),
+                         static_cast<int>(password.size())));
+    if(!encoded_administrator || !encoded_password) return {};
+    SecretString request;
+    request.value = "username=";
+    request.value += encoded_administrator.get();
+    request.value += "&password=";
+    request.value += encoded_password.get();
+    if(new_password) {
+        std::unique_ptr<char, CurlSecretCleanup> encoded_new_password(
+            curl_easy_escape(curl.get(), new_password->data(),
+                             static_cast<int>(new_password->size())));
+        if(!encoded_new_password) return {};
+        request.value += "&new_password=";
+        request.value += encoded_new_password.get();
+        request.value += "&confirm_password=";
+        request.value += encoded_new_password.get();
+    }
+    ResponseBuffer response{.limit = 4096U, .body = {}, .exceeded = false};
+    configure_request(curl.get(), *config_, config_->api_url + "/api/login", headers.get());
+    curl_easy_setopt(curl.get(), CURLOPT_POST, 1L);
+    curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDS, request.value.data());
+    curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDSIZE_LARGE,
+                     static_cast<curl_off_t>(request.value.size()));
+    curl_easy_setopt(curl.get(), CURLOPT_COOKIEFILE, "");
+    curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, collect_body);
+    curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &response);
+    const auto performed = curl_easy_perform(curl.get());
+    const bool transport_failed = performed != CURLE_OK;
+    const bool response_too_large = response.exceeded;
+    if(transport_failed || response_too_large) return {};
+
+    long status{};
+    curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &status);
+    if(status != 200L) {
+        const auto document = nlohmann::json::parse(response.body, nullptr, false);
+        const bool password_change_required = !document.is_discarded() &&
+            document.is_object() && document.size() == 1U &&
+            document.contains("error") && document["error"].is_string() &&
+            document["error"] == "password_change_required";
+        return {
+            .status = status,
+            .administrator = std::nullopt,
+            .access_token = std::nullopt,
+            .password_change_required = password_change_required,
+            .transport_ok = true,
+        };
+    }
+    const auto document = nlohmann::json::parse(response.body, nullptr, false);
+    if(document.is_discarded() || !document.is_object() ||
+       !document.contains("access_token") || !document["access_token"].is_string()) {
+        return {
+            .status = status,
+            .administrator = std::nullopt,
+            .access_token = std::nullopt,
+            .password_change_required = false,
+            .transport_ok = true,
+        };
+    }
+    auto access_token = document["access_token"].get<std::string>();
+    if(!valid_session_token(access_token)) {
+        return {
+            .status = status,
+            .administrator = std::nullopt,
+            .access_token = std::nullopt,
+            .password_change_required = false,
+            .transport_ok = true,
+        };
+    }
+    return {
+        .status = status,
+        .administrator = std::string(administrator),
+        .access_token = std::move(access_token),
+        .password_change_required = false,
+        .transport_ok = true,
+    };
+}
+
+bool SmithproxyMonitor::logout_administrator(
+    const std::string_view access_token) const {
+    if(!config_ || !config_enabled_ || !valid_session_token(access_token)) {
+        return false;
+    }
+    auto* raw_headers = append_session_headers(nullptr, *config_, access_token);
+    if(!raw_headers) return false;
+    auto* updated_headers = curl_slist_append(raw_headers, "Content-Type: application/json");
+    if(!updated_headers) {
+        curl_slist_free_all(raw_headers);
+        return false;
+    }
+    std::unique_ptr<curl_slist, HeaderCleanup> headers(updated_headers);
+    std::unique_ptr<CURL, CurlCleanup> curl(curl_easy_init());
+    if(!curl) return false;
+    constexpr std::string_view request{"{}"};
+    ResponseBuffer response{.limit = 4096U, .body = {}, .exceeded = false};
+    configure_request(curl.get(), *config_, config_->api_url + "/api/logout", headers.get());
+    curl_easy_setopt(curl.get(), CURLOPT_POST, 1L);
+    curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDS, request.data());
+    curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDSIZE_LARGE,
+                     static_cast<curl_off_t>(request.size()));
+    curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, collect_body);
+    curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &response);
+    const auto performed = curl_easy_perform(curl.get());
+    const bool transport_ok = performed == CURLE_OK && !response.exceeded;
+    if(!transport_ok) return false;
+    long status{};
+    curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &status);
+    return status == 200L;
+}
+
+bool SmithproxyMonitor::administrator_session_current(
+    const std::string_view administrator,
+    const std::string_view access_token) const {
+    if(!config_ || !config_enabled_ || !valid_session_token(access_token)) {
+        return false;
+    }
+    auto* raw_headers = append_session_headers(nullptr, *config_, access_token);
+    if(!raw_headers) return false;
+    std::unique_ptr<curl_slist, HeaderCleanup> headers(raw_headers);
+    std::unique_ptr<CURL, CurlCleanup> curl(curl_easy_init());
+    if(!curl) return false;
+    ResponseBuffer response{.limit = 4096U, .body = {}, .exceeded = false};
+    configure_request(curl.get(), *config_, config_->api_url + "/api/session", headers.get());
+    curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, collect_body);
+    curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &response);
+    const auto performed = curl_easy_perform(curl.get());
+    const bool transport_failed = performed != CURLE_OK;
+    const bool response_too_large = response.exceeded;
+    if(transport_failed || response_too_large) return false;
+    long status{};
+    curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &status);
+    if(status != 200L) return false;
+    const auto document = nlohmann::json::parse(response.body, nullptr, false);
+    const bool valid_document = !document.is_discarded() && document.is_object() &&
+        document.value("principal", "") == administrator &&
+        document.contains("capabilities") && document["capabilities"].is_object() &&
+        document["capabilities"].value("administrator", false);
+    return valid_document;
+}
+
+std::optional<std::string> SmithproxyMonitor::cli_handoff(
+    const std::string_view access_token) const {
+    if(!config_ || !config_enabled_ || !valid_session_token(access_token)) {
+        return std::nullopt;
+    }
+
+    const CoreManagementScope scope(access_token);
+    const auto response = administrator_api(
+        "POST", "/api/admin/cli-ticket", "{}");
+    if(!response.transport_ok || response.status != 200L) return std::nullopt;
+    const auto document = nlohmann::json::parse(response.body, nullptr, false);
+    if(document.is_discarded() || !document.is_object() ||
+       !document.contains("ticket") || !document["ticket"].is_string()) {
+        return std::nullopt;
+    }
+
+    const auto ticket = document["ticket"].get<std::string>();
+    const bool valid_ticket = ticket.size() == 64U &&
+        std::all_of(ticket.begin(), ticket.end(), [](const unsigned char value) {
             return std::isdigit(value) || (value >= 'a' && value <= 'f');
         });
-    if(!valid_token) return {.administrator = std::nullopt, .error = "invalid-token"};
-    const auto request = nlohmann::json{{"enrollment_token", token}}.dump();
-    const auto response = archive_api("POST", "/api/gui/enrollment/consume", request);
-    if(!response.transport_ok) return {.administrator = std::nullopt, .error = "unavailable"};
-    if(response.status == 403L) return {.administrator = std::nullopt, .error = "rejected"};
-    if(response.status != 200L) return {.administrator = std::nullopt, .error = "invalid-response"};
-    const auto document = nlohmann::json::parse(response.body, nullptr, false);
-    if(document.is_discarded() || !document.is_object() || document.size() != 1U ||
-       !document.contains("administrator") || !document["administrator"].is_string()) {
-        return {.administrator = std::nullopt, .error = "invalid-response"};
-    }
-    auto administrator = document["administrator"].get<std::string>();
-    const bool valid_administrator = !administrator.empty() && administrator.size() <= 64U &&
-        std::all_of(administrator.begin(), administrator.end(), [](const unsigned char value) {
-            return std::isalnum(value) || value == '.' || value == '_' ||
-                   value == '-' || value == '@';
-        });
-    if(!valid_administrator)
-        return {.administrator = std::nullopt, .error = "invalid-response"};
-    return {.administrator = std::move(administrator), .error = {}};
+    const auto credential = runtime_api_key(*config_);
+    const auto proof = sha256_hex(credential);
+    if(!valid_ticket || !proof) return std::nullopt;
+
+    constexpr std::array<char, 8> magic{
+        '\0', 'S', 'X', 'G', 'U', 'I', '1', '\n'};
+    std::string handoff(magic.data(), magic.size());
+    handoff += *proof;
+    handoff += ticket;
+    return handoff;
 }
 
 TransactionResponse SmithproxyMonitor::execute_transaction(
@@ -627,7 +1060,7 @@ TransactionResponse SmithproxyMonitor::execute_transaction(
                 std::unique_ptr<CURL, CurlCleanup> curl(curl_easy_init());
                 if (!curl) return {};
                 auto* raw_headers = append_session_headers(
-                    nullptr, session.auth_token, session.csrf_token);
+                    nullptr, *config_, session.access_token);
                 if (!raw_headers) return {};
                 auto* updated_headers = curl_slist_append(raw_headers, "Expect:");
                 if (!updated_headers) {
@@ -653,7 +1086,7 @@ TransactionResponse SmithproxyMonitor::execute_transaction(
                 long status{};
                 curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &status);
                 if ((status == 401L || status == 403L) && attempt == 0U) {
-                    rejected_auth_token = session.auth_token;
+                    rejected_auth_token = session.access_token;
                     continue;
                 }
                 auto document = nlohmann::json::parse(response.body, nullptr, false);
@@ -745,7 +1178,7 @@ TransactionResponse SmithproxyMonitor::execute_transaction(
         std::unique_ptr<CURL, CurlCleanup> curl(curl_easy_init());
         if (!curl) return transaction_failure("unavailable");
         auto* raw_headers = append_session_headers(
-            nullptr, session.auth_token, session.csrf_token);
+            nullptr, *config_, session.access_token);
         if (!raw_headers) return transaction_failure("unavailable");
         auto* updated_headers = curl_slist_append(raw_headers, "Expect:");
         if (!updated_headers) {
@@ -773,7 +1206,7 @@ TransactionResponse SmithproxyMonitor::execute_transaction(
         long status_code{};
         curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &status_code);
         if ((status_code == 401L || status_code == 403L) && attempt == 0U) {
-            rejected_auth_token = session.auth_token;
+            rejected_auth_token = session.access_token;
             continue;
         }
         return parse_transaction_response(
@@ -800,7 +1233,9 @@ void SmithproxyMonitor::run(const std::stop_token stop_token) {
         const bool refresh_requested =
             config_refresh_requested_.exchange(false, std::memory_order_acq_rel);
         if (refresh_requested) next_config_sample = std::chrono::steady_clock::time_point{};
-        if (latest.state == "ready") {
+        const bool delegated_access =
+            CoreManagementScope::current_access_token().has_value();
+        if (latest.state == "ready" && delegated_access) {
             const auto now = std::chrono::steady_clock::now();
             const bool sample_sessions = now >= next_session_sample;
             const bool sample_neighbors = now >= next_neighbor_sample;
@@ -854,8 +1289,13 @@ void SmithproxyMonitor::run(const std::stop_token stop_token) {
                 next_config_sample = std::chrono::steady_clock::now() + interval;
             }
         }
+        bool authentication_failed = false;
+        bool authentication_restored = false;
+        std::string authentication_detail;
         {
             std::scoped_lock lock(mutex_);
+            const auto previous_state = status_.state;
+            const auto previous_detail = status_.detail;
             latest.total_probes = status_.total_probes + 1U;
             latest.last_success_at = status_.last_success_at;
             latest.consecutive_failures = status_.consecutive_failures + 1U;
@@ -867,7 +1307,20 @@ void SmithproxyMonitor::run(const std::stop_token stop_token) {
             auto previous_interfaces = std::move(status_.interface_metrics);
             auto previous_config = std::move(status_.config_snapshot);
             auto previous_transaction_capabilities = std::move(status_.transaction_capabilities);
-            if (latest.state == "ready") {
+            const bool health_only_probe = latest.state == "ready" &&
+                !sampled_metrics && !sampled_tls_cache;
+            if(health_only_probe) {
+                latest.last_success_at = latest.checked_at;
+                latest.consecutive_failures = 0U;
+                latest.runtime_metrics = std::move(previous_metrics);
+                latest.tls_cache_metrics = std::move(previous_tls_cache);
+                latest.live_sessions = std::move(previous_sessions);
+                latest.neighbor_metrics = std::move(previous_neighbors);
+                latest.interface_metrics = std::move(previous_interfaces);
+                latest.config_snapshot = std::move(previous_config);
+                latest.transaction_capabilities =
+                    std::move(previous_transaction_capabilities);
+            } else if (latest.state == "ready" && sampled_metrics && sampled_tls_cache) {
                 latest.last_success_at = latest.checked_at;
                 latest.consecutive_failures = 0U;
                 auto metrics = std::move(*sampled_metrics);
@@ -1040,6 +1493,18 @@ void SmithproxyMonitor::run(const std::stop_token stop_token) {
             });
             if (latest.history.size() > 60U) latest.history.erase(latest.history.begin());
             status_ = std::move(latest);
+            const bool diagnostic_changed = status_.state != previous_state ||
+                status_.detail != previous_detail;
+            authentication_failed = diagnostic_changed && status_.state == "unauthorized";
+            authentication_restored = diagnostic_changed && previous_state == "unauthorized" &&
+                status_.state == "ready";
+            if(authentication_failed) authentication_detail = status_.detail;
+        }
+        if(authentication_failed) {
+            write_log(LogLevel::Error,
+                "Backend-to-Core authentication failed: " + authentication_detail);
+        } else if(authentication_restored) {
+            write_log(LogLevel::Info, "Backend-to-Core authentication restored");
         }
         std::unique_lock lock(wakeup_mutex_);
         wakeup_.wait_for(lock, stop_token, std::chrono::seconds(5), [this] {
@@ -1050,12 +1515,19 @@ void SmithproxyMonitor::run(const std::stop_token stop_token) {
 
 SmithproxyStatus SmithproxyMonitor::ping() const {
     const auto started_at = std::chrono::steady_clock::now();
+    if(!config_->api_credential || !config_->api_credential->loaded()) {
+        return probe_result(
+            "unauthorized",
+            "Smithproxy management runtime credential is unavailable; check GUI logs",
+            started_at);
+    }
     std::unique_ptr<CURL, CurlCleanup> curl(curl_easy_init());
     if (!curl) return probe_result("error", "Cannot initialize the Smithproxy HTTP client", started_at);
 
-    const std::string endpoint = config_->api_url + "/api/status/ping";
+    const std::string endpoint = config_->api_url + "/api/gui/health";
     std::unique_ptr<curl_slist, HeaderCleanup> headers;
-    headers.reset(curl_slist_append(nullptr, ("X-API-Key: " + config_->api_key).c_str()));
+    headers.reset(curl_slist_append(
+        nullptr, ("X-API-Key: " + runtime_api_key(*config_)).c_str()));
     if (!headers) return probe_result("error", "Cannot prepare Smithproxy authentication", started_at);
 
     configure_request(curl.get(), *config_, endpoint, headers.get());
@@ -1093,7 +1565,7 @@ RuntimeMetrics SmithproxyMonitor::fetch_runtime_metrics() const {
         return metrics;
     }
     std::unique_ptr<curl_slist, HeaderCleanup> headers;
-    headers.reset(curl_slist_append(nullptr, ("X-API-Key: " + config_->api_key).c_str()));
+    headers.reset(current_administrator_headers(*config_));
     if (!headers) {
         metrics.detail = "Cannot prepare Smithproxy metrics authentication";
         return metrics;
@@ -1140,7 +1612,7 @@ TlsCacheMetrics SmithproxyMonitor::fetch_tls_cache_metrics() const {
         return metrics;
     }
     std::unique_ptr<curl_slist, HeaderCleanup> headers;
-    headers.reset(curl_slist_append(nullptr, ("X-API-Key: " + config_->api_key).c_str()));
+    headers.reset(current_administrator_headers(*config_));
     if (!headers) {
         metrics.detail = "Cannot prepare Smithproxy TLS cache authentication";
         return metrics;
@@ -1188,7 +1660,7 @@ NeighborMetrics SmithproxyMonitor::fetch_neighbor_metrics() const {
         return metrics;
     }
     std::unique_ptr<curl_slist, HeaderCleanup> headers;
-    headers.reset(curl_slist_append(nullptr, ("X-API-Key: " + config_->api_key).c_str()));
+    headers.reset(current_administrator_headers(*config_));
     if (!headers) {
         metrics.detail = "Cannot prepare Smithproxy neighborhood authentication";
         return metrics;
@@ -1241,7 +1713,7 @@ InterfaceMetrics SmithproxyMonitor::fetch_interface_metrics() const {
         return metrics;
     }
     std::unique_ptr<curl_slist, HeaderCleanup> headers;
-    headers.reset(curl_slist_append(nullptr, ("X-API-Key: " + config_->api_key).c_str()));
+    headers.reset(current_administrator_headers(*config_));
     if (!headers) {
         metrics.detail = "Cannot prepare Smithproxy interface authentication";
         return metrics;
@@ -1306,7 +1778,7 @@ LiveSessions SmithproxyMonitor::fetch_live_sessions() const {
         return sessions;
     }
     std::unique_ptr<curl_slist, HeaderCleanup> headers;
-    headers.reset(curl_slist_append(nullptr, ("X-API-Key: " + config_->api_key).c_str()));
+    headers.reset(current_administrator_headers(*config_));
     if (!headers) {
         sessions.detail = "Cannot prepare Smithproxy session activity authentication";
         return sessions;
@@ -1357,7 +1829,7 @@ TransactionCapabilities SmithproxyMonitor::fetch_transaction_capabilities() cons
     if (!curl) return capabilities;
 
     std::unique_ptr<curl_slist, HeaderCleanup> headers;
-    headers.reset(curl_slist_append(nullptr, ("X-API-Key: " + config_->api_key).c_str()));
+    headers.reset(current_administrator_headers(*config_));
     if (!headers) return capabilities;
 
     const std::string endpoint = config_->api_url + "/api/config/v2/capabilities";
@@ -1458,8 +1930,7 @@ ConfigSnapshot SmithproxyMonitor::fetch_config_snapshot() const {
     {
         std::unique_ptr<CURL, CurlCleanup> curl(curl_easy_init());
         if (curl) {
-            auto* raw_headers = curl_slist_append(
-                nullptr, ("X-API-Key: " + config_->api_key).c_str());
+            auto* raw_headers = current_administrator_headers(*config_);
             if (raw_headers) {
                 auto* updated_headers = curl_slist_append(raw_headers, "Accept: application/json");
                 if (updated_headers) {
@@ -1515,8 +1986,7 @@ ConfigSnapshot SmithproxyMonitor::fetch_config_snapshot() const {
     const auto fetch_revision = [this]() -> RevisionResponse {
         std::unique_ptr<CURL, CurlCleanup> curl(curl_easy_init());
         if (!curl) return {};
-        auto* raw_headers = curl_slist_append(
-            nullptr, ("X-API-Key: " + config_->api_key).c_str());
+        auto* raw_headers = current_administrator_headers(*config_);
         if (!raw_headers) return {};
         auto* updated_headers = curl_slist_append(raw_headers, "Accept: application/json");
         if (!updated_headers) {
@@ -1575,7 +2045,7 @@ ConfigSnapshot SmithproxyMonitor::fetch_config_snapshot() const {
                 return {std::nullopt, "Cannot initialize the Smithproxy configuration client"};
             }
             auto* raw_headers = append_session_headers(
-                nullptr, session.auth_token, session.csrf_token);
+                nullptr, *config_, session.access_token);
             if (!raw_headers) {
                 return {std::nullopt, "Cannot prepare Smithproxy configuration authentication"};
             }
@@ -1602,7 +2072,7 @@ ConfigSnapshot SmithproxyMonitor::fetch_config_snapshot() const {
             long status_code{};
             curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &status_code);
             if ((status_code == 401L || status_code == 403L) && attempt == 0U) {
-                rejected_auth_token = session.auth_token;
+                rejected_auth_token = session.access_token;
                 continue;
             }
             if (status_code != 200L) {
@@ -1633,8 +2103,14 @@ ConfigSnapshot SmithproxyMonitor::fetch_config_snapshot() const {
     constexpr std::size_t maximum_parallel_requests = 4U;
     std::array<SectionResponse, section_names.size()> responses;
     std::array<std::future<void>, maximum_parallel_requests> workers;
+    const auto delegated_authority = CoreManagementScope::current_authority();
+    if(!delegated_authority) {
+        snapshot.detail = "No Core management authority is active";
+        return snapshot;
+    }
     for (std::size_t worker = 0; worker < workers.size(); ++worker) {
-        workers[worker] = std::async(std::launch::async, [&, worker] {
+        workers[worker] = std::async(std::launch::async, [&, worker, delegated_authority] {
+            const CoreManagementScope scope(*delegated_authority);
             for (std::size_t index = worker; index < section_names.size(); index += workers.size()) {
                 responses[index] = fetch_section(section_names[index]);
             }

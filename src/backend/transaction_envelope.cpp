@@ -851,6 +851,16 @@ TransactionEnvelope build_transaction_v2_operations(
             {"op", "add"}, {"path", "settings"}, {"name", std::string(*group)},
         });
     }
+    const bool cli_ssh_present = present_settings_groups.contains("cli.ssh");
+    const bool cli_ssh_touched = std::any_of(
+        draft.changes.begin(), draft.changes.end(), [](const DraftChange& change) {
+            return change.path.starts_with("settings.cli.ssh.");
+        });
+    if (cli_ssh_touched && !cli_ssh_present) {
+        operations.push_back({
+            {"op", "add"}, {"path", "settings.cli"}, {"name", "ssh"},
+        });
+    }
 
     std::set<std::string, std::less<>> present_capture_groups;
     if (snapshot.captures) {

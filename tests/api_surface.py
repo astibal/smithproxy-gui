@@ -22,13 +22,13 @@ def function_body(source: str, start: str, end: str) -> str:
 def implemented_routes(source: str, console_source: str) -> dict[str, tuple[str, ...]]:
     read_router = function_body(
         source,
-        "Response route(MHD_Connection* connection, const std::string_view url)",
+        "Response route(const RequestState& state, MHD_Connection* connection,",
         "Response health() const",
     )
     mutation_router = function_body(
         source,
-        "Response route_mutation(MHD_Connection* connection, const std::string_view url,",
-        "Response route(MHD_Connection* connection, const std::string_view url)",
+        "Response route_mutation(const RequestState& state, MHD_Connection* connection,",
+        "Response route(const RequestState& state, MHD_Connection* connection,",
     )
 
     read_paths = set(re.findall(r'\*relative\s*==\s*"([^"]+)"', read_router))
@@ -83,10 +83,8 @@ def main() -> None:
         require(isinstance(endpoint["csrf"], bool), f"invalid CSRF marker for {path}")
         require(endpoint["csrf"] == (methods == ["POST"]),
                 f"mutation CSRF policy drifted for {path}")
-        # Enrollment is intentionally the only unauthenticated mutation. Its
-        # one-time capability is validated atomically by Smithproxy core.
         if methods == ["POST"] and path not in {
-            "/api/v1/auth/enroll", "/api/v1/auth/login", "/api/v1/auth/logout",
+            "/api/v1/auth/login", "/api/v1/auth/logout",
         }:
             require(endpoint["authentication"] == "management",
                     f"mutation authentication weakened for {path}")
@@ -108,7 +106,7 @@ def main() -> None:
     }
     require(public_paths == {
         "/healthz", "/api/v1/capabilities", "/api/v1/auth/session",
-        "/api/v1/auth/enroll", "/api/v1/auth/login",
+        "/api/v1/auth/login",
     },
             "public endpoint boundary drifted")
     require(all(item["authentication"] == "management" for item in endpoints
@@ -120,7 +118,6 @@ def main() -> None:
         "/healthz": None,
         "/api/v1/capabilities": None,
         "/api/v1/auth/session": None,
-        "/api/v1/auth/enroll": None,
         "/api/v1/auth/login": None,
         "/api/v1/auth/logout": None,
         "/api/v1/console": "console",
@@ -151,7 +148,13 @@ def main() -> None:
         "/api/v1/config/save": "config_save",
         "/api/v1/config/gui": "config_read",
         "/api/v1/config/gui/publish": "config_save",
-        "/api/v1/config/gui/administrators/remove": "config_save",
+        "/api/v1/admin/administrators": "config_write",
+        "/api/v1/admin/administrators/create": "config_write",
+        "/api/v1/admin/administrators/password": "config_write",
+        "/api/v1/admin/administrators/enabled": "config_write",
+        "/api/v1/admin/administrators/authorized-keys": "config_write",
+        "/api/v1/admin/administrators/password-authentication": "config_write",
+        "/api/v1/admin/administrators/remove": "config_write",
         "/api/v1/config/archive": "config_read",
         "/api/v1/config/archive/download": "config_read",
         "/api/v1/config/archive/resource": "config_read",

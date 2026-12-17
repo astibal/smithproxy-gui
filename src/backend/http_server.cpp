@@ -12,9 +12,9 @@
 #include "json.hpp"
 #include "operational_alerts.hpp"
 #include "operational_event_store.hpp"
-#include "password.hpp"
 #include "path.hpp"
 #include "revision.hpp"
+#include "secret.hpp"
 
 #include <lmhttpd.hpp>
 #include <microhttpd.h>
@@ -48,6 +48,9 @@ struct RequestState final : lmh::ConnectionState {
         : ConnectionState(controller), request_id(std::move(id)) {}
     const std::string request_id;
     bool body_too_large{};
+    bool authentication_resolved{};
+    bool gateway_authenticated{};
+    std::optional<AdminSessionStore::AuthenticatedSession> authenticated_session;
 };
 
 struct Response {
@@ -66,9 +69,81 @@ struct Response {
     std::vector<std::pair<std::string, std::string>> headers;
 };
 
+Response make_error(const unsigned status, const std::string_view message) {
+    return {
+        status,
+        "application/json; charset=utf-8",
+        nlohmann::json{{"error", std::string(message)}}.dump(),
+    };
+}
+
 constexpr std::size_t maximum_request_body = 128U * 1024U;
 constexpr std::size_t maximum_archive_body = 272U * 1024U * 1024U;
-constexpr std::string_view admin_session_cookie{"__Host-smithproxy_gui_session"};
+constexpr std::size_t maximum_login_password_bytes = 256U;
+
+// Returns only the kernel-reported numeric peer address. Core accepts this
+// value solely beside the protected GUI runtime credential and uses it to
+// isolate password-throttle budgets for independent browser clients.
+std::optional<std::string> numeric_client_address(MHD_Connection* connection) {
+
+    const auto* information = MHD_get_connection_info(
+        connection, MHD_CONNECTION_INFO_CLIENT_ADDRESS);
+    if(!information || !information->client_addr) return std::nullopt;
+
+    const auto* address = information->client_addr;
+    const void* numeric_address = nullptr;
+    int address_family = AF_UNSPEC;
+    if(address->sa_family == AF_INET) {
+        const auto* ipv4 = reinterpret_cast<const sockaddr_in*>(address);
+        numeric_address = &ipv4->sin_addr;
+        address_family = AF_INET;
+    }
+    else if(address->sa_family == AF_INET6) {
+        const auto* ipv6 = reinterpret_cast<const sockaddr_in6*>(address);
+        numeric_address = &ipv6->sin6_addr;
+        address_family = AF_INET6;
+    }
+    else {
+        return std::nullopt;
+    }
+
+    std::array<char, INET6_ADDRSTRLEN> host {};
+    const auto* formatted = ::inet_ntop(
+        address_family,
+        numeric_address,
+        host.data(),
+        static_cast<socklen_t>(host.size()));
+    if(!formatted) return std::nullopt;
+    return std::string(formatted);
+}
+
+// Wipes every string field even when strict request validation rejects the
+// document before individual credential fields can be moved out of it.
+struct CredentialDocument {
+    nlohmann::json value;
+
+    ~CredentialDocument() {
+        if(!value.is_object()) return;
+        for(auto& field : value.items()) {
+            if(!field.value().is_string()) continue;
+            auto& text = field.value().get_ref<std::string&>();
+            secret::cleanse(text);
+        }
+    }
+};
+
+// Carries validated login values across the upstream call and clears both
+// password generations before the request handler returns.
+struct LoginCredentials {
+    std::string administrator;
+    std::string password;
+    std::optional<std::string> new_password;
+
+    ~LoginCredentials() {
+        secret::cleanse(password);
+        if(new_password) secret::cleanse(*new_password);
+    }
+};
 
 std::optional<std::size_t> indexed_draft_path(
     const std::string_view path, const std::string_view collection, const std::string_view field) {
@@ -197,6 +272,8 @@ std::string request_id_prefix() {
 std::string error_code(const std::string_view message) {
     if (message == "authentication required") return "auth.required";
     if (message == "same-origin CSRF check failed") return "auth.csrf_failed";
+    if (message == "password_change_required") return "auth.password_change_required";
+    if (message == "initial_password_rejected") return "auth.initial_password_rejected";
     if (message == "request body too large") return "request.body_too_large";
     if (message == "method not allowed") return "request.method_not_allowed";
     if (message == "invalid request host") return "request.invalid_host";
@@ -247,6 +324,26 @@ bool safe_audit_target(const std::string_view path) {
                (character >= '0' && character <= '9') || character == '_' || character == '-' ||
                character == '.' || character == '[' || character == ']';
     });
+}
+
+bool valid_administrator_name(const std::string_view name) {
+    if(name.empty() || name.size() > 64U) return false;
+    return std::all_of(name.begin(), name.end(), [](const unsigned char value) {
+        const bool digit = value >= '0' && value <= '9';
+        const bool lowercase = value >= 'a' && value <= 'z';
+        const bool uppercase = value >= 'A' && value <= 'Z';
+        const bool separator = value == '.' || value == '_' || value == '-' || value == '@';
+        return digit || lowercase || uppercase || separator;
+    });
+}
+
+bool bounded_administrator_password(const std::string_view password) {
+    return !password.empty() && password.size() <= 1024U;
+}
+
+bool bounded_login_password(const std::string_view password, const bool allow_empty) {
+    const bool present = allow_empty || !password.empty();
+    return present && password.size() <= maximum_login_password_bytes;
 }
 
 struct MutationAuditMetadata {
@@ -489,7 +586,7 @@ bool sensitive_draft_path(const std::string_view path) {
         "settings.custom_cert_fallback_dir", "settings.ca_bundle_path",
         "settings.ca_bundle_file", "settings.admin.group", "settings.messages_dir",
         "settings.write_payload_file_prefix", "settings.write_payload_file_suffix",
-        "settings.cli.enable_password", "settings.web_rating.wot_key", "settings.http_api.keys",
+        "settings.web_rating.wot_key", "settings.http_api.keys",
         "settings.http_api.bind_address", "settings.http_api.bind_interface",
         "settings.webhook.sift_url", "settings.webhook.sift_tenant_id",
         "settings.webhook.sift_instance_id", "settings.webhook.hostid",
@@ -604,10 +701,14 @@ std::optional<std::string> archive_resource_query(const char* path) {
 
 class GuiController final : public lmh::Controller {
 public:
-    GuiController(const AppConfig& config, SmithproxyMonitor& monitor)
+    GuiController(
+        const AppConfig& config,
+        SmithproxyMonitor& monitor,
+        std::shared_ptr<AdminSessionStore> admin_sessions)
         : config_(config), monitor_(monitor), started_at_(std::chrono::steady_clock::now()),
           request_id_prefix_(request_id_prefix()), draft_("workspace-draft"),
-          commit_coordinator_(draft_), jobs_() {}
+          commit_coordinator_(draft_), jobs_(),
+          admin_sessions_(std::move(admin_sessions)) {}
 
     bool validPath(const char*, const char*) override { return true; }
     lmh::ConnectionState* create_state() override {
@@ -629,13 +730,15 @@ public:
             return MHD_YES;
         }
         auto& state = *static_cast<RequestState*>(*ptr);
+        state.gateway_authenticated = gateway_authenticated(connection);
         if (*upload_data_size > 0U) {
+            resolve_authenticated_session(state, connection);
             const auto relative = path_below_base(url, config_.base_path);
             const bool archive_upload = relative &&
                 (*relative == "/api/v1/config/archive/validate" ||
                  *relative == "/api/v1/config/archive/restore" ||
                  *relative == "/api/v1/config/archive/resource/write") &&
-                management_authenticated(connection);
+                management_authenticated(state);
             const auto body_limit = archive_upload ? maximum_archive_body : maximum_request_body;
             if (state.request_data.size() > body_limit ||
                 *upload_data_size > body_limit - state.request_data.size()) {
@@ -649,27 +752,39 @@ public:
         if (state.response_sent) return MHD_YES;
 
         const bool head = std::string_view(method) == "HEAD";
+        const auto& delegated_session = resolve_authenticated_session(state, connection);
+        std::optional<CoreManagementScope> management_scope;
+        if(state.gateway_authenticated) {
+            const auto* gateway_token = MHD_lookup_connection_value(
+                connection, MHD_HEADER_KIND, "X-Smithproxy-GUI-Gateway");
+            management_scope.emplace(
+                CoreManagementScope::Gateway{}, gateway_token);
+            monitor_.refresh_authorized();
+        } else if(delegated_session) {
+            management_scope.emplace(delegated_session->upstream_access_token);
+            monitor_.refresh_authorized();
+        }
         Response response;
         if (state.body_too_large) {
             response = {413, "application/json; charset=utf-8", "{\"error\":\"request body too large\"}"};
         } else if (std::string_view(method) == "POST") {
-            response = route_mutation(connection, url, state.request_data);
+            response = route_mutation(state, connection, url, state.request_data);
             record_mutation_audit(
-                connection, url, state.request_data, response, state.request_id);
+                state, url, state.request_data, response, state.request_id);
         } else if (std::string_view(method) != "GET" && !head) {
             response = {405, "application/json; charset=utf-8", "{\"error\":\"method not allowed\"}"};
         } else {
-            response = route(connection, url);
+            response = route(state, connection, url);
         }
         if (state.body_too_large && std::string_view(method) == "POST") {
             record_mutation_audit(
-                connection, url, state.request_data, response, state.request_id);
+                state, url, state.request_data, response, state.request_id);
         }
         return send(connection, state, std::move(response), head);
     }
 
 private:
-    void record_mutation_audit(MHD_Connection* connection, const std::string_view url,
+    void record_mutation_audit(const RequestState& state, const std::string_view url,
                                const std::string_view body, const Response& response,
                                const std::string& request_id) {
         const auto relative = path_below_base(url, config_.base_path);
@@ -689,8 +804,9 @@ private:
         }
         const auto outcome = response.status >= 200U && response.status < 300U ? "succeeded" :
                              response.status == 409U ? "conflict" : "rejected";
-        const auto authentication = gateway_authenticated(connection) ? "gateway" :
-                                    session_administrator(connection) ? "session" : "none";
+        std::string authentication{"none"};
+        if(session_administrator(state)) authentication = "administrator session";
+        else if(state.gateway_authenticated) authentication = "trusted gateway";
         audit_.record(request_id, std::move(metadata.operation), outcome, authentication,
                       metadata.target_count, std::move(metadata.targets), metadata.targets_truncated);
     }
@@ -734,7 +850,8 @@ private:
                constant_time_equal(origin, expected_https);
     }
 
-    Response route_mutation(MHD_Connection* connection, const std::string_view url,
+    Response route_mutation(const RequestState& state, MHD_Connection* connection,
+                            const std::string_view url,
                             const std::string_view body) {
         if (url == "/healthz") {
             return {405, "application/json; charset=utf-8", "{\"error\":\"method not allowed\"}"};
@@ -746,9 +863,12 @@ private:
         if (relative->starts_with("/api/") && !request_host_allowed(connection)) {
             return {421, "application/json; charset=utf-8", "{\"error\":\"invalid request host\"}"};
         }
-        if(*relative == "/api/v1/auth/enroll") return enroll(connection, body);
+        if(relative->starts_with("/api/") && !gateway_transport_allowed(connection)) {
+            return {401, "application/json; charset=utf-8",
+                    "{\"error\":\"trusted gateway required\"}"};
+        }
         if(*relative == "/api/v1/auth/login") return login(connection, body);
-        if (relative->starts_with("/api/") && !management_authenticated(connection)) {
+        if (relative->starts_with("/api/") && !management_authenticated(state)) {
             return {401, "application/json; charset=utf-8", "{\"error\":\"authentication required\"}"};
         }
         if (*relative != "/api/v1/config/draft/changes" &&
@@ -765,13 +885,18 @@ private:
             *relative != "/api/v1/config/archive/resource/write" &&
             *relative != "/api/v1/config/archive/resource/delete" &&
             *relative != "/api/v1/config/gui/publish" &&
-            *relative != "/api/v1/config/gui/administrators/remove" &&
+            *relative != "/api/v1/admin/administrators/create" &&
+            *relative != "/api/v1/admin/administrators/password" &&
+            *relative != "/api/v1/admin/administrators/enabled" &&
+            *relative != "/api/v1/admin/administrators/authorized-keys" &&
+            *relative != "/api/v1/admin/administrators/password-authentication" &&
+            *relative != "/api/v1/admin/administrators/remove" &&
             *relative != "/api/v1/auth/logout") {
             return relative->starts_with("/api/")
                 ? Response{404, "application/json; charset=utf-8", "{\"error\":\"API endpoint not found\"}"}
                 : Response{405, "application/json; charset=utf-8", "{\"error\":\"method not allowed\"}"};
         }
-        if (!management_authenticated(connection)) {
+        if (!management_authenticated(state)) {
             return {401, "application/json; charset=utf-8", "{\"error\":\"authentication required\"}"};
         }
         const bool archive_upload =
@@ -787,8 +912,8 @@ private:
         if(*relative == "/api/v1/config/gui/publish") {
             return publish_gui_configuration(connection, body);
         }
-        if(*relative == "/api/v1/config/gui/administrators/remove") {
-            return remove_gui_administrator(connection, body);
+        if(relative->starts_with("/api/v1/admin/administrators/")) {
+            return mutate_administrator(connection, *relative, body);
         }
         if(archive_upload) {
             std::vector<std::string> headers;
@@ -1305,7 +1430,8 @@ private:
         return draft_snapshot();
     }
 
-    Response route(MHD_Connection* connection, const std::string_view url) {
+    Response route(const RequestState& state, MHD_Connection* connection,
+                   const std::string_view url) {
         if (url == "/healthz") return health();
         const auto relative = path_below_base(url, config_.base_path);
         if (!relative) return {404, "application/json; charset=utf-8", "{\"error\":\"not found\"}"};
@@ -1313,10 +1439,14 @@ private:
         if (relative->starts_with("/api/") && !request_host_allowed(connection)) {
             return {421, "application/json; charset=utf-8", "{\"error\":\"invalid request host\"}"};
         }
+        if(relative->starts_with("/api/") && !gateway_transport_allowed(connection)) {
+            return {401, "application/json; charset=utf-8",
+                    "{\"error\":\"trusted gateway required\"}"};
+        }
         const bool public_api_endpoint = *relative == "/api/v1/capabilities" ||
                                          *relative == "/api/v1/auth/session";
         if (relative->starts_with("/api/") && !public_api_endpoint &&
-            !management_authenticated(connection)) {
+            !management_authenticated(state)) {
             return {401, "application/json; charset=utf-8", "{\"error\":\"authentication required\"}"};
         }
         if (*relative == "/api/v1/status") return status();
@@ -1334,10 +1464,10 @@ private:
         if (relative->starts_with("/api/v1/jobs/")) {
             return job(relative->substr(std::string_view{"/api/v1/jobs/"}.size()));
         }
-        if (*relative == "/api/v1/capabilities") return capabilities(connection);
-        if (*relative == "/api/v1/auth/session") return auth_session(connection);
+        if (*relative == "/api/v1/capabilities") return capabilities(state);
+        if (*relative == "/api/v1/auth/session") return auth_session(state);
         if (*relative == "/api/v1/tools/dns/resolve") {
-            if (!management_authenticated(connection)) {
+            if (!management_authenticated(state)) {
                 return {401, "application/json; charset=utf-8", "{\"error\":\"authentication required\"}"};
             }
             const auto* requested = MHD_lookup_connection_value(
@@ -1360,31 +1490,45 @@ private:
             }.dump()};
         }
         if (*relative == "/api/v1/config/draft") {
-            if (!management_authenticated(connection)) {
+            if (!management_authenticated(state)) {
                 return {401, "application/json; charset=utf-8", "{\"error\":\"authentication required\"}"};
             }
             return draft_snapshot();
         }
         if (*relative == "/api/v1/config/draft/preflight") {
-            if (!management_authenticated(connection)) {
+            if (!management_authenticated(state)) {
                 return {401, "application/json; charset=utf-8", "{\"error\":\"authentication required\"}"};
             }
             return draft_preflight();
         }
         if (*relative == "/api/v1/config/snapshot") {
-            if (!management_authenticated(connection)) {
+            if (!management_authenticated(state)) {
                 return {401, "application/json; charset=utf-8", "{\"error\":\"authentication required\"}"};
             }
             return config_snapshot();
         }
         if (*relative == "/api/v1/config/gui") {
-            if (!management_authenticated(connection)) {
+            if (!management_authenticated(state)) {
                 return {401, "application/json; charset=utf-8", "{\"error\":\"authentication required\"}"};
             }
             return gui_configuration();
         }
+        if (*relative == "/api/v1/admin/administrators") {
+            if (!management_authenticated(state)) {
+                return {401, "application/json; charset=utf-8",
+                        "{\"error\":\"authentication required\"}"};
+            }
+            const auto upstream = monitor_.administrator_api(
+                "GET", "/api/admin/administrators");
+            if(!upstream.transport_ok) {
+                return {502, "application/json; charset=utf-8",
+                        "{\"error\":\"Smithproxy administrator API unavailable\"}"};
+            }
+            return {static_cast<unsigned>(upstream.status),
+                    "application/json; charset=utf-8", upstream.body};
+        }
         if (*relative == "/api/v1/config/archive") {
-            if (!management_authenticated(connection)) {
+            if (!management_authenticated(state)) {
                 return {401, "application/json; charset=utf-8", "{\"error\":\"authentication required\"}"};
             }
             const auto upstream = monitor_.archive_api(
@@ -1397,7 +1541,7 @@ private:
                     "application/json; charset=utf-8", upstream.body};
         }
         if (*relative == "/api/v1/config/archive/download") {
-            if (!management_authenticated(connection)) {
+            if (!management_authenticated(state)) {
                 return {401, "application/json; charset=utf-8", "{\"error\":\"authentication required\"}"};
             }
             const auto* version = MHD_lookup_connection_value(
@@ -1422,7 +1566,7 @@ private:
                         (previous ? "smithproxy.previous.cftar\"" : "smithproxy.cftar\"")}}};
         }
         if(*relative == "/api/v1/config/archive/resource") {
-            if(!management_authenticated(connection)) {
+            if(!management_authenticated(state)) {
                 return {401, "application/json; charset=utf-8", "{\"error\":\"authentication required\"}"};
             }
             const auto resource_path = archive_resource_query(MHD_lookup_connection_value(
@@ -1463,13 +1607,28 @@ private:
             {"port", config_.port},
             {"base_path", config_.base_path},
         };
-        // Report only whether boot credentials were loaded. Secret values and
-        // their runtime-file contents must never cross the browser boundary.
+        // Report only whether boot credentials were configured and loaded.
+        // Secret values and runtime-file contents never cross the browser boundary.
+        const bool smithproxy_api_credential_configured =
+            config_.smithproxy && config_.smithproxy->api_credential;
+        const bool browser_gateway_credential_configured =
+            config_.gateway_credential != nullptr;
         const nlohmann::json active_runtime{
-            {"smithproxy_api_credential_loaded", config_.smithproxy.has_value()},
-            {"browser_gateway_credential_loaded", config_.gateway_secret.has_value()},
+            {"smithproxy_api_credential_configured",
+             smithproxy_api_credential_configured},
+            {"smithproxy_api_credential_loaded",
+             smithproxy_api_credential_configured &&
+                 config_.smithproxy->api_credential->loaded()},
+            {"previous_smithproxy_api_credential_loaded",
+             smithproxy_api_credential_configured &&
+                 config_.smithproxy->api_credential->previous_loaded()},
+            {"browser_gateway_credential_configured",
+             browser_gateway_credential_configured},
+            {"browser_gateway_credential_loaded",
+             browser_gateway_credential_configured && config_.gateway_credential->loaded()},
             {"previous_browser_gateway_credential_loaded",
-             config_.previous_gateway_secret.has_value()},
+             browser_gateway_credential_configured &&
+                 config_.gateway_credential->previous_loaded()},
             {"cli_broker_configured", config_.smithproxy_cli.has_value()},
         };
         const auto upstream = monitor_.archive_api(
@@ -1481,7 +1640,7 @@ private:
         if(upstream.status == 404L) {
             return {200, "application/json; charset=utf-8", nlohmann::json{
                 {"state", "absent"},
-                {"restart_required", true},
+                {"restart_required", gui_bootstrap_restart_required(config_, std::nullopt)},
                 {"active_backend", active_backend},
                 {"active_runtime", active_runtime},
             }.dump()};
@@ -1499,7 +1658,7 @@ private:
         nlohmann::json document{
             {"state", "ready"},
             {"schema_version", value.schema_version},
-            {"restart_required", true},
+            {"restart_required", gui_bootstrap_restart_required(config_, value)},
             {"active_backend", active_backend},
             {"active_runtime", active_runtime},
             {"backend", {
@@ -1514,16 +1673,23 @@ private:
         document["smithproxy"] = value.api_url
             ? nlohmann::json{{"api_url", *value.api_url}, {"ca_cert", *value.ca_cert},
                 {"api_token_file", *value.api_token_file},
-                {"cli_endpoint", value.cli_endpoint.value_or("")}}
+                {"previous_api_token_file", value.previous_api_token_file.value_or("")},
+                {"credential_enabled", value.api_credential_enabled},
+                {"credential_bootstrap_freshness_seconds",
+                 value.api_credential_bootstrap_freshness_seconds},
+                {"credential_rotation_seconds", value.api_credential_rotation_seconds},
+                {"credential_overlap_seconds", value.api_credential_overlap_seconds},
+                {"cli_socket", value.cli_socket.value_or("")}}
             : nlohmann::json(nullptr);
         document["gateway"] = value.gateway_secret_file
             ? nlohmann::json{{"secret_file", *value.gateway_secret_file},
-                {"previous_secret_file", value.gateway_previous_secret_file.value_or("")}}
+                {"previous_secret_file", value.gateway_previous_secret_file.value_or("")},
+                {"credential_enabled", value.gateway_credential_enabled},
+                {"credential_bootstrap_freshness_seconds",
+                 value.gateway_credential_bootstrap_freshness_seconds},
+                {"credential_rotation_seconds", value.gateway_credential_rotation_seconds},
+                {"credential_overlap_seconds", value.gateway_credential_overlap_seconds}}
             : nlohmann::json(nullptr);
-        document["administrators"] = nlohmann::json::array();
-        for(const auto& administrator : value.administrators) {
-            document["administrators"].push_back(administrator.name);
-        }
         return {200, "application/json; charset=utf-8", document.dump()};
     }
 
@@ -1545,6 +1711,11 @@ private:
             return std::all_of(keys.begin(), keys.end(), [&](const auto key) {
                 return value.contains(std::string(key));
             });
+        };
+        const auto valid_seconds = [](const nlohmann::json& value) {
+            return value.is_number_unsigned() &&
+                value.get<std::uint64_t>() >= 1U &&
+                value.get<std::uint64_t>() <= 31536000U;
         };
         if(document.is_discarded() || !exact_keys(document, {"backend", "frontend", "smithproxy", "gateway"}) ||
            !exact_keys(document["backend"], {"bind_address", "port", "base_path"}) ||
@@ -1572,11 +1743,8 @@ private:
             return {502, "application/json; charset=utf-8",
                     "{\"error\":\"current GUI configuration is unavailable\"}"};
         }
-        GuiBootstrapConfig replacement;
-        const bool custom_frontend = !document["frontend"].is_null();
-        const bool administrators_configured = !current.administrators.empty();
-        replacement.schema_version = custom_frontend ? 3U : administrators_configured ? 2U : 1U;
-        replacement.administrators = current.administrators;
+        GuiBootstrapConfig replacement = current;
+        replacement.schema_version = 6U;
         replacement.bind_address = document["backend"]["bind_address"].get<std::string>();
         const auto port = document["backend"]["port"].get<long long>();
         if(port < 1 || port > 65535) {
@@ -1592,33 +1760,83 @@ private:
                         "{\"error\":\"invalid GUI frontend configuration\"}"};
             }
             replacement.asset_root = frontend["asset_root"].get<std::string>();
+        } else {
+            replacement.asset_root.reset();
         }
         if(!document["smithproxy"].is_null()) {
             const auto& upstream = document["smithproxy"];
-            if(!exact_keys(upstream, {"api_url", "ca_cert", "api_token_file", "cli_endpoint"}) ||
-               !std::all_of(upstream.begin(), upstream.end(), [](const auto& value) {
-                   return value.is_string();
-               })) {
+            if(!exact_keys(upstream, {"api_url", "ca_cert", "api_token_file",
+                                     "previous_api_token_file", "cli_socket",
+                                     "credential_enabled",
+                                     "credential_bootstrap_freshness_seconds",
+                                     "credential_rotation_seconds",
+                                     "credential_overlap_seconds"}) ||
+               !upstream["api_url"].is_string() || !upstream["ca_cert"].is_string() ||
+               !upstream["api_token_file"].is_string() ||
+               !upstream["previous_api_token_file"].is_string() ||
+               !upstream["cli_socket"].is_string() ||
+               !upstream["credential_enabled"].is_boolean() ||
+               !valid_seconds(upstream["credential_bootstrap_freshness_seconds"]) ||
+               !valid_seconds(upstream["credential_rotation_seconds"]) ||
+               !valid_seconds(upstream["credential_overlap_seconds"])) {
                 return {400, "application/json; charset=utf-8",
                         "{\"error\":\"invalid GUI Smithproxy configuration\"}"};
             }
             replacement.api_url = upstream["api_url"].get<std::string>();
             replacement.ca_cert = upstream["ca_cert"].get<std::string>();
             replacement.api_token_file = upstream["api_token_file"].get<std::string>();
-            const auto cli_endpoint = upstream["cli_endpoint"].get<std::string>();
-            if(!cli_endpoint.empty()) replacement.cli_endpoint = cli_endpoint;
+            const auto previous_api = upstream["previous_api_token_file"].get<std::string>();
+            replacement.previous_api_token_file = previous_api.empty()
+                ? std::nullopt : std::optional<std::string>{previous_api};
+            replacement.api_credential_enabled = upstream["credential_enabled"].get<bool>();
+            replacement.api_credential_bootstrap_freshness_seconds =
+                upstream["credential_bootstrap_freshness_seconds"].get<std::uint32_t>();
+            replacement.api_credential_rotation_seconds =
+                upstream["credential_rotation_seconds"].get<std::uint32_t>();
+            replacement.api_credential_overlap_seconds =
+                upstream["credential_overlap_seconds"].get<std::uint32_t>();
+            const auto cli_socket = upstream["cli_socket"].get<std::string>();
+            replacement.cli_socket = cli_socket.empty()
+                ? std::nullopt : std::optional<std::string>{cli_socket};
+        }
+        else {
+            replacement.api_url.reset();
+            replacement.ca_cert.reset();
+            replacement.api_token_file.reset();
+            replacement.previous_api_token_file.reset();
+            replacement.cli_socket.reset();
         }
         if(!document["gateway"].is_null()) {
             const auto& gateway = document["gateway"];
-            if(!exact_keys(gateway, {"secret_file", "previous_secret_file"}) ||
+            if(!exact_keys(gateway, {"secret_file", "previous_secret_file",
+                                    "credential_enabled",
+                                    "credential_bootstrap_freshness_seconds",
+                                    "credential_rotation_seconds",
+                                    "credential_overlap_seconds"}) ||
                !gateway["secret_file"].is_string() ||
-               !gateway["previous_secret_file"].is_string()) {
+               !gateway["previous_secret_file"].is_string() ||
+               !gateway["credential_enabled"].is_boolean() ||
+               !valid_seconds(gateway["credential_bootstrap_freshness_seconds"]) ||
+               !valid_seconds(gateway["credential_rotation_seconds"]) ||
+               !valid_seconds(gateway["credential_overlap_seconds"])) {
                 return {400, "application/json; charset=utf-8",
                         "{\"error\":\"invalid GUI gateway configuration\"}"};
             }
             replacement.gateway_secret_file = gateway["secret_file"].get<std::string>();
             const auto previous = gateway["previous_secret_file"].get<std::string>();
-            if(!previous.empty()) replacement.gateway_previous_secret_file = previous;
+            replacement.gateway_previous_secret_file = previous.empty()
+                ? std::nullopt : std::optional<std::string>{previous};
+            replacement.gateway_credential_enabled = gateway["credential_enabled"].get<bool>();
+            replacement.gateway_credential_bootstrap_freshness_seconds =
+                gateway["credential_bootstrap_freshness_seconds"].get<std::uint32_t>();
+            replacement.gateway_credential_rotation_seconds =
+                gateway["credential_rotation_seconds"].get<std::uint32_t>();
+            replacement.gateway_credential_overlap_seconds =
+                gateway["credential_overlap_seconds"].get<std::uint32_t>();
+        }
+        else {
+            replacement.gateway_secret_file.reset();
+            replacement.gateway_previous_secret_file.reset();
         }
         const auto serialized = serialize_gui_bootstrap(replacement);
         if(!serialized) {
@@ -1638,11 +1856,127 @@ private:
                 "application/json; charset=utf-8", upstream.body};
     }
 
-    Response capabilities(MHD_Connection* connection) {
-        const bool config_read = monitor_.config_enabled() && management_authenticated(connection);
+    Response mutate_administrator(
+        MHD_Connection* connection,
+        const std::string_view route,
+        const std::string_view body) const {
+        const auto* revision = MHD_lookup_connection_value(
+            connection, MHD_HEADER_KIND, "X-Smithproxy-Expected-Revision");
+        const auto* archive_hash = MHD_lookup_connection_value(
+            connection, MHD_HEADER_KIND, "X-Smithproxy-Archive-SHA256");
+        if(!revision || !archive_hash || !is_config_revision(revision) ||
+           !is_content_hash(archive_hash)) {
+            return {400, "application/json; charset=utf-8",
+                    "{\"error\":\"invalid administrator mutation precondition\"}"};
+        }
+
+        const auto document = nlohmann::json::parse(body, nullptr, false);
+        const bool has_name = document.is_object() &&
+            document.contains("name") && document["name"].is_string();
+        const auto name = has_name
+            ? document["name"].get<std::string>()
+            : std::string{};
+        const bool valid_name = valid_administrator_name(name);
+        if(!valid_name) {
+            return {400, "application/json; charset=utf-8",
+                    "{\"error\":\"invalid administrator name\"}"};
+        }
+
+        std::string method;
+        std::string path;
+        nlohmann::json request;
+        if(route == "/api/v1/admin/administrators/create" ||
+           route == "/api/v1/admin/administrators/password") {
+            const bool password_supplied = document.size() == 2U &&
+                document.contains("password") && document["password"].is_string();
+            const bool valid_password = password_supplied && bounded_administrator_password(
+                document["password"].get_ref<const std::string&>());
+            if(!valid_password) {
+                return {400, "application/json; charset=utf-8",
+                        "{\"error\":\"invalid administrator password\"}"};
+            }
+            method = route.ends_with("/create") ? "POST" : "PUT";
+            path = route.ends_with("/create")
+                ? "/api/admin/administrators"
+                : "/api/admin/administrators/password";
+            request = {{"name", name}, {"password", document["password"]}};
+        }
+        else if(route == "/api/v1/admin/administrators/enabled") {
+            const bool valid_enabled = document.size() == 2U &&
+                document.contains("enabled") && document["enabled"].is_boolean();
+            if(!valid_enabled) {
+                return {400, "application/json; charset=utf-8",
+                        "{\"error\":\"invalid administrator enabled state\"}"};
+            }
+            method = "PATCH";
+            path = "/api/admin/administrators/enabled";
+            request = {{"name", name}, {"enabled", document["enabled"]}};
+        }
+        else if(route == "/api/v1/admin/administrators/authorized-keys") {
+            // Bound the browser payload before forwarding it. Core still owns
+            // OpenSSH syntax validation and the authoritative account rules.
+            const bool valid_keys = document.size() == 2U &&
+                document.contains("authorized_keys") &&
+                document["authorized_keys"].is_array() &&
+                document["authorized_keys"].size() <= 32U &&
+                std::all_of(
+                    document["authorized_keys"].begin(),
+                    document["authorized_keys"].end(),
+                    [](const nlohmann::json& key) {
+                        return key.is_string() &&
+                            key.get_ref<const std::string&>().size() <= 4096U;
+                    });
+
+            if(!valid_keys) {
+                return {400, "application/json; charset=utf-8",
+                        "{\"error\":\"invalid administrator authorized keys\"}"};
+            }
+
+            method = "PUT";
+            path = "/api/admin/administrators/authorized-keys";
+            request = {{"name", name}, {"authorized_keys", document["authorized_keys"]}};
+        }
+        else if(route == "/api/v1/admin/administrators/password-authentication") {
+            const bool valid_enabled = document.size() == 2U &&
+                document.contains("enabled") && document["enabled"].is_boolean();
+
+            if(!valid_enabled) {
+                return {400, "application/json; charset=utf-8",
+                        "{\"error\":\"invalid password authentication state\"}"};
+            }
+
+            method = "PATCH";
+            path = "/api/admin/administrators/password-authentication";
+            request = {{"name", name}, {"enabled", document["enabled"]}};
+        }
+        else if(route == "/api/v1/admin/administrators/remove" &&
+                document.size() == 1U) {
+            method = "DELETE";
+            path = "/api/admin/administrators";
+            request = {{"name", name}};
+        }
+        else {
+            return {400, "application/json; charset=utf-8",
+                    "{\"error\":\"invalid administrator mutation request\"}"};
+        }
+
+        const auto upstream = monitor_.administrator_api(
+            method, path, request.dump(),
+            {"X-Smithproxy-Expected-Revision: " + std::string(revision),
+             "X-Smithproxy-Archive-SHA256: " + std::string(archive_hash)});
+        if(!upstream.transport_ok) {
+            return {502, "application/json; charset=utf-8",
+                    "{\"error\":\"Smithproxy administrator API unavailable\"}"};
+        }
+        return {static_cast<unsigned>(upstream.status),
+                "application/json; charset=utf-8", upstream.body};
+    }
+
+    Response capabilities(const RequestState& state) {
+        const bool config_read = monitor_.config_enabled() && management_authenticated(state);
         if (config_read) bind_empty_draft_revision();
         const auto status = monitor_.status();
-        const bool monitoring = management_authenticated(connection);
+        const bool monitoring = management_authenticated(state);
         const auto transaction_state = config_read
             ? status.transaction_capabilities.state
             : std::string{"unavailable"};
@@ -1747,394 +2081,167 @@ private:
     }
 
     bool gateway_authenticated(MHD_Connection* connection) const {
-        if (!config_.gateway_secret) return false;
+        if (!config_.gateway_credential) return false;
         const auto* supplied = MHD_lookup_connection_value(
             connection, MHD_HEADER_KIND, "X-Smithproxy-GUI-Gateway");
         if (supplied == nullptr) return false;
-        const bool current = constant_time_equal(supplied, *config_.gateway_secret);
-        const bool previous = config_.previous_gateway_secret &&
-                              constant_time_equal(supplied, *config_.previous_gateway_secret);
-        return current || previous;
+        return config_.gateway_credential->accepts(supplied);
     }
 
-    std::optional<std::string> session_administrator(MHD_Connection* connection) const {
+    std::optional<AdminSessionStore::AuthenticatedSession> load_authenticated_session(
+        MHD_Connection* connection) const {
         const auto* supplied = MHD_lookup_connection_value(
             connection, MHD_COOKIE_KIND, admin_session_cookie.data());
         if(!supplied) return std::nullopt;
-        return admin_sessions_.authenticate(supplied);
+        const auto session = admin_sessions_->authenticate(supplied);
+        if(!session) return std::nullopt;
+        const bool current = monitor_.administrator_session_current(
+            session->administrator,
+            session->upstream_access_token);
+        if(current) return session;
+        admin_sessions_->revoke(supplied);
+        return std::nullopt;
     }
 
-    bool management_authenticated(MHD_Connection* connection) const {
-        return gateway_authenticated(connection) || session_administrator(connection).has_value();
+    const std::optional<AdminSessionStore::AuthenticatedSession>& resolve_authenticated_session(
+        RequestState& state, MHD_Connection* connection) const {
+        if(!state.authentication_resolved) {
+            if(!state.gateway_authenticated) {
+                state.authenticated_session = load_authenticated_session(connection);
+            }
+            state.authentication_resolved = true;
+        }
+        return state.authenticated_session;
+    }
+
+    static std::optional<std::string> session_administrator(const RequestState& state) {
+        return state.authenticated_session
+            ? std::optional<std::string>{state.authenticated_session->administrator}
+            : std::nullopt;
+    }
+
+    static bool management_authenticated(const RequestState& state) {
+        return state.gateway_authenticated || state.authenticated_session.has_value();
+    }
+
+    bool gateway_transport_allowed(MHD_Connection* connection) const {
+        return !config_.gateway_credential || gateway_authenticated(connection);
     }
 
     bool request_host_allowed(MHD_Connection* connection) const {
-        if (config_.gateway_secret) return true;
+        if (config_.gateway_credential) return true;
+        if (!is_loopback_bind_address(config_.bind_address)) return true;
         const auto* host = MHD_lookup_connection_value(
             connection, MHD_HEADER_KIND, MHD_HTTP_HEADER_HOST);
         return host != nullptr && loopback_authority(host);
     }
 
-    // Captures every value required to publish a verifier before a one-time
-    // enrollment capability is consumed.
-    struct EnrollmentPreflight {
-        GuiBootstrapConfig persistent;
-        std::string revision;
-        std::string archive_hash;
-    };
-
-    std::optional<EnrollmentPreflight> enrollment_preflight() const {
-        const auto resource = monitor_.archive_api(
-            "GET", "/api/config/archive/resource?path=gui.cfg");
-        const auto inventory = monitor_.archive_api("GET", "/api/config/archive/resources");
-        const auto status = monitor_.status();
-        const bool resource_ready = resource.transport_ok && resource.status == 200L;
-        const bool inventory_ready = inventory.transport_ok && inventory.status == 200L;
-        const bool revision_ready = status.config_snapshot.revision.has_value();
-        if(!resource_ready || !inventory_ready || !revision_ready) return std::nullopt;
-
-        auto persistent = parse_gui_bootstrap(resource.body);
-        const auto inventory_document = nlohmann::json::parse(inventory.body, nullptr, false);
-        const bool inventory_valid = !inventory_document.is_discarded() &&
-            inventory_document.is_object() && inventory_document.contains("content_hash") &&
-            inventory_document["content_hash"].is_string();
-        if(!persistent.config || !inventory_valid) return std::nullopt;
-        const auto archive_hash = inventory_document["content_hash"].get<std::string>();
-        if(!is_content_hash(archive_hash)) return std::nullopt;
-        return EnrollmentPreflight{
-            .persistent = std::move(*persistent.config),
-            .revision = *status.config_snapshot.revision,
-            .archive_hash = archive_hash,
-        };
-    }
-
-    bool administrators_configured() const {
-        auto lock = std::scoped_lock(administrator_state_mutex_);
-        if(!runtime_administrator_verifiers_.empty()) return true;
-        return std::any_of(
-            config_.administrators.begin(), config_.administrators.end(),
-            [&](const auto& administrator) {
-                return !disabled_administrators_.contains(administrator.name);
-            });
-    }
-
-    Response auth_session(MHD_Connection* connection) const {
-        const bool gateway = config_.gateway_secret.has_value();
-        const bool gateway_request = gateway_authenticated(connection);
-        const auto administrator = gateway_request
+    Response auth_session(const RequestState& state) const {
+        const bool gateway = config_.gateway_credential != nullptr;
+        const auto administrator = gateway
             ? std::optional<std::string>{}
-            : session_administrator(connection);
-        const bool authenticated = gateway_request || administrator.has_value();
-        const bool administrator_exists = administrators_configured();
-        const bool initial_enrollment_ready = !gateway && !administrator_exists &&
-            enrollment_preflight().has_value();
+            : session_administrator(state);
+        const bool authenticated = state.gateway_authenticated || administrator.has_value();
         return {200, "application/json; charset=utf-8",
                 "{\"mode\":" + json_string(gateway ? "gateway" : "standalone") +
                     ",\"authenticated\":" + (authenticated ? "true" : "false") +
-                    ",\"administrators_configured\":" +
-                    (administrator_exists ? "true" : "false") +
-                    ",\"initial_enrollment_ready\":" +
-                    (initial_enrollment_ready ? "true" : "false") +
                     ",\"administrator\":" +
                     (administrator ? json_string(*administrator) : "null") + "}"};
     }
 
-    Response enroll(MHD_Connection* connection, const std::string_view body) {
-        if(config_.gateway_secret) {
-            return {404, "application/json; charset=utf-8", "{\"error\":\"not found\"}"};
-        }
-        const auto current_administrator = session_administrator(connection);
-        if(!same_origin_mutation(connection)) {
-            return {403, "application/json; charset=utf-8",
-                    "{\"error\":\"same-origin CSRF check failed\"}"};
-        }
-        const auto request = nlohmann::json::parse(body, nullptr, false);
-        if(request.is_discarded() || !request.is_object() || request.size() != 2U ||
-           !request.contains("token") || !request["token"].is_string() ||
-           !request.contains("password") || !request["password"].is_string()) {
-            return {400, "application/json; charset=utf-8",
-                    "{\"error\":\"invalid enrollment request\"}"};
-        }
-        const auto password = request["password"].get<std::string>();
-        if(password.size() < 14U || password.size() > 1024U) {
-            return {400, "application/json; charset=utf-8",
-                    "{\"error\":\"administrator password must contain 14..1024 characters\"}"};
-        }
-        // Validate every publication prerequisite before consuming the
-        // single-use capability. A transient archive failure must not burn a
-        // token that the administrator can no longer recover or replay.
-        auto preflight = enrollment_preflight();
-        if(!preflight) {
-            return {502, "application/json; charset=utf-8",
-                    "{\"error\":\"Smithproxy GUI configuration is unavailable or invalid; enrollment token was not consumed\"}"};
-        }
-        const auto enrollment = monitor_.consume_gui_enrollment(
-            request["token"].get<std::string>());
-        if(!enrollment.administrator) {
-            const unsigned status = enrollment.error == "rejected" ||
-                                    enrollment.error == "invalid-token" ? 403U : 502U;
-            return {status, "application/json; charset=utf-8",
-                    status == 403U
-                        ? "{\"error\":\"invalid or expired enrollment token\"}"
-                        : "{\"error\":\"Smithproxy enrollment service unavailable\"}"};
-        }
-        const auto existing = std::find_if(
-            preflight->persistent.administrators.begin(), preflight->persistent.administrators.end(),
-            [&](const auto& administrator) {
-                return administrator.name == *enrollment.administrator;
-            });
-        const bool rotating_existing = existing != preflight->persistent.administrators.end();
-        if(rotating_existing && !current_administrator) {
-            return {409, "application/json; charset=utf-8",
-                    "{\"error\":\"administrator already exists\"}"};
-        }
-        auto verifier = create_password_verifier(*enrollment.administrator, password);
-        if(!verifier) {
-            return {503, "application/json; charset=utf-8",
-                    "{\"error\":\"administrator verifier unavailable\"}"};
-        }
-        const auto runtime_verifier = *verifier;
-        preflight->persistent.schema_version = 2U;
-        if(rotating_existing) *existing = std::move(*verifier);
-        else preflight->persistent.administrators.push_back(std::move(*verifier));
-        const auto replacement = serialize_gui_bootstrap(preflight->persistent);
-        if(!replacement) {
-            return {500, "application/json; charset=utf-8",
-                    "{\"error\":\"GUI configuration serialization failed\"}"};
-        }
-        const auto publication = monitor_.archive_api(
-            "PUT", "/api/config/archive/resource?path=gui.cfg", *replacement,
-            {"X-Smithproxy-Expected-Revision: " + preflight->revision,
-             "X-Smithproxy-Archive-SHA256: " + preflight->archive_hash,
-             "X-Smithproxy-Executable: false"});
-        if(!publication.transport_ok) {
-            return {502, "application/json; charset=utf-8",
-                    "{\"error\":\"Smithproxy GUI configuration publication unavailable\"}"};
-        }
-        if(publication.status == 409L) {
-            return {409, "application/json; charset=utf-8",
-                    "{\"error\":\"configuration changed during enrollment\"}"};
-        }
-        if(publication.status < 200L || publication.status >= 300L) {
-            return {502, "application/json; charset=utf-8",
-                    "{\"error\":\"Smithproxy rejected GUI configuration publication\"}"};
-        }
-        // Activate the already-published verifier immediately. Revoking every
-        // older session makes password rotation a runtime security boundary,
-        // while a self-rotation receives exactly one replacement session.
-        std::optional<AdminSessionStore::IssuedSession> replacement_session;
-        {
-            auto lock = std::scoped_lock(administrator_state_mutex_);
-            runtime_administrator_verifiers_.insert_or_assign(
-                *enrollment.administrator, runtime_verifier);
-            disabled_administrators_.erase(*enrollment.administrator);
-            admin_sessions_.revoke_administrator(*enrollment.administrator);
-            const bool initial_enrollment = !current_administrator;
-            const bool rotating_current = current_administrator &&
-                *current_administrator == *enrollment.administrator;
-            if(initial_enrollment || rotating_current) {
-                replacement_session = admin_sessions_.issue(*enrollment.administrator);
-            }
-        }
-        if((!current_administrator || *current_administrator == *enrollment.administrator) &&
-           !replacement_session) {
-            return {503, "application/json; charset=utf-8",
-                    "{\"error\":\"administrator session unavailable\"}"};
-        }
-        // Peer enrollment keeps the acting browser identity; self-rotation
-        // returns the replacement created above after revoking the old one.
-        if(current_administrator) {
-            std::vector<std::pair<std::string, std::string>> headers;
-            if(replacement_session) {
-                headers.emplace_back("Set-Cookie", std::string(admin_session_cookie) + "=" +
-                    replacement_session->token + "; Max-Age=" +
-                    std::to_string(AdminSessionStore::ttl_seconds) +
-                    "; Path=/; Secure; HttpOnly; SameSite=Strict");
-            }
-            return {200, "application/json; charset=utf-8", nlohmann::json{
-                        {"administrator", *enrollment.administrator},
-                        {"operation", rotating_existing ? "rotated" : "created"},
-                    }.dump(), "no-store", std::move(headers)};
-        }
-        const auto cookie = std::string(admin_session_cookie) + "=" + replacement_session->token +
-            "; Max-Age=" + std::to_string(AdminSessionStore::ttl_seconds) +
-            "; Path=/; Secure; HttpOnly; SameSite=Strict";
-        return {200, "application/json; charset=utf-8",
-                nlohmann::json{
-                    {"administrator", *enrollment.administrator},
-                    {"operation", "created"},
-                }.dump(), "no-store",
-                {{"Set-Cookie", cookie}}};
-    }
-
     Response login(MHD_Connection* connection, const std::string_view body) {
-        if(config_.gateway_secret) {
-            return {404, "application/json; charset=utf-8", "{\"error\":\"not found\"}"};
-        }
         if(!same_origin_mutation(connection)) {
-            return {403, "application/json; charset=utf-8",
-                    "{\"error\":\"same-origin CSRF check failed\"}"};
+            return make_error(403, "same-origin CSRF check failed");
         }
-        const auto request = nlohmann::json::parse(body, nullptr, false);
-        if(request.is_discarded() || !request.is_object() || request.size() != 2U ||
-           !request.contains("administrator") || !request["administrator"].is_string() ||
-           !request.contains("password") || !request["password"].is_string()) {
-            return {400, "application/json; charset=utf-8",
-                    "{\"error\":\"invalid login request\"}"};
+        CredentialDocument request{nlohmann::json::parse(body, nullptr, false)};
+        const bool has_administrator = request.value.is_object() &&
+            request.value.contains("administrator") &&
+            request.value["administrator"].is_string();
+        const bool has_password = request.value.is_object() &&
+            request.value.contains("password") && request.value["password"].is_string();
+        const bool normal_shape = request.value.is_object() && request.value.size() == 2U;
+        const bool initial_shape = request.value.is_object() && request.value.size() == 4U &&
+            request.value.contains("newPassword") && request.value["newPassword"].is_string() &&
+            request.value.contains("confirmPassword") &&
+            request.value["confirmPassword"].is_string();
+        const bool valid_shape = has_administrator && has_password &&
+            (normal_shape || initial_shape);
+        if(!valid_shape) {
+            return make_error(400, "invalid login request");
         }
-        const auto administrator_name = request["administrator"].get<std::string>();
-        const auto password = request["password"].get<std::string>();
-        const auto now = std::chrono::steady_clock::now();
-        {
-            std::scoped_lock lock(login_mutex_);
-            if(now < next_login_attempt_) {
-                return {429, "application/json; charset=utf-8",
-                        "{\"error\":\"login rate limit exceeded\"}"};
-            }
-            next_login_attempt_ = now + std::chrono::milliseconds(750);
-        }
-        const auto persistent = std::find_if(
-            config_.administrators.begin(), config_.administrators.end(),
-            [&](const auto& administrator) { return administrator.name == administrator_name; });
-        const GuiAdministratorConfig dummy{
-            .name = "unavailable",
-            .salt = "00000000000000000000000000000000",
-            .verifier = "0000000000000000000000000000000000000000000000000000000000000000",
-            .cost = 32768U,
-            .block_size = 8U,
-            .parallelism = 1U,
+
+        LoginCredentials credentials{
+            request.value["administrator"].get<std::string>(),
+            request.value["password"].get<std::string>(),
+            std::nullopt,
         };
-        auto administrator_lock = std::scoped_lock(administrator_state_mutex_);
-        const auto runtime = runtime_administrator_verifiers_.find(administrator_name);
-        const bool runtime_configured = runtime != runtime_administrator_verifiers_.end();
-        const bool persistent_configured = persistent != config_.administrators.end();
-        const auto& verifier = runtime_configured ? runtime->second
-            : persistent_configured ? *persistent : dummy;
-        const bool password_matches = verify_password(verifier, password) &&
-                                      (runtime_configured || persistent_configured);
-        const bool removed_during_this_boot =
-            disabled_administrators_.contains(administrator_name);
-        const bool accepted = password_matches && !removed_during_this_boot;
-        if(!accepted) {
-            return {403, "application/json; charset=utf-8",
-                    "{\"error\":\"invalid administrator credentials\"}"};
+        if(initial_shape) {
+            const auto& new_password = request.value["newPassword"].get_ref<const std::string&>();
+            const auto& confirmation =
+                request.value["confirmPassword"].get_ref<const std::string&>();
+            const bool valid_new_password = bounded_login_password(new_password, false);
+            const bool valid_confirmation = bounded_login_password(confirmation, false);
+            const bool confirmed = valid_new_password && valid_confirmation &&
+                new_password == confirmation;
+            if(!confirmed) {
+                return make_error(400, "invalid initial password confirmation");
+            }
+            credentials.new_password = new_password;
         }
-        auto session = admin_sessions_.issue(administrator_name);
+
+        const bool valid_credentials = valid_administrator_name(credentials.administrator) &&
+            bounded_login_password(credentials.password, true);
+        if(!valid_credentials) {
+            return make_error(400, "invalid login request");
+        }
+        std::optional<std::string_view> new_password;
+        if(credentials.new_password) new_password = *credentials.new_password;
+        const auto client_address = numeric_client_address(connection);
+        const auto authenticated = monitor_.login_administrator(
+            credentials.administrator,
+            credentials.password,
+            new_password,
+            client_address);
+        if(!authenticated.transport_ok) {
+            return make_error(502, "Smithproxy administrator authentication unavailable");
+        }
+        if(authenticated.status == 429L) {
+            return make_error(429, "login rate limit exceeded");
+        }
+        if(authenticated.password_change_required) {
+            return make_error(409, "password_change_required");
+        }
+        if(authenticated.status == 409L && credentials.new_password) {
+            return make_error(409, "initial_password_rejected");
+        }
+        const bool accepted = authenticated.status == 200L &&
+            authenticated.administrator && authenticated.access_token;
+        if(!accepted) {
+            return make_error(403, "invalid administrator credentials");
+        }
+        auto session = admin_sessions_->issue(
+            credentials.administrator,
+            *authenticated.access_token);
         if(!session) {
-            return {503, "application/json; charset=utf-8",
-                    "{\"error\":\"administrator session unavailable\"}"};
+            return make_error(503, "administrator session unavailable");
         }
         const auto cookie = std::string(admin_session_cookie) + "=" + session->token +
             "; Max-Age=" + std::to_string(AdminSessionStore::ttl_seconds) +
             "; Path=/; Secure; HttpOnly; SameSite=Strict";
         return {200, "application/json; charset=utf-8",
-                nlohmann::json{{"administrator", administrator_name}}.dump(), "no-store",
+                nlohmann::json{{"administrator", credentials.administrator}}.dump(), "no-store",
                 {{"Set-Cookie", cookie}}};
-    }
-
-    Response remove_gui_administrator(
-        MHD_Connection* connection, const std::string_view body) const {
-        const auto current_administrator = session_administrator(connection);
-        if(!current_administrator) {
-            return {403, "application/json; charset=utf-8",
-                    "{\"error\":\"standalone administrator session required\"}"};
-        }
-        const auto request = nlohmann::json::parse(body, nullptr, false);
-        if(request.is_discarded() || !request.is_object() || request.size() != 1U ||
-           !request.contains("administrator") || !request["administrator"].is_string()) {
-            return {400, "application/json; charset=utf-8",
-                    "{\"error\":\"invalid administrator removal request\"}"};
-        }
-        const auto administrator_name = request["administrator"].get<std::string>();
-        const bool valid_administrator = !administrator_name.empty() &&
-            administrator_name.size() <= 64U &&
-            std::all_of(administrator_name.begin(), administrator_name.end(),
-                [](const unsigned char character) {
-                    return (character >= 'a' && character <= 'z') ||
-                           (character >= 'A' && character <= 'Z') ||
-                           (character >= '0' && character <= '9') || character == '.' ||
-                           character == '_' || character == '-' || character == '@';
-                });
-        if(!valid_administrator) {
-            return {400, "application/json; charset=utf-8",
-                    "{\"error\":\"invalid administrator name\"}"};
-        }
-        if(administrator_name == *current_administrator) {
-            return {409, "application/json; charset=utf-8",
-                    "{\"error\":\"cannot remove the active administrator\"}"};
-        }
-        const auto resource = monitor_.archive_api(
-            "GET", "/api/config/archive/resource?path=gui.cfg");
-        const auto inventory = monitor_.archive_api("GET", "/api/config/archive/resources");
-        const auto status = monitor_.status();
-        if(!resource.transport_ok || resource.status != 200L || !inventory.transport_ok ||
-           inventory.status != 200L || !status.config_snapshot.revision) {
-            return {502, "application/json; charset=utf-8",
-                    "{\"error\":\"Smithproxy GUI configuration is unavailable\"}"};
-        }
-        auto persistent = parse_gui_bootstrap(resource.body);
-        const auto inventory_document = nlohmann::json::parse(inventory.body, nullptr, false);
-        if(!persistent.config || inventory_document.is_discarded() ||
-           !inventory_document.is_object() ||
-           !inventory_document.contains("content_hash") ||
-           !inventory_document["content_hash"].is_string()) {
-            return {502, "application/json; charset=utf-8",
-                    "{\"error\":\"Smithproxy GUI configuration is invalid\"}"};
-        }
-        const auto found = std::find_if(
-            persistent.config->administrators.begin(), persistent.config->administrators.end(),
-            [&](const auto& administrator) { return administrator.name == administrator_name; });
-        if(found == persistent.config->administrators.end()) {
-            return {404, "application/json; charset=utf-8",
-                    "{\"error\":\"administrator does not exist\"}"};
-        }
-        if(persistent.config->administrators.size() <= 1U) {
-            return {409, "application/json; charset=utf-8",
-                    "{\"error\":\"cannot remove the last administrator\"}"};
-        }
-        persistent.config->administrators.erase(found);
-        const auto replacement = serialize_gui_bootstrap(*persistent.config);
-        const auto archive_hash = inventory_document["content_hash"].get<std::string>();
-        if(!replacement || !is_content_hash(archive_hash)) {
-            return {502, "application/json; charset=utf-8",
-                    "{\"error\":\"Smithproxy GUI configuration is invalid\"}"};
-        }
-        const auto publication = monitor_.archive_api(
-            "PUT", "/api/config/archive/resource?path=gui.cfg", *replacement,
-            {"X-Smithproxy-Expected-Revision: " + *status.config_snapshot.revision,
-             "X-Smithproxy-Archive-SHA256: " + archive_hash,
-             "X-Smithproxy-Executable: false"});
-        if(!publication.transport_ok) {
-            return {502, "application/json; charset=utf-8",
-                    "{\"error\":\"Smithproxy GUI configuration publication unavailable\"}"};
-        }
-        if(publication.status == 409L) {
-            return {409, "application/json; charset=utf-8",
-                    "{\"error\":\"configuration changed during administrator removal\"}"};
-        }
-        if(publication.status < 200L || publication.status >= 300L) {
-            return {502, "application/json; charset=utf-8",
-                    "{\"error\":\"Smithproxy rejected GUI configuration publication\"}"};
-        }
-        // Removal must take effect now, not merely after the next service
-        // restart. Serialize this boundary with login so a concurrent login
-        // is either rejected or issued before all peer sessions are revoked.
-        {
-            auto lock = std::scoped_lock(administrator_state_mutex_);
-            disabled_administrators_.insert(administrator_name);
-            runtime_administrator_verifiers_.erase(administrator_name);
-            admin_sessions_.revoke_administrator(administrator_name);
-        }
-        return {200, "application/json; charset=utf-8",
-                nlohmann::json{
-                    {"administrator", administrator_name}, {"operation", "removed"},
-                }.dump(), "no-store"};
     }
 
     Response logout(MHD_Connection* connection) {
         if(const auto* supplied = MHD_lookup_connection_value(
                connection, MHD_COOKIE_KIND, admin_session_cookie.data())) {
-            admin_sessions_.revoke(supplied);
+            const auto session = admin_sessions_->authenticate(supplied);
+            if(session) {
+                (void)monitor_.logout_administrator(
+                    session->upstream_access_token);
+            }
+            admin_sessions_->revoke(supplied);
         }
         const auto cookie = std::string(admin_session_cookie) +
             "=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Strict";
@@ -2556,8 +2663,9 @@ private:
                 if (index != 0U) interface_roles += ',';
                 const auto& rule = value.interface_roles[index];
                 interface_roles += "{\"id\":" + json_string(rule.id) +
-                    ",\"if_name\":" + json_string(rule.if_name) +
-                    ",\"if_address\":" + json_string(rule.if_address) +
+                    ",\"description\":" + json_string(rule.description) +
+                    ",\"match_type\":" + json_string(rule.match_type) +
+                    ",\"match\":" + json_string(rule.match) +
                     ",\"role\":" + json_string(rule.role) + "}";
             }
             interface_roles += ']';
@@ -2641,10 +2749,13 @@ private:
                        ",\"payload_file_suffix_configured\":" +
                        (value.payload_file_suffix_configured ? "true" : "false") +
                        ",\"payload_file_suffix\":" + json_string(value.payload_file_suffix) +
-                       ",\"cli_port\":" + std::to_string(value.cli_port) +
-                       ",\"cli_password_configured\":" +
-                       (value.cli_password_configured ? "true" : "false") +
-                       ",\"cli_password\":" + json_string(value.cli_password) +
+                       ",\"cli_ssh_enabled\":" + (value.cli_ssh_enabled ? "true" : "false") +
+                       ",\"cli_ssh_address\":" + json_string(value.cli_ssh_address) +
+                       ",\"cli_ssh_port\":" + std::to_string(value.cli_ssh_port) +
+                       ",\"cli_ssh_bind_interface_configured\":" +
+                       (value.cli_ssh_bind_interface_configured ? "true" : "false") +
+                       ",\"cli_ssh_bind_interface\":" +
+                       json_string(value.cli_ssh_bind_interface) +
                        ",\"web_rating_key_configured\":" +
                        (value.web_rating_key_configured ? "true" : "false") +
                        ",\"web_rating_key\":" + json_string(value.web_rating_key) +
@@ -3392,13 +3503,7 @@ private:
     JobStore jobs_;
     OperationalEventStore operational_events_;
     AuditStore audit_;
-    mutable AdminSessionStore admin_sessions_;
-    mutable std::mutex administrator_state_mutex_;
-    mutable std::map<std::string, GuiAdministratorConfig, std::less<>>
-        runtime_administrator_verifiers_;
-    mutable std::set<std::string, std::less<>> disabled_administrators_;
-    std::mutex login_mutex_;
-    std::chrono::steady_clock::time_point next_login_attempt_{};
+    std::shared_ptr<AdminSessionStore> admin_sessions_;
 };
 
 } // namespace
@@ -3408,6 +3513,7 @@ int run_http_server(const AppConfig& config, SmithproxyMonitor& monitor, std::at
     // flag independently owned so a late bridge iteration cannot observe a
     // caller-owned atomic after run_http_server returns.
     const auto console_stop_requested = std::make_shared<std::atomic_bool>(false);
+    const auto admin_sessions = std::make_shared<AdminSessionStore>();
     lmh::WebServer server(config.port);
     server.options().bind_address = config.bind_address;
     server.options().thread_pool_size = 8;
@@ -3421,8 +3527,10 @@ int run_http_server(const AppConfig& config, SmithproxyMonitor& monitor, std::at
         if (stopping) console_stop_requested->store(true);
         return stopping;
     };
-    server.addController(make_cli_console_controller(config, console_stop_requested));
-    server.addController(std::make_shared<GuiController>(config, monitor));
+    server.addController(make_cli_console_controller(
+        config, console_stop_requested, admin_sessions, monitor));
+    server.addController(std::make_shared<GuiController>(
+        config, monitor, admin_sessions));
     const bool started = server.start();
     console_stop_requested->store(true);
     return started ? 0 : 1;

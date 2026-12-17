@@ -1,7 +1,8 @@
 import {LitElement, css, html, nothing} from 'lit';
 import {customElement, property, state} from 'lit/decorators.js';
 import {keyed} from 'lit/directives/keyed.js';
-import {ApiConfigClient} from './api/config-client';
+import {ApiConfigClient, MAXIMUM_CAPTURE_QUOTA_MIB} from './api/config-client';
+import {isHttpStatusError} from './api/http-error';
 import {
   DraftClient,
   draftOperationCount,
@@ -40,6 +41,8 @@ import {
   SystemClient,
   guiBootstrapConfigurationIssue,
   type ArchiveInventory,
+  type AdministratorInventory,
+  type AdministratorRecord,
   type ArchiveRestore,
   type ArchiveValidation,
   type AlertSnapshot,
@@ -122,7 +125,8 @@ type SecurityObjectFilter = 'all' | 'trust' | 'signatures' | 'starttls' | 'detec
 type NetworkView = 'overview' | 'neighborhood' | 'interfaces' | 'configuration' | 'networking';
 type MonitoringView = 'overview' | 'traffic' | 'sessions' | 'tls';
 type LogsView = 'events' | 'audit';
-type SystemView = 'configuration' | 'settings' | 'captures' | 'backend' | 'appearance' | 'control-plane';
+type SystemView = 'configuration' | 'settings' | 'captures' | 'administrators' |
+  'gui-service' | 'integrations' | 'operations' | 'appearance' | 'control-plane';
 type SettingsGroup = 'interfaces' | 'traffic' | 'workers' | 'listeners' | 'logging' |
   'administration' | 'resolution' | 'certificates' | 'assets' | 'tuning' |
   'management-api' | 'webhook' | 'debug';
@@ -137,6 +141,22 @@ type EditableGuiConfiguration = {
   smithproxy: GuiConfiguration['smithproxy'];
   gateway: GuiConfiguration['gateway'];
 };
+
+const settingsEditorSections: ReadonlyArray<{group: SettingsGroup; label: string}> = [
+  {group: 'interfaces', label: 'Interfaces'},
+  {group: 'traffic', label: 'Traffic'},
+  {group: 'workers', label: 'Workers'},
+  {group: 'listeners', label: 'Listeners'},
+  {group: 'logging', label: 'Logging'},
+  {group: 'administration', label: 'Administration'},
+  {group: 'resolution', label: 'DNS'},
+  {group: 'certificates', label: 'Certificates'},
+  {group: 'assets', label: 'Resources'},
+  {group: 'tuning', label: 'Tuning'},
+  {group: 'management-api', label: 'Management API'},
+  {group: 'webhook', label: 'Webhook'},
+  {group: 'debug', label: 'Diagnostics'},
+];
 
 const objectNavigation: ReadonlyArray<{
   kind: ObjectKindFilter;
@@ -177,10 +197,55 @@ const systemNavigation: ReadonlyArray<{kind: SystemView; label: string; icon: st
   {kind: 'settings', label: 'System settings', icon: '≡'},
   {kind: 'captures', label: 'Captures', icon: '◉'},
   {kind: 'configuration', label: 'Startup & backups', icon: '◇'},
-  {kind: 'backend', label: 'Access & integrations', icon: '⚙'},
+  {kind: 'administrators', label: 'Administrators', icon: '@'},
+  {kind: 'gui-service', label: 'GUI service', icon: '▣'},
+  {kind: 'integrations', label: 'Integrations', icon: '↗'},
+  {kind: 'operations', label: 'Operations', icon: '⚙'},
   {kind: 'appearance', label: 'Appearance', icon: '◐'},
   {kind: 'control-plane', label: 'Connectivity', icon: '⌘'},
 ];
+
+const systemViewPresentation: Readonly<Record<SystemView, {
+  title: string;
+  description: string;
+}>> = {
+  settings: {
+    title: 'System settings',
+    description: 'Listener, access, TLS, logging, and service behavior',
+  },
+  captures: {
+    title: 'Traffic captures',
+    description: 'Review and control local and remote traffic capture',
+  },
+  configuration: {
+    title: 'Startup configuration & backups',
+    description: 'Save, download, validate, and restore the startup configuration',
+  },
+  administrators: {
+    title: 'Administrators',
+    description: 'Manage identities and authenticated access to Smithproxy',
+  },
+  'gui-service': {
+    title: 'GUI service',
+    description: 'Configure the management frontend and its Smithproxy connection',
+  },
+  integrations: {
+    title: 'Integrations',
+    description: 'Configure external management and enrichment services',
+  },
+  operations: {
+    title: 'Operations',
+    description: 'Inspect background work and advanced management diagnostics',
+  },
+  appearance: {
+    title: 'Appearance',
+    description: 'Choose how this management interface looks',
+  },
+  'control-plane': {
+    title: 'Connectivity',
+    description: 'Inspect management connectivity and control-plane health',
+  },
+};
 
 interface CollectorPresentation {
   label: string;
@@ -217,6 +282,7 @@ const systemBooleanFields = [
   ['socks.prefer_ipv6', 'aux-socks-prefer-ipv6'],
   ['socks.proxy_authorization', 'socks-proxy-authorization'],
   ['http_connect.proxy_authorization', 'http-connect-proxy-authorization'],
+  ['cli.ssh.enabled', 'aux-cli-ssh-enabled'],
 ] as const;
 
 const systemWorkerFields = [
@@ -233,11 +299,11 @@ const systemNumericFields = [
   ['http_connect_port', 'port-http-connect', 1024, 65535],
   ['ssl_ocsp_status_ttl', 'ocsp-status-ttl', 0, 2147483647],
   ['ssl_crl_status_ttl', 'crl-status-ttl', 0, 2147483647],
-  ['write_pcap_single_quota', 'logging-pcap-quota', 0, Number.MAX_SAFE_INTEGER],
+  ['write_pcap_single_quota', 'logging-pcap-quota', 0, MAXIMUM_CAPTURE_QUOTA_MIB],
   ['log_level', 'logging-level', 0, 8], ['syslog_port', 'logging-syslog-port', 0, 65535],
   ['syslog_facility', 'logging-syslog-facility', 0, 32],
   ['syslog_level', 'logging-syslog-level', 0, 8],
-  ['cli.port', 'aux-cli-port', 1024, 65535],
+  ['cli.ssh.port', 'aux-cli-ssh-port', 1, 65535],
   ['webhook.ping_interval', 'webhook-ping-interval', 0, 2147483647],
   ['webhook.nbr_update_interval', 'webhook-neighbor-update-interval', 0, 2147483647],
   ['webhook.nbr_tag_refresh_age', 'webhook-neighbor-tag-refresh-age', 0, 2147483647],
@@ -466,6 +532,18 @@ interface SignatureCreatePrefill {
   omittedFlowCount: number;
 }
 
+interface AdministratorEditor {
+  mode: 'create' | 'password';
+  name: string;
+  password: string;
+  confirmation: string;
+}
+
+interface AdministratorKeysEditor {
+  name: string;
+  authorizedKeys: string;
+}
+
 @customElement('smithproxy-gui')
 export class SmithproxyApp extends LitElement {
   @property({reflect: true}) mode: 'standalone' | 'embedded' = 'standalone';
@@ -484,18 +562,20 @@ export class SmithproxyApp extends LitElement {
   @state() private optionalGroupMaterializationAvailable = false;
   @state() private gatewaySession: GatewaySession | undefined;
   @state() private gatewaySessionError: string | undefined;
-  @state() private enrollmentToken = '';
-  @state() private enrollmentPassword = '';
-  @state() private enrollmentPasswordConfirmation = '';
-  @state() private enrollmentError: string | undefined;
-  @state() private enrollmentSuccess: string | undefined;
-  @state() private enrollmentBusy = false;
-  @state() private administratorEnrollmentOpen = false;
-  @state() private administratorRemovalArmed: string | undefined;
-  @state() private administratorRemovalBusy = false;
+  @state() private administratorInventory: AdministratorInventory | undefined;
+  @state() private administratorInventoryBusy = false;
+  @state() private administratorError: string | undefined;
+  @state() private administratorSuccess: string | undefined;
+  @state() private administratorEditor: AdministratorEditor | undefined;
+  @state() private administratorKeysEditor: AdministratorKeysEditor | undefined;
+  @state() private administratorActionArmed: string | undefined;
   @state() private loginAdministratorName = '';
   @state() private loginPassword = '';
+  @state() private loginInitialPasswordRequired = false;
+  @state() private loginNewPassword = '';
+  @state() private loginPasswordConfirmation = '';
   @state() private loginError: string | undefined;
+  @state() private loginNotice: string | undefined;
   @state() private loginBusy = false;
   @state() private runtimeMetrics: RuntimeMetricsSnapshot = initialRuntimeMetrics;
   @state() private sessionActivity: SessionActivitySnapshot = initialSessionActivity;
@@ -590,7 +670,10 @@ export class SmithproxyApp extends LitElement {
   @state() private editingDrawerKeys = new Set<string>();
   private settingsApiKeyDraft: string[] | undefined;
   private settingsApiAllowedIpDraft: string[] | undefined;
+  private readonly touchedSettingsWorkers = new Set<string>();
   private readonly settingsResolutionDrafts = new Map<SettingsResolutionList, string[]>();
+  private pendingSettingsGroup: SettingsGroup | undefined;
+  private focusedSettingsGroup: SettingsGroup | undefined;
   private readonly networkingListDrafts = new Map<NetworkingList, string[]>();
   private readonly tlsSniBypassDrafts = new Map<string, string[]>();
   private readonly tlsWarningPortDrafts = new Map<string, string[]>();
@@ -635,6 +718,7 @@ export class SmithproxyApp extends LitElement {
   private nextCapabilityRefreshAt = 0;
   private monitoringAccessEpoch = 0;
   private configurationAccessEpoch = 0;
+  private administratorAccessEpoch = 0;
   private eventStreamEpoch = 0;
   private closeEventStream: (() => void) | undefined;
   private eventStreamDegradedTimer: number | undefined;
@@ -774,6 +858,7 @@ export class SmithproxyApp extends LitElement {
     .config-workflow { display: flex; flex: 0 0 auto; gap: 7px; align-items: center; }
     .config-workflow button { min-height: 38px; white-space: nowrap; }
     .config-workflow .save-required { border-color: var(--app-warning); background: var(--app-warning); color: #17120a; }
+    .config-workflow .restart-required { border-color: var(--app-warning); color: var(--app-warning); }
     .config-workflow-error { max-width: 180px; overflow: hidden; color: var(--app-danger); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
     .config-state { color: var(--app-muted); font-size: 12px; white-space: nowrap; }
     .config-state.danger { color: var(--app-danger); font-weight: 700; }
@@ -781,13 +866,87 @@ export class SmithproxyApp extends LitElement {
     .config-refresh { min-width: 28px; padding: 4px; border: 0; background: transparent; font-size: 19px; }
     .config-refresh:hover { background: transparent; color: var(--app-text); }
     .config-refresh.drift { color: var(--app-warning); animation: config-attention 2.4s ease-in-out infinite; }
-    .enrollment-shell { display: grid; min-height: 100dvh; place-items: center; padding: 24px; background: var(--app-canvas); }
-    .enrollment-card { display: grid; width: min(520px, 100%); gap: 18px; padding: 28px; border: 1px solid var(--app-border); border-radius: 5px; background: var(--app-surface); }
-    .enrollment-card h1, .enrollment-card p { margin: 0; }
-    .enrollment-card label { display: grid; gap: 7px; color: var(--app-muted); }
-    .enrollment-card input { width: 100%; min-height: 42px; padding: 8px 10px; border: 1px solid var(--app-border); border-radius: 3px; background: var(--app-input); color: var(--app-text); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
-    .enrollment-card code { color: var(--app-text); }
-    .enrollment-card .error { color: var(--app-danger); }
+    .auth-shell {
+      display: grid;
+      min-height: 100dvh;
+      place-items: center;
+      padding: 24px;
+      background: var(--app-canvas);
+    }
+
+    .auth-card {
+      display: grid;
+      width: min(520px, 100%);
+      gap: 18px;
+      padding: 28px;
+      border: 1px solid var(--app-border);
+      border-radius: 5px;
+      background: var(--app-surface);
+    }
+
+    .auth-card h1,
+    .auth-card p {
+      margin: 0;
+    }
+
+    .auth-card label {
+      display: grid;
+      gap: 7px;
+      color: var(--app-muted);
+    }
+
+    .auth-card input {
+      width: 100%;
+      min-height: 42px;
+      padding: 8px 10px;
+      border: 1px solid var(--app-border);
+      border-radius: 3px;
+      background: var(--app-input);
+      color: var(--app-text);
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    }
+
+    .auth-card small {
+      color: var(--app-muted);
+      line-height: 1.45;
+    }
+
+    .auth-card code {
+      color: var(--app-text);
+    }
+
+    .auth-card .error {
+      color: var(--app-danger);
+    }
+
+    .trust-failure-card {
+      width: min(680px, 100%);
+    }
+
+    .trust-failure-summary {
+      margin: 0;
+      border-collapse: collapse;
+    }
+
+    .trust-failure-summary th,
+    .trust-failure-summary td {
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--app-border);
+      text-align: left;
+    }
+
+    .trust-failure-summary th {
+      color: var(--app-muted);
+      font-weight: 500;
+    }
+
+    .trust-failure-summary td {
+      color: var(--app-text);
+    }
+
+    .trust-failure-detail {
+      color: var(--app-danger);
+    }
     @keyframes config-attention { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
     .config-toast { position: fixed; z-index: 20; top: 16px; left: 50%; width: min(440px, calc(100vw - 32px)); overflow: hidden; translate: -50% 0; border: 1px solid var(--app-warning); border-radius: 4px; background: var(--app-surface); box-shadow: 0 10px 32px #0008; }
     .config-toast-content { display: flex; gap: 14px; align-items: center; padding: 11px 13px; }
@@ -845,6 +1004,12 @@ export class SmithproxyApp extends LitElement {
     .dashboard > .section-head { margin-bottom: 0; }
     .dashboard-shortcuts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
     .dashboard-shortcuts button { width: auto; min-height: 38px; }
+    .dashboard-shortcut-count {
+      display: inline-flex; align-items: center; justify-content: center; min-width: 1.5rem;
+      margin-left: 6px; padding: 1px 6px; border-radius: 999px;
+      background: var(--app-raised); color: var(--app-muted); font-size: 12px;
+      font-variant-numeric: tabular-nums;
+    }
     .operational-health > summary { cursor: pointer; list-style: none; }
     .operational-health > summary::-webkit-details-marker { display: none; }
     .operational-health > summary::before { content: '›'; color: var(--app-muted); font-size: 20px; line-height: 1; }
@@ -1038,7 +1203,10 @@ export class SmithproxyApp extends LitElement {
     .system-grid[data-view='configuration'] > [data-system-section~='configuration'],
     .system-grid[data-view='settings'] > [data-system-section~='settings'],
     .system-grid[data-view='captures'] > [data-system-section~='captures'],
-    .system-grid[data-view='backend'] > [data-system-section~='backend'],
+    .system-grid[data-view='administrators'] > [data-system-section~='administrators'],
+    .system-grid[data-view='gui-service'] > [data-system-section~='gui-service'],
+    .system-grid[data-view='integrations'] > [data-system-section~='integrations'],
+    .system-grid[data-view='operations'] > [data-system-section~='operations'],
     .system-grid[data-view='appearance'] > [data-system-section~='appearance'] { display: block; }
     .archive-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 16px; }
     .archive-actions input[type='file'] { min-width: min(100%, 280px); color: var(--app-muted); }
@@ -1055,6 +1223,8 @@ export class SmithproxyApp extends LitElement {
     .gui-config-editor { grid-template-columns: repeat(2, minmax(240px, 1fr)); align-items: end; }
     .gui-config-editor label { display: grid; gap: 6px; min-width: 0; }
     .gui-config-editor input { width: 100%; min-width: 0; }
+    .gui-config-editor > .metrics-message, .gui-config-editor > .metric-note,
+    .gui-config-editor > .archive-actions { grid-column: 1 / -1; }
     .gui-config-section { grid-column: 1 / -1; min-width: 0; margin: 0; padding: 14px; border: 1px solid var(--app-border); }
     .gui-config-section legend { padding: 0 6px; font-weight: 650; }
     .gui-config-fields { display: grid; grid-template-columns: repeat(2, minmax(220px, 1fr)); gap: 12px; align-items: end; }
@@ -1063,7 +1233,7 @@ export class SmithproxyApp extends LitElement {
     .gui-config-toggle input { width: auto; margin-top: 2px; }
     .administrator-list { display: grid; gap: 6px; text-align: left !important; }
     .administrator-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; }
-    .administrator-row code { overflow-wrap: anywhere; }
+    .administrator-row code { overflow-wrap: anywhere; margin-right: auto; }
     .administrator-row small { color: var(--app-muted); }
     .administrator-row button { min-height: 28px; padding: 3px 8px; }
     .job-list { display: grid; gap: 8px; margin-top: 16px; }
@@ -1172,6 +1342,15 @@ export class SmithproxyApp extends LitElement {
     .editor-group > summary { margin: -4px 0 12px; color: var(--app-text); font-weight: 700; }
     .editor-group > p { margin: 0 0 16px; color: var(--app-muted); }
     .editor-group .form-grid { max-width: none; }
+    .settings-section-nav { display: flex; flex-wrap: wrap; gap: 6px;
+      margin: 0 0 16px; padding: 10px 0; border-bottom: 1px solid var(--app-border); background: var(--app-surface); }
+    .settings-section-nav > span { align-self: center; margin-right: 3px; color: var(--app-muted); font-size: 11px;
+      font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+    .settings-section-nav button { display: block; width: auto; padding: 5px 8px; border: 1px solid var(--app-border);
+      border-radius: 3px; background: var(--app-canvas); color: var(--app-muted); font: inherit; font-size: 11px;
+      text-align: center; cursor: pointer; }
+    .settings-section-nav button:hover, .settings-section-nav button:focus-visible {
+      border-color: var(--app-brand); color: var(--app-text); }
     .form-span { grid-column: 1 / -1; margin: var(--sp-space-3, 1rem) 0 0; }
     .form-grid label { align-self: center; color: var(--app-muted); }
     .form-grid input, .form-grid select, .form-grid textarea { width: 100%; padding: 9px 10px; border: 1px solid var(--app-border); border-radius: 3px; background: var(--app-input); color: var(--app-text); }
@@ -1824,6 +2003,7 @@ export class SmithproxyApp extends LitElement {
     this.editingDrawerKeys = new Set<string>();
     this.settingsApiKeyDraft = undefined;
     this.settingsApiAllowedIpDraft = undefined;
+    this.touchedSettingsWorkers.clear();
     this.settingsResolutionDrafts.clear();
     this.networkingListDrafts.clear();
     this.tlsSniBypassDrafts.clear();
@@ -1874,7 +2054,6 @@ export class SmithproxyApp extends LitElement {
   }
 
   private clearPrivilegedConfigurationState(): void {
-    this.systemClient?.cancelPendingRequests();
     this.configClient?.cancelPendingRequests();
     if (this.snapshot?.source === 'live') this.snapshot = undefined;
     this.clearDraftSessionState();
@@ -1884,12 +2063,43 @@ export class SmithproxyApp extends LitElement {
     this.configError = undefined;
     this.configSaving = false;
     this.configSaveError = undefined;
+    this.archiveInventory = undefined;
+    this.archiveValidation = undefined;
+    this.archiveRestore = undefined;
+    this.archivePayload = undefined;
+    this.archiveResourcePayload = undefined;
+    this.archiveFileName = '';
+    this.archiveBusy = false;
+    this.archiveRestoreAcknowledged = false;
+    this.archiveError = undefined;
+    this.archiveResourcePath = '';
+    this.archiveResourceExecutable = false;
+    this.archiveResourceDeleteArmed = undefined;
+    this.guiConfiguration = undefined;
+    this.guiConfigurationDraft = undefined;
+    this.guiConfigurationBusy = false;
+    this.guiConfigurationError = undefined;
     this.searchQuery = '';
     if (this.activeSection === 'Search') this.activeSection = 'Dashboard';
   }
 
+  private clearAdministratorState(): void {
+    this.administratorInventory = undefined;
+    this.administratorInventoryBusy = false;
+    this.administratorEditor = undefined;
+    this.administratorKeysEditor = undefined;
+    this.administratorActionArmed = undefined;
+    this.administratorError = undefined;
+    this.administratorSuccess = undefined;
+  }
+
   private configurationAccessIsCurrent(epoch: number): boolean {
     return epoch === this.configurationAccessEpoch && this.configReadAvailable;
+  }
+
+  private administratorAccessIsCurrent(epoch: number): boolean {
+    return epoch === this.administratorAccessEpoch &&
+      this.gatewaySession?.authenticated === true;
   }
 
   private draftAccessIsCurrent(epoch: number): boolean {
@@ -1914,6 +2124,8 @@ export class SmithproxyApp extends LitElement {
     try {
       const systemClient = this.systemClient;
       if (!systemClient) throw new Error('System API client is unavailable.');
+      const previousAdministratorSession = this.gatewaySession?.authenticated === true
+        ? `${this.gatewaySession.mode}:${this.gatewaySession.administrator ?? ''}` : undefined;
       const [capabilitiesResult, sessionResult] = await Promise.allSettled([
         systemClient.capabilities(),
         systemClient.authSession(),
@@ -1927,6 +2139,12 @@ export class SmithproxyApp extends LitElement {
           sessionResult.reason instanceof Error
           ? sessionResult.reason.message
           : 'Gateway session diagnostics are unavailable.';
+      }
+      const currentAdministratorSession = this.gatewaySession?.authenticated === true
+        ? `${this.gatewaySession.mode}:${this.gatewaySession.administrator ?? ''}` : undefined;
+      if (currentAdministratorSession !== previousAdministratorSession) {
+        this.administratorAccessEpoch += 1;
+        this.clearAdministratorState();
       }
       if (capabilitiesResult.status === 'rejected') throw capabilitiesResult.reason;
       const capabilities = capabilitiesResult.value;
@@ -2028,6 +2246,10 @@ export class SmithproxyApp extends LitElement {
       }
       if (capabilities.features.configRead && this.snapshot?.source !== 'live') {
         void this.refreshConfiguration(true);
+      }
+      if (!configReadWasAvailable && this.configReadAvailable &&
+          !this.guiConfiguration && !this.guiConfigurationBusy) {
+        void this.loadGuiConfiguration();
       }
       if (this.draftAvailable && configurationCapabilitiesChanged) void this.loadDraft();
       const completedAt = Date.now();
@@ -2149,6 +2371,40 @@ export class SmithproxyApp extends LitElement {
     if (this.configReadAvailable) await this.refreshConfiguration(true);
   }
 
+  private adoptAuthoritativeConfigurationSnapshot(snapshot: ConfigSnapshot): void {
+    this.snapshot = snapshot;
+    this.configError = undefined;
+    this.configRefreshDeferred = false;
+    const draftBaseRevision = this.workspaceDraft?.baseRevision;
+    this.configRevisionDrift = this.draftChangeCount > 0 && draftBaseRevision !== null &&
+      draftBaseRevision !== undefined && snapshot.revision !== null &&
+      snapshot.revision !== draftBaseRevision;
+    if (this.configRevisionDrift) this.draftValidation = undefined;
+  }
+
+  /** Reloads the revision Core refused to overwrite without replaying the save. */
+  private async reconcileRunningConfigurationSaveConflict(
+    error: unknown, accessEpoch: number,
+  ): Promise<boolean> {
+    if (!isHttpStatusError(error, 409) || !this.configClient) return false;
+
+    try {
+      const snapshot = await this.configClient.loadSnapshot();
+      if (!this.configurationAccessIsCurrent(accessEpoch)) return true;
+      if (snapshot.state !== 'ready') throw new Error(snapshot.detail);
+      this.adoptAuthoritativeConfigurationSnapshot(snapshot);
+      this.configSaveError =
+        'Running configuration changed concurrently. Current state was reloaded; review it before saving startup configuration.';
+    } catch (reloadError) {
+      if (!this.configurationAccessIsCurrent(accessEpoch)) return true;
+      const detail = reloadError instanceof Error
+        ? reloadError.message : 'authoritative state is unavailable';
+      this.configSaveError =
+        `Running configuration changed concurrently, but current state could not be reloaded: ${detail}`;
+    }
+    return true;
+  }
+
   private async saveRunningConfiguration(): Promise<void> {
     const snapshot = this.snapshot;
     if (!this.configSaveAvailable || !this.configClient || !snapshot?.revision ||
@@ -2165,7 +2421,13 @@ export class SmithproxyApp extends LitElement {
       await this.refreshConfiguration(true);
     } catch (error) {
       if (!this.configurationAccessIsCurrent(accessEpoch)) return;
-      this.configSaveError = error instanceof Error ? error.message : 'Running configuration could not be saved.';
+      const conflictReconciled = await this.reconcileRunningConfigurationSaveConflict(
+        error, accessEpoch,
+      );
+      if (!conflictReconciled) {
+        this.configSaveError = error instanceof Error
+          ? error.message : 'Running configuration could not be saved.';
+      }
       this.nextCapabilityRefreshAt = 0;
     } finally {
       if (accessEpoch === this.configurationAccessEpoch) this.configSaving = false;
@@ -2173,38 +2435,325 @@ export class SmithproxyApp extends LitElement {
   }
 
   private async loadArchiveInventory(): Promise<void> {
-    if (!this.systemClient || this.archiveBusy) return;
+    if (!this.systemClient || !this.configReadAvailable || this.archiveBusy) return;
     this.archiveBusy = true;
     this.archiveError = undefined;
+    const accessEpoch = this.configurationAccessEpoch;
     try {
-      this.archiveInventory = await this.systemClient.archiveInventory();
+      const inventory = await this.systemClient.archiveInventory();
+      if (!this.configurationAccessIsCurrent(accessEpoch)) return;
+      this.archiveInventory = inventory;
     } catch (error) {
+      if (!this.configurationAccessIsCurrent(accessEpoch)) return;
       this.archiveInventory = undefined;
       this.archiveError = error instanceof Error
         ? error.message : 'Configuration archive inventory is unavailable.';
     } finally {
-      this.archiveBusy = false;
+      if (accessEpoch === this.configurationAccessEpoch) this.archiveBusy = false;
     }
   }
 
   private async loadGuiConfiguration(): Promise<void> {
-    if (!this.systemClient || this.guiConfigurationBusy) return;
+    if (!this.systemClient || !this.configReadAvailable || this.guiConfigurationBusy) return;
     this.guiConfigurationBusy = true;
     this.guiConfigurationError = undefined;
+    const accessEpoch = this.configurationAccessEpoch;
     try {
       const loaded = await this.systemClient.guiConfiguration();
+      if (!this.configurationAccessIsCurrent(accessEpoch)) return;
       this.guiConfiguration = loaded;
-      if (this.administratorRemovalArmed &&
-          !loaded.administrators.includes(this.administratorRemovalArmed)) {
-        this.administratorRemovalArmed = undefined;
-      }
     } catch (error) {
+      if (!this.configurationAccessIsCurrent(accessEpoch)) return;
       this.guiConfiguration = undefined;
       this.guiConfigurationError = error instanceof Error
         ? error.message : 'GUI startup configuration is unavailable.';
     } finally {
-      this.guiConfigurationBusy = false;
+      if (accessEpoch === this.configurationAccessEpoch) this.guiConfigurationBusy = false;
     }
+  }
+
+  private async loadAdministratorInventory(): Promise<void> {
+    if (!this.systemClient || this.gatewaySession?.authenticated !== true ||
+        this.administratorInventoryBusy) return;
+    this.administratorInventoryBusy = true;
+    this.administratorError = undefined;
+    const accessEpoch = this.administratorAccessEpoch;
+    try {
+      const inventory = await this.systemClient.administratorInventory();
+      if (!this.administratorAccessIsCurrent(accessEpoch)) return;
+      this.administratorInventory = inventory;
+      if (this.administratorActionArmed) {
+        const armedName = this.administratorActionArmed.split(':', 2)[1];
+        if (!inventory.administrators.some(item => item.name === armedName)) {
+          this.administratorActionArmed = undefined;
+        }
+      }
+    } catch (error) {
+      if (!this.administratorAccessIsCurrent(accessEpoch)) return;
+      this.administratorInventory = undefined;
+      this.administratorError = error instanceof Error
+        ? error.message : 'Administrator inventory is unavailable.';
+    } finally {
+      if (accessEpoch === this.administratorAccessEpoch) this.administratorInventoryBusy = false;
+    }
+  }
+
+  private beginAdministratorEditor(mode: AdministratorEditor['mode'], name = ''): void {
+    this.administratorEditor = {mode, name, password: '', confirmation: ''};
+    this.administratorKeysEditor = undefined;
+    this.administratorError = undefined;
+    this.administratorSuccess = undefined;
+    this.administratorActionArmed = undefined;
+  }
+
+  private beginAdministratorKeysEditor(administrator: AdministratorRecord): void {
+    this.administratorKeysEditor = {
+      name: administrator.name,
+      authorizedKeys: administrator.authorizedKeys.join('\n'),
+    };
+    this.administratorEditor = undefined;
+    this.administratorError = undefined;
+    this.administratorSuccess = undefined;
+    this.administratorActionArmed = undefined;
+  }
+
+  /** Replaces the complete OpenSSH key set and honors Core session revocation. */
+  private async saveAdministratorKeys(): Promise<void> {
+    const editor = this.administratorKeysEditor;
+    const inventory = this.administratorInventory;
+    if (!this.systemClient || this.gatewaySession?.authenticated !== true || !editor || !inventory ||
+        this.administratorInventoryBusy) return;
+
+    const authorizedKeys = editor.authorizedKeys.split(/\r?\n/u)
+      .map(key => key.trim()).filter(key => key.length > 0);
+
+    this.administratorInventoryBusy = true;
+    this.administratorError = undefined;
+    this.administratorSuccess = undefined;
+    const accessEpoch = this.administratorAccessEpoch;
+    let reload = false;
+    let reauthenticate = false;
+
+    try {
+      const result = await this.systemClient.setAdministratorAuthorizedKeys(
+        editor.name, authorizedKeys, inventory.revision, inventory.contentHash);
+
+      if (!this.administratorAccessIsCurrent(accessEpoch)) return;
+
+      this.administratorKeysEditor = undefined;
+      this.administratorSuccess = result.changed
+        ? `${editor.name} SSH keys changed; previous sessions were revoked.`
+        : `${editor.name} SSH keys were unchanged.`;
+      reauthenticate = result.changed && editor.name === this.gatewaySession?.administrator;
+      reload = !reauthenticate;
+    } catch (error) {
+      if (!this.administratorAccessIsCurrent(accessEpoch)) return;
+      await this.handleAdministratorMutationFailure(
+        error, 'Administrator SSH key change failed.', accessEpoch,
+      );
+    } finally {
+      if (accessEpoch === this.administratorAccessEpoch) this.administratorInventoryBusy = false;
+    }
+
+    // A changed key set revokes the current Core session. Do not attempt an
+    // inventory reload with a bearer that Core has already invalidated.
+    if (reauthenticate) {
+      await this.logoutAdministrator('SSH keys changed. Sign in again.');
+      return;
+    }
+
+    if (reload) await this.loadAdministratorInventory();
+  }
+
+  /** Toggles native password login without weakening the independent SSH-key path. */
+  private async setCoreAdministratorPasswordAuthentication(
+    name: string, enabled: boolean,
+  ): Promise<void> {
+    const inventory = this.administratorInventory;
+    if (!this.systemClient || this.gatewaySession?.authenticated !== true || !inventory ||
+        this.administratorInventoryBusy) return;
+
+    const actionKey = `password-authentication:${name}`;
+
+    // Disabling a login method is deliberately a two-click destructive action.
+    if (!enabled && this.administratorActionArmed !== actionKey) {
+      this.administratorActionArmed = actionKey;
+      this.administratorError = undefined;
+      this.administratorSuccess = undefined;
+      return;
+    }
+
+    this.administratorInventoryBusy = true;
+    this.administratorError = undefined;
+    this.administratorSuccess = undefined;
+    const accessEpoch = this.administratorAccessEpoch;
+    let reload = false;
+    let reauthenticate = false;
+
+    try {
+      const result = await this.systemClient.setAdministratorPasswordAuthentication(
+        name, enabled, inventory.revision, inventory.contentHash);
+
+      if (!this.administratorAccessIsCurrent(accessEpoch)) return;
+
+      this.administratorActionArmed = undefined;
+      this.administratorSuccess = result.changed
+        ? `${name} password login was ${enabled ? 'enabled' : 'disabled'}.`
+        : `${name} password login was already ${enabled ? 'enabled' : 'disabled'}.`;
+      reauthenticate = result.changed && !enabled && name === this.gatewaySession?.administrator;
+      reload = !reauthenticate;
+    } catch (error) {
+      if (!this.administratorAccessIsCurrent(accessEpoch)) return;
+      await this.handleAdministratorMutationFailure(
+        error, 'Password authentication change failed.', accessEpoch,
+      );
+    } finally {
+      if (accessEpoch === this.administratorAccessEpoch) this.administratorInventoryBusy = false;
+    }
+
+    if (reauthenticate) {
+      await this.logoutAdministrator('Password login disabled. Sign in again using an enabled method.');
+      return;
+    }
+
+    if (reload) await this.loadAdministratorInventory();
+  }
+
+  /** Reloads authoritative administrator state after an optimistic concurrency conflict. */
+  private async handleAdministratorMutationFailure(
+    error: unknown, fallback: string, accessEpoch: number,
+  ): Promise<void> {
+    if (!isHttpStatusError(error, 409) || !this.systemClient) {
+      this.administratorError = error instanceof Error ? error.message : fallback;
+      return;
+    }
+    this.administratorActionArmed = undefined;
+    try {
+      const inventory = await this.systemClient.administratorInventory();
+      if (!this.administratorAccessIsCurrent(accessEpoch)) return;
+      this.administratorInventory = inventory;
+      this.administratorError =
+        'Administrator configuration changed concurrently. Current state was reloaded; review it before applying another change.';
+    } catch (reloadError) {
+      if (!this.administratorAccessIsCurrent(accessEpoch)) return;
+      const detail = reloadError instanceof Error ? reloadError.message : 'authoritative state is unavailable';
+      this.administratorError =
+        `Administrator configuration changed concurrently, but current state could not be reloaded: ${detail}`;
+    }
+  }
+
+  private async saveAdministratorEditor(): Promise<void> {
+    const editor = this.administratorEditor;
+    const inventory = this.administratorInventory;
+    if (!this.systemClient || this.gatewaySession?.authenticated !== true || !editor || !inventory ||
+        this.administratorInventoryBusy) return;
+    if (editor.password !== editor.confirmation) {
+      this.administratorError = 'Administrator password confirmation does not match.';
+      return;
+    }
+    this.administratorInventoryBusy = true;
+    this.administratorError = undefined;
+    this.administratorSuccess = undefined;
+    const accessEpoch = this.administratorAccessEpoch;
+    let reload = false;
+    let reauthenticate = false;
+    try {
+      const result = editor.mode === 'create'
+        ? await this.systemClient.createAdministrator(
+          editor.name.trim(), editor.password, inventory.revision, inventory.contentHash)
+        : await this.systemClient.changeAdministratorPassword(
+          editor.name, editor.password, inventory.revision, inventory.contentHash);
+      if (!this.administratorAccessIsCurrent(accessEpoch)) return;
+      this.administratorEditor = undefined;
+      this.administratorSuccess = editor.mode === 'create'
+        ? `${result.administrator} is available immediately.`
+        : `${result.administrator} password changed; previous sessions were revoked.`;
+      reauthenticate = editor.mode === 'password' &&
+        result.administrator === this.gatewaySession?.administrator;
+      reload = !reauthenticate;
+    } catch (error) {
+      if (!this.administratorAccessIsCurrent(accessEpoch)) return;
+      await this.handleAdministratorMutationFailure(
+        error, 'Administrator change failed.', accessEpoch,
+      );
+    } finally {
+      if (accessEpoch === this.administratorAccessEpoch) this.administratorInventoryBusy = false;
+    }
+    if (reauthenticate) {
+      await this.logoutAdministrator('Password changed. Sign in again with the new password.');
+      return;
+    }
+    if (reload) await this.loadAdministratorInventory();
+  }
+
+  private async setCoreAdministratorEnabled(name: string, enabled: boolean): Promise<void> {
+    const inventory = this.administratorInventory;
+    if (!this.systemClient || this.gatewaySession?.authenticated !== true || !inventory ||
+        this.administratorInventoryBusy) return;
+    const actionKey = `${enabled ? 'enable' : 'disable'}:${name}`;
+    if (!enabled && this.administratorActionArmed !== actionKey) {
+      this.administratorActionArmed = actionKey;
+      this.administratorError = undefined;
+      this.administratorSuccess = undefined;
+      return;
+    }
+    this.administratorInventoryBusy = true;
+    this.administratorError = undefined;
+    this.administratorSuccess = undefined;
+    const accessEpoch = this.administratorAccessEpoch;
+    let reload = false;
+    try {
+      const result = await this.systemClient.setAdministratorEnabled(
+        name, enabled, inventory.revision, inventory.contentHash);
+      if (!this.administratorAccessIsCurrent(accessEpoch)) return;
+      this.administratorActionArmed = undefined;
+      this.administratorSuccess = result.changed
+        ? `${name} was ${enabled ? 'enabled' : 'disabled'}; previous sessions were revoked.`
+        : `${name} was already ${enabled ? 'enabled' : 'disabled'}.`;
+      reload = true;
+    } catch (error) {
+      if (!this.administratorAccessIsCurrent(accessEpoch)) return;
+      await this.handleAdministratorMutationFailure(
+        error, 'Administrator state change failed.', accessEpoch,
+      );
+    } finally {
+      if (accessEpoch === this.administratorAccessEpoch) this.administratorInventoryBusy = false;
+    }
+    if (reload) await this.loadAdministratorInventory();
+  }
+
+  private async removeCoreAdministrator(name: string): Promise<void> {
+    const inventory = this.administratorInventory;
+    if (!this.systemClient || this.gatewaySession?.authenticated !== true || !inventory ||
+        this.administratorInventoryBusy) return;
+    const actionKey = `remove:${name}`;
+    if (this.administratorActionArmed !== actionKey) {
+      this.administratorActionArmed = actionKey;
+      this.administratorError = undefined;
+      this.administratorSuccess = undefined;
+      return;
+    }
+    this.administratorInventoryBusy = true;
+    this.administratorError = undefined;
+    this.administratorSuccess = undefined;
+    const accessEpoch = this.administratorAccessEpoch;
+    let reload = false;
+    try {
+      await this.systemClient.removeAdministrator(
+        name, inventory.revision, inventory.contentHash);
+      if (!this.administratorAccessIsCurrent(accessEpoch)) return;
+      this.administratorActionArmed = undefined;
+      this.administratorSuccess = `${name} was removed; previous sessions were revoked.`;
+      reload = true;
+    } catch (error) {
+      if (!this.administratorAccessIsCurrent(accessEpoch)) return;
+      await this.handleAdministratorMutationFailure(
+        error, 'Administrator removal failed.', accessEpoch,
+      );
+    } finally {
+      if (accessEpoch === this.administratorAccessEpoch) this.administratorInventoryBusy = false;
+    }
+    if (reload) await this.loadAdministratorInventory();
   }
 
   private editGuiConfiguration(): void {
@@ -2217,38 +2766,84 @@ export class SmithproxyApp extends LitElement {
       smithproxy: current ? (current.smithproxy ? {...current.smithproxy} : undefined) : {
         apiUrl: 'https://127.0.0.1:55555',
         caCert: '/run/smithproxy-gui/api-ca.pem',
-        apiTokenFile: '/run/credentials/smithproxy-gui.api-token',
-        cliEndpoint: '127.0.0.1:50000',
+        apiTokenFile: '/run/smithproxy/gui-api.key',
+        previousApiTokenFile: '/run/smithproxy/gui-api.previous.key',
+        credentialEnabled: true,
+        bootstrapFreshnessSeconds: 300,
+        rotationSeconds: 86400,
+        overlapSeconds: 3600,
+        cliSocket: '/run/smithproxy-cli.sock',
       },
       gateway: current?.gateway ? {...current.gateway} : undefined,
     };
     this.guiConfigurationError = undefined;
   }
 
+  /**
+   * Reconciles all revision inputs after Core rejects a stale GUI publication.
+   * The pending editor remains intact so an administrator can compare it with
+   * the newly loaded authoritative configuration before publishing again.
+   */
+  private async reconcileGuiConfigurationConflict(
+    error: unknown, accessEpoch: number,
+  ): Promise<boolean> {
+    if (!isHttpStatusError(error, 409) || !this.systemClient || !this.configClient) return false;
+
+    try {
+      const [snapshot, archiveInventory, guiConfiguration] = await Promise.all([
+        this.configClient.loadSnapshot(),
+        this.systemClient.archiveInventory(),
+        this.systemClient.guiConfiguration(),
+      ]);
+      if (!this.configurationAccessIsCurrent(accessEpoch)) return true;
+      if (snapshot.state !== 'ready') throw new Error(snapshot.detail);
+
+      this.adoptAuthoritativeConfigurationSnapshot(snapshot);
+      this.archiveInventory = archiveInventory;
+      this.guiConfiguration = guiConfiguration;
+      this.archiveError = undefined;
+      this.guiConfigurationError =
+        'GUI startup configuration changed concurrently. Current state was reloaded; review your pending values before publishing again.';
+    } catch (reloadError) {
+      if (!this.configurationAccessIsCurrent(accessEpoch)) return true;
+      const detail = reloadError instanceof Error
+        ? reloadError.message : 'authoritative state is unavailable';
+      this.guiConfigurationError =
+        `GUI startup configuration changed concurrently, but current state could not be reloaded: ${detail}`;
+    }
+    return true;
+  }
+
   private async saveGuiConfiguration(): Promise<void> {
     const revision = this.snapshot?.revision;
     const archiveHash = this.archiveInventory?.contentHash;
     const draft = this.guiConfigurationDraft;
-    if (!this.systemClient || !draft || !revision || !archiveHash || this.guiConfigurationBusy) return;
+    if (!this.systemClient || !this.configSaveAvailable || !draft || !revision || !archiveHash ||
+        this.guiConfigurationBusy) return;
     this.guiConfigurationBusy = true;
     this.guiConfigurationError = undefined;
+    const accessEpoch = this.configurationAccessEpoch;
     let published = false;
     try {
       await this.systemClient.publishGuiConfiguration(draft, revision, archiveHash);
+      if (!this.configurationAccessIsCurrent(accessEpoch)) return;
       published = true;
       this.guiConfigurationDraft = undefined;
       const [confirmed] = await Promise.all([
         this.systemClient.guiConfiguration(),
         this.loadArchiveInventory(),
       ]);
+      if (!this.configurationAccessIsCurrent(accessEpoch)) return;
       this.guiConfiguration = confirmed;
     } catch (error) {
+      if (!this.configurationAccessIsCurrent(accessEpoch)) return;
+      if (!published && await this.reconcileGuiConfigurationConflict(error, accessEpoch)) return;
       const detail = error instanceof Error ? error.message : 'The confirmation request failed.';
       this.guiConfigurationError = published
         ? `GUI startup settings were published, but the authoritative configuration could not be reloaded: ${detail}`
         : detail;
     } finally {
-      this.guiConfigurationBusy = false;
+      if (accessEpoch === this.configurationAccessEpoch) this.guiConfigurationBusy = false;
     }
   }
 
@@ -2262,27 +2857,32 @@ export class SmithproxyApp extends LitElement {
     this.archiveRestoreAcknowledged = false;
     this.archiveError = undefined;
     this.archiveFileName = file?.name ?? '';
-    if (!file || !this.systemClient) return;
+    if (!file || !this.systemClient || !this.configReadAvailable) return;
     this.archiveBusy = true;
+    const accessEpoch = this.configurationAccessEpoch;
     try {
       const payload = await file.arrayBuffer();
       const validation = await this.systemClient.validateArchive(payload);
+      if (!this.configurationAccessIsCurrent(accessEpoch)) return;
       this.archivePayload = payload;
       this.archiveValidation = validation;
     } catch (error) {
+      if (!this.configurationAccessIsCurrent(accessEpoch)) return;
       this.archiveError = error instanceof Error
         ? error.message : 'Configuration archive validation failed.';
     } finally {
-      this.archiveBusy = false;
+      if (accessEpoch === this.configurationAccessEpoch) this.archiveBusy = false;
     }
   }
 
   private async restoreSelectedArchive(): Promise<void> {
     const revision = this.snapshot?.revision;
-    if (!this.systemClient || !this.archivePayload || !this.archiveValidation || !revision ||
+    if (!this.systemClient || !this.configSaveAvailable || !this.archivePayload ||
+        !this.archiveValidation || !revision ||
         !this.archiveRestoreAcknowledged || this.archiveBusy) return;
     this.archiveBusy = true;
     this.archiveError = undefined;
+    const accessEpoch = this.configurationAccessEpoch;
     let restored = false;
     try {
       this.archiveRestore = await this.systemClient.restoreArchive(
@@ -2290,12 +2890,14 @@ export class SmithproxyApp extends LitElement {
         revision,
         this.archiveValidation.contentHash,
       );
+      if (!this.configurationAccessIsCurrent(accessEpoch)) return;
       restored = true;
     } catch (error) {
+      if (!this.configurationAccessIsCurrent(accessEpoch)) return;
       this.archiveError = error instanceof Error
         ? error.message : 'Configuration archive restore failed.';
     } finally {
-      this.archiveBusy = false;
+      if (accessEpoch === this.configurationAccessEpoch) this.archiveBusy = false;
     }
     if (restored) await this.loadArchiveInventory();
   }
@@ -2304,17 +2906,21 @@ export class SmithproxyApp extends LitElement {
     const input = event.currentTarget;
     if (!(input instanceof HTMLInputElement)) return;
     const file = input.files?.item(0);
-    this.archiveResourcePayload = file ? await file.arrayBuffer() : undefined;
+    const accessEpoch = this.configurationAccessEpoch;
+    const payload = file ? await file.arrayBuffer() : undefined;
+    if (!this.configurationAccessIsCurrent(accessEpoch)) return;
+    this.archiveResourcePayload = payload;
     this.archiveError = undefined;
   }
 
   private async writeArchiveResource(): Promise<void> {
     const revision = this.snapshot?.revision;
     const archiveHash = this.archiveInventory?.contentHash;
-    if (!this.systemClient || !this.archiveResourcePayload || !revision || !archiveHash ||
-        this.archiveBusy) return;
+    if (!this.systemClient || !this.configSaveAvailable || !this.archiveResourcePayload ||
+        !revision || !archiveHash || this.archiveBusy) return;
     this.archiveBusy = true;
     this.archiveError = undefined;
+    const accessEpoch = this.configurationAccessEpoch;
     try {
       await this.systemClient.writeArchiveResource(
         this.archiveResourcePath.trim(),
@@ -2323,15 +2929,17 @@ export class SmithproxyApp extends LitElement {
         archiveHash,
         this.archiveResourceExecutable,
       );
+      if (!this.configurationAccessIsCurrent(accessEpoch)) return;
       this.archiveResourcePayload = undefined;
       this.archiveResourcePath = '';
       this.archiveResourceExecutable = false;
     } catch (error) {
+      if (!this.configurationAccessIsCurrent(accessEpoch)) return;
       this.archiveError = error instanceof Error
         ? error.message : 'Configuration resource could not be written.';
       return;
     } finally {
-      this.archiveBusy = false;
+      if (accessEpoch === this.configurationAccessEpoch) this.archiveBusy = false;
     }
     await this.loadArchiveInventory();
   }
@@ -2339,22 +2947,26 @@ export class SmithproxyApp extends LitElement {
   private async deleteArchiveResource(path: string): Promise<void> {
     const revision = this.snapshot?.revision;
     const archiveHash = this.archiveInventory?.contentHash;
-    if (!this.systemClient || !revision || !archiveHash || this.archiveBusy) return;
+    if (!this.systemClient || !this.configSaveAvailable || !revision || !archiveHash ||
+        this.archiveBusy) return;
     if (this.archiveResourceDeleteArmed !== path) {
       this.archiveResourceDeleteArmed = path;
       return;
     }
     this.archiveBusy = true;
     this.archiveError = undefined;
+    const accessEpoch = this.configurationAccessEpoch;
     try {
       await this.systemClient.deleteArchiveResource(path, revision, archiveHash);
+      if (!this.configurationAccessIsCurrent(accessEpoch)) return;
       this.archiveResourceDeleteArmed = undefined;
     } catch (error) {
+      if (!this.configurationAccessIsCurrent(accessEpoch)) return;
       this.archiveError = error instanceof Error
         ? error.message : 'Configuration resource could not be removed.';
       return;
     } finally {
-      this.archiveBusy = false;
+      if (accessEpoch === this.configurationAccessEpoch) this.archiveBusy = false;
     }
     await this.loadArchiveInventory();
   }
@@ -2386,9 +2998,9 @@ export class SmithproxyApp extends LitElement {
     }
     if (this.gatewaySession.mode === 'standalone' && !this.gatewaySession.authenticated) {
       return {
-        label: 'Enrollment required',
+        label: 'Sign-in required',
         tone: 'warning',
-        detail: 'Issue a one-time administrator enrollment token in the Smithproxy CLI.',
+        detail: 'Authenticate as a Smithproxy administrator.',
       };
     }
     if (!this.gatewaySession.authenticated) {
@@ -2416,8 +3028,8 @@ export class SmithproxyApp extends LitElement {
       return 'Configuration access is unavailable. Open access diagnostics for details.';
     }
     if (gateway.label === 'Discovering') return 'Checking whether configuration access is available.';
-    if (gateway.label === 'Enrollment required') {
-      return 'Configuration changes are unavailable until trusted management access is configured.';
+    if (gateway.label === 'Sign-in required') {
+      return 'Configuration changes are unavailable until an administrator signs in.';
     }
     if (gateway.label === 'Rejected') {
       return 'This management session is not allowed to read or change configuration.';
@@ -2428,7 +3040,7 @@ export class SmithproxyApp extends LitElement {
   /** Opens the detailed trust diagnostics behind a configuration-access warning. */
   private openManagementDiagnostics(): void {
     this.activeSection = 'System';
-    this.systemView = 'backend';
+    this.systemView = 'operations';
     this.systemNavigationExpanded = true;
     void this.updateComplete.then(() => {
       const diagnostics = this.renderRoot.querySelector<HTMLDetailsElement>('details.management-diagnostics');
@@ -2438,67 +3050,34 @@ export class SmithproxyApp extends LitElement {
     });
   }
 
-  /** Exchanges a short-lived CLI token for an HttpOnly standalone administrator session. */
-  private async enrollAdministrator(): Promise<void> {
-    if (!this.systemClient || this.enrollmentBusy) return;
-    const extendingConfiguration = this.gatewaySession?.authenticated === true;
-    this.enrollmentBusy = true;
-    this.enrollmentError = undefined;
-    this.enrollmentSuccess = undefined;
-    try {
-      const enrolled = await this.systemClient.enrollAdministrator(
-        this.enrollmentToken.trim(), this.enrollmentPassword,
-      );
-      this.enrollmentToken = '';
-      this.enrollmentPassword = '';
-      this.enrollmentPasswordConfirmation = '';
-      if (extendingConfiguration) {
-        this.administratorEnrollmentOpen = false;
-        this.enrollmentSuccess = enrolled.operation === 'rotated'
-          ? `${enrolled.administrator} password was rotated in gui.cfg. Previous sessions were revoked and the new verifier is active now.`
-          : `${enrolled.administrator} was added to gui.cfg and is available now.`;
-        await this.loadGuiConfiguration();
-      } else {
-        await this.refreshCapabilities();
-      }
-    } catch (error) {
-      this.enrollmentError = error instanceof Error ? error.message : 'Administrator enrollment failed.';
-    } finally {
-      this.enrollmentBusy = false;
-    }
-  }
-
-  /** Removes a peer from persistent gui.cfg without revoking the active admin. */
-  private async removeGuiAdministrator(administrator: string): Promise<void> {
-    if (!this.systemClient || this.administratorRemovalBusy) return;
-    this.administratorRemovalBusy = true;
-    this.enrollmentError = undefined;
-    this.enrollmentSuccess = undefined;
-    try {
-      const removed = await this.systemClient.removeGuiAdministrator(administrator);
-      this.administratorRemovalArmed = undefined;
-      this.enrollmentSuccess = `${removed.administrator} was removed from gui.cfg. Existing sessions were revoked; restart the GUI service to finalize startup configuration.`;
-      await this.loadGuiConfiguration();
-    } catch (error) {
-      this.enrollmentError = error instanceof Error ? error.message : 'Administrator removal failed.';
-    } finally {
-      this.administratorRemovalBusy = false;
-    }
-  }
-
-  /** Opens a standalone runtime session from a persistent gui.cfg verifier. */
+  /** Opens a standalone browser session backed by a revocable Core session. */
   private async loginAdministrator(): Promise<void> {
     if (!this.systemClient || this.loginBusy) return;
     this.loginBusy = true;
     this.loginError = undefined;
+    this.loginNotice = undefined;
     try {
-      await this.systemClient.loginAdministrator(
-        this.loginAdministratorName.trim(), this.loginPassword,
+      const initialPassword = this.loginInitialPasswordRequired ? {
+        password: this.loginNewPassword,
+        confirmation: this.loginPasswordConfirmation,
+      } : undefined;
+      const result = await this.systemClient.loginAdministrator(
+        this.loginAdministratorName.trim(), this.loginPassword, initialPassword,
       );
       this.loginPassword = '';
+      this.loginNewPassword = '';
+      this.loginPasswordConfirmation = '';
+      if (result.status === 'password-change-required') {
+        this.loginInitialPasswordRequired = true;
+        this.loginNotice = 'Set an initial password before signing in.';
+        return;
+      }
+      this.loginInitialPasswordRequired = false;
       await this.refreshCapabilities();
     } catch (error) {
       this.loginPassword = '';
+      this.loginNewPassword = '';
+      this.loginPasswordConfirmation = '';
       this.loginError = error instanceof Error ? error.message : 'Administrator login failed.';
     } finally {
       this.loginBusy = false;
@@ -2506,12 +3085,15 @@ export class SmithproxyApp extends LitElement {
   }
 
   /** Revokes the current standalone session and returns to the login surface. */
-  private async logoutAdministrator(): Promise<void> {
+  private async logoutAdministrator(loginNotice?: string): Promise<void> {
     if (!this.systemClient) return;
     try {
       await this.systemClient.logoutAdministrator();
     } finally {
       this.clearPrivilegedConfigurationState();
+      this.administratorAccessEpoch += 1;
+      this.clearAdministratorState();
+      this.loginNotice = loginNotice;
       await this.refreshCapabilities();
     }
   }
@@ -4768,17 +5350,23 @@ export class SmithproxyApp extends LitElement {
         (kind === 'captures' && !this.snapshot?.captures)) return;
     const title = kind === 'settings' ? 'System settings' :
       kind === 'networking' ? 'Network interception' : 'Capture settings';
+    this.focusedSettingsGroup = kind === 'settings' ? settingsGroup : undefined;
+    this.pendingSettingsGroup = this.focusedSettingsGroup;
     this.openObjectDrawer({kind, id: kind, title}, origin);
-    if (kind !== 'settings' || settingsGroup === undefined) return;
-    // The shared settings drawer remains read-only until Edit is selected. We
-    // only position its existing scroll container at the task the admin chose.
-    void this.updateComplete.then(() => requestAnimationFrame(() => {
-      const body = this.renderRoot.querySelector<HTMLElement>('.drawer:not([inert]) .drawer-body');
-      const target = body?.querySelector<HTMLElement>(`[data-settings-group="${settingsGroup}"]`);
-      if (!body || !target) return;
-      const bodyTop = body.getBoundingClientRect().top;
-      body.scrollTop += target.getBoundingClientRect().top - bodyTop - 12;
-    }));
+    if (this.pendingSettingsGroup !== undefined) this.requestUpdate();
+  }
+
+  private scrollToSettingsGroup(group: SettingsGroup, behavior: ScrollBehavior = 'smooth'): void {
+    const body = this.renderRoot.querySelector<HTMLElement>('.drawer:not([inert]) .drawer-body');
+    const target = body?.querySelector<HTMLElement>(`[data-settings-group="${group}"]`);
+    if (!body || !target) return;
+    this.focusedSettingsGroup = group;
+    if (target instanceof HTMLDetailsElement) target.open = true;
+    const bodyTop = body.getBoundingClientRect().top;
+    body.scrollTo({
+      top: body.scrollTop + target.getBoundingClientRect().top - bodyTop - 12,
+      behavior,
+    });
   }
 
   private openObjectDrawer(entry: DrawerEntry, origin?: HTMLElement): void {
@@ -4851,6 +5439,7 @@ export class SmithproxyApp extends LitElement {
     if (this.drawerStartsEditable(entry) || this.editingDrawerKeys.has(key)) return;
     const body = this.renderRoot.querySelector<HTMLElement>('.drawer:not([inert]) .drawer-body');
     const scrollTop = body?.scrollTop ?? 0;
+    const focusedSettingsGroup = entry.kind === 'settings' ? this.focusedSettingsGroup : undefined;
     if (entry.kind === 'settings' && this.snapshot?.settings) {
       this.settingsApiKeyDraft = [...this.persistentListValue(
         'settings.http_api.keys', this.snapshot.settings.httpApi.keys, 'string',
@@ -4901,7 +5490,12 @@ export class SmithproxyApp extends LitElement {
     this.editingDrawerKeys = new Set(this.editingDrawerKeys).add(key);
     void this.updateComplete.then(() => {
       const nextBody = this.renderRoot.querySelector<HTMLElement>('.drawer:not([inert]) .drawer-body');
-      if (nextBody) nextBody.scrollTop = scrollTop;
+      if (focusedSettingsGroup !== undefined) {
+        this.scrollToSettingsGroup(focusedSettingsGroup, 'auto');
+        this.focusedSettingsGroup = undefined;
+      } else if (nextBody) {
+        nextBody.scrollTop = scrollTop;
+      }
       // Editing must never drop focus into a live configuration field. Keep
       // keyboard users on a harmless drawer control after the view rerenders.
       this.renderRoot.querySelector<HTMLElement>('.drawer:not([inert]) [data-close-drawer]')
@@ -4978,6 +5572,14 @@ export class SmithproxyApp extends LitElement {
   protected updated(): void {
     this.syncDrawerEditLocks();
     this.syncSensitiveConfigurationVisibility();
+    // Resolve task-specific shortcuts only after the newly opened drawer is
+    // present. Reading updateComplete from the click handler can still refer
+    // to the update that preceded the route change.
+    if (this.pendingSettingsGroup !== undefined) {
+      const group = this.pendingSettingsGroup;
+      this.pendingSettingsGroup = undefined;
+      this.scrollToSettingsGroup(group, 'auto');
+    }
   }
 
   private draftScalarsEqual(left: DraftScalar, right: DraftScalar): boolean {
@@ -5085,6 +5687,7 @@ export class SmithproxyApp extends LitElement {
     if (closingEntries.some(entry => entry.kind === 'settings')) {
       this.settingsApiKeyDraft = undefined;
       this.settingsApiAllowedIpDraft = undefined;
+      this.touchedSettingsWorkers.clear();
       this.settingsResolutionDrafts.clear();
     }
     if (closingEntries.some(entry => entry.kind === 'networking')) this.networkingListDrafts.clear();
@@ -6499,8 +7102,7 @@ export class SmithproxyApp extends LitElement {
     try {
       return await mutation(this.draftVersion);
     } catch (error) {
-      const message = error instanceof Error ? error.message : '';
-      if (!/HTTP 409\b/u.test(message)) throw error;
+      if (!isHttpStatusError(error, 409)) throw error;
       await this.loadDraft();
       return mutation(this.draftVersion);
     }
@@ -7461,22 +8063,31 @@ export class SmithproxyApp extends LitElement {
     const changes: DraftChange[] = [];
     const settings = this.snapshot?.settings;
     if (!settings) return undefined;
+    const deletedInterfaceRoles = this.structuralDeletedEntityIds('settings.interfaces');
     for (const [index] of settings.interfaceRoles.entries()) {
+      const liveRole = settings.interfaceRoles[index];
+      if (!liveRole || deletedInterfaceRoles.has(liveRole.id)) continue;
       const value = (field: string) => this.renderRoot.querySelector<HTMLInputElement>(
         `#settings-interface-role-${index}-${field}`,
       )?.value.trim();
-      const ifName = value('name');
-      const ifAddress = value('address');
+      const description = value('description');
+      const match = value('match');
       const role = value('role');
-      if (ifName === undefined || ifAddress === undefined || role === undefined ||
-          (!ifName && !ifAddress) || !role ||
-          [ifName, ifAddress, role].some(item => item.length > 128 || /[\u0000-\u001f\u007f]/u.test(item))) {
-        this.draftError = 'Each interface role requires at least one selector and a bounded role name.';
+      const matchType = this.renderRoot.querySelector<HTMLSelectElement>(
+        `#settings-interface-role-${index}-match-type`,
+      )?.value;
+      if (description === undefined || matchType === undefined || match === undefined ||
+          role === undefined ||
+          !['', 'if_name', 'if_address'].includes(matchType) ||
+          [description, match, role].some(
+            item => item.length > 128 || /[\u0000-\u001f\u007f]/u.test(item))) {
+        this.draftError = 'Interface role fields must use a supported selector and bounded text.';
         return undefined;
       }
       const base = `settings.interfaces.[${index}]`;
-      changes.push({path: `${base}.match.if_name`, value: ifName});
-      changes.push({path: `${base}.match.if_address`, value: ifAddress});
+      changes.push({path: `${base}.description`, value: description});
+      changes.push({path: `${base}.match_type`, value: matchType});
+      changes.push({path: `${base}.match`, value: match});
       changes.push({path: `${base}.role`, value: role});
     }
     for (const [path, id] of systemBooleanFields) {
@@ -7495,10 +8106,13 @@ export class SmithproxyApp extends LitElement {
       const value = input?.valueAsNumber ?? Number.NaN;
       const current = this.persistentValue(`settings.${path}`, liveWorkerValues.get(id)!);
       const canonical = Number.isInteger(value) && value >= minimum && value <= maximum;
-      if (!input || (!canonical && value !== current)) {
-        return this.rejectConfigurationInput(
-          input, path, `must be a whole number from ${minimum} through ${maximum}`,
-        );
+      const explicitlyEdited = this.touchedSettingsWorkers.has(id);
+      if (!input || (!canonical && (value !== current || explicitlyEdited))) {
+        this.draftError = id === 'quic'
+          ? 'QUIC accepts -1, 0, or 1.'
+          : 'Worker counts must use 0 or more and stay within the supported limit.';
+        input?.focus();
+        return undefined;
       }
       changes.push({path: `settings.${path}`, value});
     }
@@ -7638,7 +8252,8 @@ export class SmithproxyApp extends LitElement {
       ['admin.group', 'admin-group', 'text'], ['messages_dir', 'messages-directory', 'path'],
       ['write_payload_file_prefix', 'payload-prefix', 'filename'],
       ['write_payload_file_suffix', 'payload-suffix', 'filename'],
-      ['cli.enable_password', 'cli-password', 'secret'],
+      ['cli.ssh.address', 'cli-ssh-address', 'required-host'],
+      ['cli.ssh.bind_interface', 'cli-ssh-bind-interface', 'host'],
       ['web_rating.wot_key', 'web-rating-key', 'secret'],
       ['http_api.bind_address', 'api-bind-address', 'ipv4'],
       ['http_api.bind_interface', 'api-bind-interface', 'host'],
@@ -7655,7 +8270,11 @@ export class SmithproxyApp extends LitElement {
       const empty = replacement.length === 0;
       let valid = replacement.length <= 1024 && !/[\u0000-\u001f\u007f]/u.test(replacement);
       if (!empty && kind === 'path') valid = valid && replacement.startsWith('/');
-      if (!empty && kind === 'host') valid = valid && /^[A-Za-z0-9:._-]{1,128}$/u.test(replacement);
+      if (kind === 'required-host') {
+        valid = valid && /^[A-Za-z0-9:._-]{1,128}$/u.test(replacement);
+      } else if (!empty && kind === 'host') {
+        valid = valid && /^[A-Za-z0-9:._-]{1,128}$/u.test(replacement);
+      }
       if (!empty && kind === 'ipv4') {
         const octets = replacement.split('.');
         valid = valid && octets.length === 4 && octets.every(octet =>
@@ -7676,6 +8295,7 @@ export class SmithproxyApp extends LitElement {
           path: 'must be an absolute path without control characters',
           file: 'must be a bounded file path without control characters',
           host: 'must be a bounded host or interface name',
+          'required-host': 'must be a non-empty bounded host or address',
           ipv4: 'must be a canonical IPv4 address',
           filename: 'must be a bounded filename without path separators',
           url: 'must be an HTTP or HTTPS URL without embedded credentials',
@@ -7783,12 +8403,12 @@ export class SmithproxyApp extends LitElement {
       if (!input || !['true', 'false'].includes(input.value)) return undefined;
       changes.push({path: `networking.${path}`, value: input.value === 'true'});
     }
-    const placement = select('placement');
     const table = text('table');
     const controlSocket = text('control-socket');
     const tenantIndex = integer('tenant-index', 0, 65534);
-    const interfaces = strings('interfaces');
     const tenantRanges = strings('tenant-ranges');
+    const placement = select('placement');
+    const interfaces = strings('interfaces');
     const tcpPorts = ports('tcp-ports');
     const tlsPorts = ports('tls-ports');
     const udpPorts = ports('udp-ports');
@@ -7800,23 +8420,19 @@ export class SmithproxyApp extends LitElement {
       /^[A-Za-z0-9:._-]{1,15}$/u.test(value));
     const validInterfaceSelection = validInterfaces &&
       (topologySelectors.length === 0 || (interfaces?.length === 1 && topologySelectors.length === 1));
-    const validTable = table !== null && /^[A-Za-z0-9_]{1,40}$/u.test(table.value);
-    const validControlSocket = controlSocket !== null &&
-      (controlSocket.value.length === 0 ||
-       (controlSocket.value.startsWith('/') && controlSocket.value.length <= 4096 &&
-        !/[\u0000-\u001f\u007f]/u.test(controlSocket.value)));
-    const validTenantRanges = tenantRanges !== undefined &&
-      tenantRanges.every(value => parseCidr(value) !== undefined) &&
-      (tenantIndex === 0 || tenantRanges.length > 0);
-    if (!placement || !['before', 'after'].includes(placement.value)) return undefined;
-    if (!validTable) {
+    if (!table || !/^[A-Za-z0-9_]{1,40}$/u.test(table.value)) {
       return this.rejectConfigurationInput(
-        table, 'Table name', 'must contain 1 through 40 letters, digits, or underscores',
+        table, 'Table name', 'must contain 1 to 40 letters, numbers, or underscores',
       );
     }
-    if (!validControlSocket) {
+    const validControlSocket = controlSocket !== null &&
+      (controlSocket.value.length === 0 ||
+        (controlSocket.value.startsWith('/') && controlSocket.value.length <= 4096 &&
+          !/[\u0000-\u001f\u007f]/u.test(controlSocket.value)));
+    if (!controlSocket || !validControlSocket) {
       return this.rejectConfigurationInput(
-        controlSocket, 'Control socket override', 'must be empty or an absolute bounded path',
+        controlSocket, 'Control socket override',
+        'must be empty or an absolute path without control characters',
       );
     }
     if (tenantIndex === undefined) {
@@ -7829,14 +8445,15 @@ export class SmithproxyApp extends LitElement {
     if (invalidTenantRange >= 0) {
       return this.rejectConfigurationInput(
         text(`tenant-ranges-${invalidTenantRange}`), `Tenant range ${invalidTenantRange + 1}`,
-        'must be an IPv4 or IPv6 network with a prefix length',
+        'must be an IPv4 or IPv6 network in CIDR notation',
       );
     }
-    if (!validTenantRanges) {
-      return this.rejectConfigurationInput(
-        text('tenant-index'), 'Tenant index', 'requires at least one tenant range when it is not zero',
-      );
+    if (tenantIndex !== 0 && tenantRanges.length === 0) {
+      this.draftError = 'A non-default tenant requires at least one explicit tenant range.';
+      text('tenant-index')?.focus();
+      return undefined;
     }
+    if (!placement || !['before', 'after'].includes(placement.value)) return undefined;
     if (!interfaces) return undefined;
     const invalidInterface = interfaces.findIndex(value =>
       !['*', '-', '+'].includes(value) && !/^[A-Za-z0-9:._-]{1,15}$/u.test(value));
@@ -7903,10 +8520,10 @@ export class SmithproxyApp extends LitElement {
     changes.push(
       {path: 'networking.table', value: table.value},
       {path: 'networking.control_socket', value: controlSocket.value},
-      {path: 'networking.placement', value: placement.value},
-      {path: 'networking.interfaces', value: interfaces},
       {path: 'networking.tenant_index', value: tenantIndex},
       {path: 'networking.tenant_ranges', value: tenantRanges},
+      {path: 'networking.placement', value: placement.value},
+      {path: 'networking.interfaces', value: interfaces},
       {path: 'networking.tcp_ports', value: tcpPorts},
       {path: 'networking.tls_ports', value: tlsPorts},
       {path: 'networking.udp_ports', value: udpPorts},
@@ -7914,7 +8531,9 @@ export class SmithproxyApp extends LitElement {
       {path: 'networking.drop_udp_ports', value: dropUdpPorts},
       {path: 'networking.redirect_exempt_uids', value: exemptUids},
     );
-    for (const [index] of networking.bypass.entries()) {
+    const deletedBypassIds = this.structuralDeletedEntityIds('networking.bypass');
+    for (const [index, rule] of networking.bypass.entries()) {
+      if (deletedBypassIds.has(rule.id)) continue;
       const source = text(`bypass-${index}-source`);
       const destination = text(`bypass-${index}-destination`);
       const port = integer(`bypass-${index}-port`, 1, 65535);
@@ -8121,7 +8740,7 @@ export class SmithproxyApp extends LitElement {
 
   /** Renders a Networkd array as explicit values instead of comma-authored text. */
   private renderNetworkingList(
-      list: NetworkingList, label: string, fallback: ReadonlyArray<string | number>) {
+      list: NetworkingList, label: string, fallback: ReadonlyArray<string | number>, readOnly = false) {
     const values = this.networkingListDrafts.get(list) ?? fallback.map(String);
     if (!this.networkingListDrafts.has(list)) this.networkingListDrafts.set(list, values);
     const interfaces = list === 'interfaces';
@@ -8135,19 +8754,20 @@ export class SmithproxyApp extends LitElement {
             <input id=${`networking-${list}-${index}`} maxlength="128" autocomplete="off"
               inputmode=${interfaces || tenantRanges ? nothing : 'numeric'}
               aria-label=${`${label} value ${index + 1}`}
-              .value=${value}
+              .value=${value} .readOnly=${readOnly}
               @input=${(event: Event) => {
                 const input = event.currentTarget;
                 if (input instanceof HTMLInputElement) this.updateNetworkingListValue(list, index, input.value);
               }} />
             <button class="reference-list-remove" type="button" data-edit-control="true"
               aria-label=${`Remove ${singular} ${index + 1} from ${label}`}
+              ?disabled=${readOnly}
               @click=${() => this.removeNetworkingListValue(list, index)}>×</button>
           </div>`,
         )}
       </div>
       <button class="secondary" type="button" data-edit-control="true"
-        ?disabled=${values.length >= 256} @click=${() => this.addNetworkingListValue(list)}>
+        ?disabled=${readOnly || values.length >= 256} @click=${() => this.addNetworkingListValue(list)}>
         Add ${singular}
       </button>
     </div>`;
@@ -8306,9 +8926,9 @@ export class SmithproxyApp extends LitElement {
     if (!['traffic', 'pcapng', 'spq1'].includes(greFormat.value)) {
       return this.rejectConfigurationInput(greFormat, 'GRE payload format', 'is not supported');
     }
-    if (!Number.isSafeInteger(quotaValue) || quotaValue < 0 || quotaValue > Number.MAX_SAFE_INTEGER) {
+    if (!Number.isSafeInteger(quotaValue) || quotaValue < 0 || quotaValue > MAXIMUM_CAPTURE_QUOTA_MIB) {
       return this.rejectConfigurationInput(
-        quota, 'Local quota', `must be a whole number from 0 through ${Number.MAX_SAFE_INTEGER} MiB`,
+        quota, 'Local quota', `must be a whole number from 0 through ${MAXIMUM_CAPTURE_QUOTA_MIB} MiB`,
       );
     }
     if (!Number.isInteger(ttlValue) || ttlValue < 0 || ttlValue > 255) {
@@ -8353,12 +8973,15 @@ export class SmithproxyApp extends LitElement {
   }
 
   private interfaceRoleRows(): Array<DraftOrderedRow<InterfaceRoleRule>> {
+    const deletedIds = this.structuralDeletedEntityIds('settings.interfaces');
     const operations = (this.workspaceDraft?.structuralOperations ?? []).filter(
       (operation): operation is DraftCreateOperation | DraftMoveOperation =>
         operation.collection === 'settings.interfaces' &&
         (operation.op === 'create' || operation.op === 'move'),
     );
-    return this.draftOrderedRows(this.snapshot?.settings?.interfaceRoles ?? [], operations);
+    const liveRoles = (this.snapshot?.settings?.interfaceRoles ?? [])
+      .filter(role => !deletedIds.has(role.id));
+    return this.draftOrderedRows(liveRoles, operations);
   }
 
   private async createInterfaceRole(): Promise<void> {
@@ -8367,14 +8990,17 @@ export class SmithproxyApp extends LitElement {
     const value = (field: string) => this.renderRoot.querySelector<HTMLInputElement>(
       `#settings-new-interface-role-${field}`,
     )?.value.trim();
-    const ifName = value('name');
-    const ifAddress = value('address');
+    const description = value('description');
+    const match = value('match');
     const role = value('role');
-    const values = [ifName ?? '', ifAddress ?? '', role ?? ''];
-    if (ifName === undefined || ifAddress === undefined || role === undefined ||
-        (!ifName && !ifAddress) || !role ||
+    const matchType = this.renderRoot.querySelector<HTMLSelectElement>(
+      '#settings-new-interface-role-match-type',
+    )?.value;
+    const values = [description ?? '', match ?? '', role ?? ''];
+    if (description === undefined || matchType === undefined || match === undefined ||
+        role === undefined || !['if_name', 'if_address'].includes(matchType) || !match || !role ||
         values.some(item => item.length > 128 || /[\u0000-\u001f\u007f]/u.test(item))) {
-      this.draftError = 'A role requires an interface name or address selector and a bounded role name.';
+      this.draftError = 'A role requires a selector type, match value, and bounded role name.';
       return;
     }
     this.draftSaving = true;
@@ -8385,7 +9011,7 @@ export class SmithproxyApp extends LitElement {
       const draft = await this.draftClient.upsertOperation(this.draftVersion, {
         op: 'create', localId, collection: 'settings.interfaces', clientId: localId,
         parentId: null, position: {kind: 'last', reference: null},
-        fields: {'match.if_name': ifName, 'match.if_address': ifAddress, role},
+        fields: {description, match_type: matchType, match, role},
       });
       if (!this.draftAccessIsCurrent(accessEpoch)) return;
       this.applyDraft(draft);
@@ -8474,14 +9100,28 @@ export class SmithproxyApp extends LitElement {
     }
   }
 
+  private structuralDeletedEntityIds(
+    collection: DraftDeleteOperation['collection'],
+  ): ReadonlySet<string> {
+    return new Set((this.workspaceDraft?.structuralOperations ?? []).filter(
+      (operation): operation is DraftDeleteOperation =>
+        operation.collection === collection && operation.op === 'delete',
+    ).map(operation => operation.entityId));
+  }
+
   /** Combines live and staged Networkd bypass rows in their effective order. */
   private networkingBypassRows(): Array<DraftOrderedRow<NetworkingBypassRule>> {
-    const operations = (this.workspaceDraft?.structuralOperations ?? []).filter(
+    const structuralOperations = this.workspaceDraft?.structuralOperations ?? [];
+    const deletedIds = this.structuralDeletedEntityIds('networking.bypass');
+    const operations = structuralOperations.filter(
       (operation): operation is DraftCreateOperation | DraftMoveOperation =>
         operation.collection === 'networking.bypass' &&
         (operation.op === 'create' || operation.op === 'move'),
     );
-    return this.draftOrderedRows(this.snapshot?.networking?.bypass ?? [], operations);
+    const liveRules = (this.snapshot?.networking?.bypass ?? []).filter(
+      rule => !deletedIds.has(rule.id),
+    );
+    return this.draftOrderedRows(liveRules, operations);
   }
 
   /** Stages a new ordered Networkd bypass rule. */
@@ -9866,7 +10506,10 @@ export class SmithproxyApp extends LitElement {
       scalar('syslog_facility', settings.logging.syslogFacility),
       scalar('syslog_level', settings.logging.syslogLevel),
       scalar('syslog_family', settings.logging.syslogFamily),
-      scalar('cli.port', settings.auxiliary.cliPort),
+      flag('cli.ssh.enabled', settings.auxiliary.cliSshEnabled),
+      scalar('cli.ssh.address', settings.auxiliary.cliSshAddress),
+      scalar('cli.ssh.port', settings.auxiliary.cliSshPort),
+      scalar('cli.ssh.bind_interface', settings.auxiliary.cliSshBindInterface),
       flag('tpool_log', settings.auxiliary.threadPoolLogging),
       flag('socks.async_dns', settings.auxiliary.socksAsyncDns),
       flag('socks.ipver_mixing', settings.auxiliary.socksIpVersionMixing),
@@ -9909,7 +10552,7 @@ export class SmithproxyApp extends LitElement {
       Number(settings.auxiliary.certificatePasswordConfigured),
       Number(settings.auxiliary.certificateTransparencyLogConfigured),
       Number(settings.auxiliary.caBundlePathConfigured), Number(settings.auxiliary.caBundleFileConfigured),
-      Number(settings.auxiliary.messagesDirectoryConfigured), Number(settings.auxiliary.cliPasswordConfigured),
+      Number(settings.auxiliary.messagesDirectoryConfigured),
       Number(settings.auxiliary.webRatingKeyConfigured), Number(settings.auxiliary.adminGroupConfigured),
       Number(settings.httpApi.bindAddressConfigured), Number(settings.httpApi.bindInterfaceConfigured),
       Number(settings.webhook.urlConfigured), Number(settings.webhook.siftUrlConfigured),
@@ -9928,7 +10571,6 @@ export class SmithproxyApp extends LitElement {
       scalar('messages_dir', settings.auxiliary.messagesDirectory),
       scalar('write_payload_file_prefix', settings.auxiliary.payloadFilePrefix),
       scalar('write_payload_file_suffix', settings.auxiliary.payloadFileSuffix),
-      scalar('cli.enable_password', settings.auxiliary.cliPassword),
       scalar('web_rating.wot_key', settings.auxiliary.webRatingKey),
       scalar('admin.group', settings.auxiliary.adminGroup),
       ...strings('http_api.keys', settings.httpApi.keys),
@@ -9980,7 +10622,7 @@ export class SmithproxyApp extends LitElement {
         group: 'interfaces', name: 'Interface roles',
         detail: 'Ordered interface name and address classification',
         values: ['interface', 'role', 'inside', 'outside', ...settings.interfaceRoles.flatMap(rule => [
-          rule.interfaceName, rule.interfaceAddress, rule.role,
+          rule.description, rule.matchType, rule.match, rule.role,
         ])],
       },
       {
@@ -10044,13 +10686,14 @@ export class SmithproxyApp extends LitElement {
       },
       {
         group: 'administration', name: 'Local administration',
-        detail: 'CLI access and local administrator identity',
+        detail: 'Authenticated SSH access and local administrator identity',
         values: [
-          'local administration', 'cli', 'enable password', 'admin group',
-          scalar('cli.port', settings.auxiliary.cliPort),
-          scalar('cli.enable_password', settings.auxiliary.cliPassword),
+          'local administration', 'cli', 'ssh', 'admin group',
+          flag('cli.ssh.enabled', settings.auxiliary.cliSshEnabled),
+          scalar('cli.ssh.address', settings.auxiliary.cliSshAddress),
+          scalar('cli.ssh.port', settings.auxiliary.cliSshPort),
+          scalar('cli.ssh.bind_interface', settings.auxiliary.cliSshBindInterface),
           scalar('admin.group', settings.auxiliary.adminGroup),
-          configured(settings.auxiliary.cliPasswordConfigured),
           configured(settings.auxiliary.adminGroupConfigured),
         ],
       },
@@ -11119,10 +11762,36 @@ export class SmithproxyApp extends LitElement {
           <code>networking</code> section. The host may still use an external or legacy network setup.</div>
       </section>`;
     }
-    const enabledProtocols = [networking.tcpAll ? 'All TCP' : `${networking.tcpPorts.length} TCP ports`,
-      networking.udpAll ? 'All UDP' : `${networking.udpPorts.length} UDP ports`,
-      networking.ipv6Udp ? 'IPv6 UDP' : 'IPv4 UDP only'];
-    const resolvedInterfaces = this.resolveNetworkingInterfaces(networking.interfaces);
+    const scalar = <T extends ConfigScalar>(path: string, fallback: T): T =>
+      this.presentedValue(`networking.${path}`, fallback);
+    const list = <T extends string | number>(
+      path: string, fallback: ReadonlyArray<T>, type: 'string' | 'number',
+    ): ReadonlyArray<T> => this.presentedListValue(`networking.${path}`, fallback, type) as T[];
+    const displayList = (values: ReadonlyArray<string | number>) =>
+      values.length > 0 ? values.join(', ') : 'None';
+    const interfaces = list('interfaces', networking.interfaces, 'string') as ReadonlyArray<string>;
+    const tcpPorts = list('tcp_ports', networking.tcpPorts, 'number') as ReadonlyArray<number>;
+    const tlsPorts = list('tls_ports', networking.tlsPorts, 'number') as ReadonlyArray<number>;
+    const udpPorts = list('udp_ports', networking.udpPorts, 'number') as ReadonlyArray<number>;
+    const dtlsPorts = list('dtls_ports', networking.dtlsPorts, 'number') as ReadonlyArray<number>;
+    const dropUdpPorts = list(
+      'drop_udp_ports', networking.dropUdpPorts, 'number',
+    ) as ReadonlyArray<number>;
+    const exemptUids = list(
+      'redirect_exempt_uids', networking.redirectExemptUids, 'number',
+    ) as ReadonlyArray<number>;
+    const tenantRanges = list(
+      'tenant_ranges', networking.tenantRanges, 'string',
+    ) as ReadonlyArray<string>;
+    const tcpAll = scalar('tcp_all', networking.tcpAll);
+    const udpAll = scalar('udp_all', networking.udpAll);
+    const enabledProtocols = [tcpAll ? 'All TCP' : `${tcpPorts.length} TCP ports`,
+      udpAll ? 'All UDP' : `${udpPorts.length} UDP ports`,
+      scalar('ipv6_udp', networking.ipv6Udp) ? 'IPv6 UDP' : 'IPv4 UDP only'];
+    const resolvedInterfaces = this.resolveNetworkingInterfaces(interfaces);
+    const manageRouting = scalar('manage_routing', networking.manageRouting);
+    const manageSysctls = scalar('manage_sysctls', networking.manageSysctls);
+    const bypassRows = this.networkingBypassRows();
     return html`<section class="monitor-panel" aria-label="Network interception">
       <div class="runtime-heading">
         <div><h3>Network interception</h3><p>Effective native firewall and routing ownership</p></div>
@@ -11134,19 +11803,77 @@ export class SmithproxyApp extends LitElement {
       </div>
       <div class="table network-config-table" tabindex="0"><table class="listener-table">
         <tbody>
-          <tr><th>Firewall table</th><td><code>${networking.table}</code> · ${networking.placement} existing rules</td></tr>
-          <tr><th>Interface scope</th><td>${networking.interfaces.join(', ') || 'None'}</td></tr>
+          <tr><th>Firewall table</th><td><code>${networking.table}</code> · ${scalar('placement', networking.placement)} existing rules</td></tr>
+          <tr><th>Interface scope</th><td>${displayList(interfaces)}</td></tr>
           <tr><th>Current interface match</th><td>${resolvedInterfaces.length > 0
             ? resolvedInterfaces.join(', ') : this.interfaces.state === 'ready'
               ? 'No current interface matches' : 'Topology unavailable'}</td></tr>
           <tr><th>Interception</th><td>${enabledProtocols.join(' · ')}</td></tr>
-          <tr><th>Redirect ports</th><td>TCP ${networking.redirectTcpPort} · TLS ${networking.redirectTlsPort} · DNS ${networking.redirectDnsPort}</td></tr>
-          <tr><th>Routing ownership</th><td>${networking.manageRouting ? `Table ${networking.routingTable}, priority ${networking.routingPriority}` : 'External routing'}</td></tr>
-          <tr><th>System tuning</th><td>${networking.manageSysctls ? 'Managed by smithproxy-networkd' : 'External sysctl ownership'}</td></tr>
-          <tr><th>Packet mark</th><td><code>${networking.mark.toString(16)} / ${networking.mask.toString(16)}</code></td></tr>
-          <tr><th>Bypass rules</th><td>${networking.bypass.length.toLocaleString()}</td></tr>
+          <tr><th>Redirect ports</th><td>TCP ${scalar('redirect_tcp_port', networking.redirectTcpPort)} ·
+            TLS ${scalar('redirect_tls_port', networking.redirectTlsPort)} ·
+            DNS ${scalar('redirect_dns_port', networking.redirectDnsPort)}</td></tr>
+          <tr><th>Routing ownership</th><td>${manageRouting
+            ? `Table ${scalar('routing_table', networking.routingTable)}, priority ${
+              scalar('routing_priority', networking.routingPriority)}` : 'External routing'}</td></tr>
+          <tr><th>System tuning</th><td>${manageSysctls
+            ? 'Managed by smithproxy-networkd' : 'External sysctl ownership'}</td></tr>
+          <tr><th>Packet mark</th><td><code>${scalar('mark', networking.mark).toString(16)} /
+            ${scalar('mask', networking.mask).toString(16)}</code></td></tr>
+          <tr><th>Bypass rules</th><td>${bypassRows.length.toLocaleString()}</td></tr>
         </tbody>
       </table></div>
+      <details class="management-diagnostics" open>
+        <summary>Interception ports and exemptions</summary>
+        <div class="table network-config-table" tabindex="0"><table class="listener-table">
+          <tbody>
+            <tr><th>Plain TCP ports</th><td>${tcpAll ? 'All' : displayList(tcpPorts)}</td></tr>
+            <tr><th>TLS ports</th><td>${displayList(tlsPorts)}</td></tr>
+            <tr><th>UDP ports</th><td>${udpAll ? 'All' : displayList(udpPorts)}</td></tr>
+            <tr><th>DTLS ports</th><td>${displayList(dtlsPorts)}</td></tr>
+            <tr><th>Dropped UDP ports</th><td>${displayList(dropUdpPorts)}</td></tr>
+            <tr><th>Exempt user IDs</th><td>${displayList(exemptUids)}</td></tr>
+            <tr><th>Local-network exemption</th><td>${scalar(
+              'redirect_exempt_lan', networking.redirectExemptLan,
+            ) ? 'Enabled' : 'Disabled'}</td></tr>
+          </tbody>
+        </table></div>
+      </details>
+      <details class="management-diagnostics" open>
+        <summary>Service identity and host controls</summary>
+        <div class="table network-config-table" tabindex="0"><table class="listener-table">
+          <tbody>
+            <tr><th>Control socket</th><td><code>${networking.controlSocket || 'Packaged default'}</code></td></tr>
+            <tr><th>Tenant index</th><td>${networking.tenantIndex.toLocaleString()}</td></tr>
+            <tr><th>Tenant ranges</th><td>${displayList(tenantRanges)}</td></tr>
+            <tr><th>IP forwarding</th><td>${scalar('forwarding', networking.forwarding) ? 'Enabled' : 'Disabled'}</td></tr>
+            <tr><th>Non-local bind</th><td>${scalar('nonlocal_bind', networking.nonlocalBind) ? 'Enabled' : 'Disabled'}</td></tr>
+            <tr><th>TCP low latency</th><td>${scalar('tcp_low_latency', networking.tcpLowLatency) ? 'Enabled' : 'Disabled'}</td></tr>
+            <tr><th>TCP SYN retries</th><td>${scalar('tcp_syn_retries', networking.tcpSynRetries)}</td></tr>
+            <tr><th>Blackhole maximum TTL</th><td>${scalar(
+              'blackhole_max_ttl_ms', networking.blackholeMaxTtlMs,
+            ).toLocaleString()} ms</td></tr>
+          </tbody>
+        </table></div>
+      </details>
+      <details class="management-diagnostics" ?open=${bypassRows.length > 0}>
+        <summary>Bypass rules · ${bypassRows.length.toLocaleString()}</summary>
+        ${bypassRows.length > 0 ? html`<div class="table network-config-table" tabindex="0">
+          <table class="listener-table" aria-label="Effective interception bypass rules">
+            <thead><tr><th>Source</th><th>Destination</th><th>Port</th></tr></thead>
+            <tbody>${bypassRows.map(row => {
+              const liveIndex = row.kind === 'live'
+                ? networking.bypass.findIndex(rule => rule.id === row.item.id) : -1;
+              const source = row.kind === 'create' ? String(row.operation.fields['source'] ?? '')
+                : scalar(`bypass.[${liveIndex}].source`, row.item.source);
+              const destination = row.kind === 'create'
+                ? String(row.operation.fields['destination'] ?? '')
+                : scalar(`bypass.[${liveIndex}].destination`, row.item.destination);
+              const port = row.kind === 'create' ? Number(row.operation.fields['port'] ?? 0)
+                : scalar(`bypass.[${liveIndex}].port`, row.item.port);
+              return html`<tr><td>${source}</td><td>${destination}</td><td>${port}</td></tr>`;
+            })}</tbody>
+          </table></div>` : html`<div class="metrics-message">No bypass rules are configured.</div>`}
+      </details>
     </section>`;
   }
 
@@ -11382,20 +12109,23 @@ export class SmithproxyApp extends LitElement {
           <div><h3>Interface roles</h3><p>Ordered name and address selectors used by policy matching</p></div>
           <button class="secondary" type="button"
             ?disabled=${!this.snapshot?.settings}
-            @click=${(event: MouseEvent) => this.openSystemDrawer('settings', event.currentTarget as HTMLElement)}>
+            @click=${(event: MouseEvent) => this.openSystemDrawer(
+              'settings', event.currentTarget as HTMLElement, 'interfaces',
+            )}>
             Edit role rules
           </button>
         </div>
         <div class="table network-config-table" tabindex="0">
           <table class="listener-table" aria-label="Configured interface roles">
-            <thead><tr><th>Priority</th><th>Interface name</th><th>Address</th><th>Role</th></tr></thead>
+            <thead><tr><th>Priority</th><th>Description</th><th>Match type</th><th>Match</th><th>Role</th></tr></thead>
             <tbody>
               ${(this.snapshot?.settings?.interfaceRoles ?? []).map((rule, index) => html`<tr>
-                <td>${index + 1}</td><td><code>${rule.interfaceName || 'Any'}</code></td>
-                <td><code>${rule.interfaceAddress || 'Any'}</code></td><td><strong>${rule.role}</strong></td>
+                <td>${index + 1}</td><td>${rule.description || '—'}</td>
+                <td><code>${rule.matchType || 'Incomplete'}</code></td>
+                <td><code>${rule.match || '—'}</code></td><td><strong>${rule.role || '—'}</strong></td>
               </tr>`)}
               ${(this.snapshot?.settings?.interfaceRoles.length ?? 0) === 0 ? html`
-                <tr><td colspan="4">No interface role rules are configured.</td></tr>` : nothing}
+                <tr><td colspan="5">No interface role rules are configured.</td></tr>` : nothing}
             </tbody>
           </table>
         </div>
@@ -11729,7 +12459,7 @@ export class SmithproxyApp extends LitElement {
       this.networkView = 'interfaces';
     } else if (id.startsWith('configuration-refresh')) {
       this.activeSection = 'System';
-      this.systemView = 'backend';
+      this.systemView = 'operations';
     } else if (id.startsWith('configuration')) {
       this.activeSection = 'System';
       this.systemView = 'configuration';
@@ -11981,6 +12711,15 @@ export class SmithproxyApp extends LitElement {
     const draftState = this.draftChangeCount > 0
       ? `${this.draftChangeCount.toLocaleString()} draft change${this.draftChangeCount === 1 ? '' : 's'}`
       : 'No draft changes';
+    const objectCount = snapshot.addresses.length + snapshot.ports.length + snapshot.protocols.length;
+    const authorityCount = snapshot.securityAssets?.certificateAuthorityCount ?? 0;
+    const signatureCount = snapshot.securityAssets
+      ? snapshot.securityAssets.starttlsSignatureCount + snapshot.securityAssets.detectionSignatureCount
+      : 0;
+    const shortcut = (label: string, count: number) => html`
+      <span>${label}</span><span class="dashboard-shortcut-count">
+        ${count.toLocaleString()}
+      </span>`;
     return html`
       <section class="monitor-panel" aria-label="Configuration workspace">
         <div class="runtime-heading">
@@ -11991,16 +12730,15 @@ export class SmithproxyApp extends LitElement {
         </div>
         <div class="dashboard-shortcuts" role="group" aria-label="Configuration shortcuts">
           <button class="secondary" type="button" title="Ordered traffic decisions"
-            @click=${() => open('Policy')}>Policies</button>
-          <button class="secondary" type="button" aria-label="Open objects"
-            title="Addresses, ports, and protocols"
-            @click=${() => open('Objects')}>Objects</button>
+            @click=${() => open('Policy')}>${shortcut('Policies', snapshot.policies.length)}</button>
+          <button class="secondary" type="button" title="Addresses, ports, and protocols"
+            @click=${() => open('Objects')}>${shortcut('Objects', objectCount)}</button>
           <button class="secondary" type="button" title="Inspection, content, and routing behavior"
-            @click=${() => open('Objects', 'profile')}>Profiles</button>
+            @click=${() => open('Objects', 'profile')}>${shortcut('Profiles', snapshot.profiles.length)}</button>
           <button class="secondary" type="button" title="Certificate authorities and trust roots"
-            @click=${() => open('Objects', 'security', 'trust')}>Trust</button>
+            @click=${() => open('Objects', 'security', 'trust')}>${shortcut('Trust', authorityCount)}</button>
           <button class="secondary" type="button" title="STARTTLS and traffic detection rules"
-            @click=${() => open('Objects', 'security', 'signatures')}>Signatures</button>
+            @click=${() => open('Objects', 'security', 'signatures')}>${shortcut('Signatures', signatureCount)}</button>
         </div>
       </section>`;
   }
@@ -12432,10 +13170,6 @@ export class SmithproxyApp extends LitElement {
     const validationIssue = draft ? guiBootstrapConfigurationIssue(draft) : undefined;
     const validationError = validationIssue?.message;
     const valid = draft !== undefined && validationError === undefined;
-    const validEnrollmentToken = /^[0-9a-f]{64}$/u.test(this.enrollmentToken.trim());
-    const validEnrollmentPassword = this.enrollmentPassword.length >= 14 &&
-      this.enrollmentPassword.length <= 1024 &&
-      this.enrollmentPassword === this.enrollmentPasswordConfirmation;
     const textField = (
       field: GuiBootstrapConfigurationField,
       label: string, current: string, update: (next: string) => void, placeholder = '',
@@ -12449,11 +13183,23 @@ export class SmithproxyApp extends LitElement {
           update(input.value);
         }
       }}></label>`;
-    return html`<article class="domain-card job-card" data-system-section="backend">
+    const secondsField = (
+      field: GuiBootstrapConfigurationField,
+      label: string, current: number, update: (next: number) => void,
+    ) => html`<label><span>${label}</span><input type="number" min="1" max="31536000"
+      aria-invalid=${validationIssue?.field === field ? 'true' : 'false'}
+      aria-describedby=${validationIssue?.field === field ? 'gui-configuration-error' : nothing}
+      .value=${String(current)} @input=${(event: Event) => {
+        const input = event.currentTarget;
+        if (input instanceof HTMLInputElement) update(Number(input.value));
+      }}></label>`;
+    return html`<article class="domain-card job-card" data-system-section="gui-service">
       <header>
         <div><h3>GUI service</h3><p>Boot settings published with the Smithproxy configuration archive</p></div>
-        <span class="runtime-state ${value?.state === 'ready' ? 'success' : 'warning'}">
-          ● ${this.guiConfigurationBusy ? 'Loading' : value?.state === 'ready' ? 'Configured' : 'Not configured'}
+        <span class="runtime-state ${value?.state === 'ready' && !value.restartRequired ? 'success' : 'warning'}">
+          ● ${this.guiConfigurationBusy ? 'Loading' : value?.state === 'ready'
+            ? value.restartRequired ? 'Restart pending' : 'Active'
+            : value?.restartRequired ? 'Removal pending restart' : 'Not configured'}
         </span>
       </header>
       ${draft ? html`
@@ -12506,23 +13252,62 @@ export class SmithproxyApp extends LitElement {
                   this.guiConfigurationDraft = {...draft, smithproxy: input.checked ? {
                     apiUrl: 'https://127.0.0.1:55555',
                     caCert: '/run/smithproxy-gui/api-ca.pem',
-                    apiTokenFile: '/run/credentials/smithproxy-gui.api-token',
-                    cliEndpoint: '127.0.0.1:50000',
+                    apiTokenFile: '/run/smithproxy/gui-api.key',
+                    previousApiTokenFile: '/run/smithproxy/gui-api.previous.key',
+                    credentialEnabled: true,
+                    bootstrapFreshnessSeconds: 300,
+                    rotationSeconds: 86400,
+                    overlapSeconds: 3600,
+                    cliSocket: '/run/smithproxy-cli.sock',
                   } : undefined};
                 }}><span>Enable authenticated Smithproxy management and configuration access</span></label>
               ${draft.smithproxy ? html`
+                <label class="gui-config-toggle"><input type="checkbox"
+                  .checked=${draft.smithproxy.credentialEnabled}
+                  @change=${(event: Event) => {
+                    const input = event.currentTarget;
+                    if (input instanceof HTMLInputElement) this.guiConfigurationDraft = {
+                      ...draft, smithproxy: {...draft.smithproxy!, credentialEnabled: input.checked},
+                    };
+                  }}><span>Expose the rotating GUI management credential</span></label>
                 ${textField('smithproxy.apiUrl', 'Smithproxy API URL', draft.smithproxy.apiUrl, next => {
                   this.guiConfigurationDraft = {...draft, smithproxy: {...draft.smithproxy!, apiUrl: next}};
                 }, 'https://127.0.0.1:55555')}
                 ${textField('smithproxy.caCert', 'Smithproxy API CA certificate', draft.smithproxy.caCert, next => {
                   this.guiConfigurationDraft = {...draft, smithproxy: {...draft.smithproxy!, caCert: next}};
                 }, '/run/smithproxy-gui/api-ca.pem')}
-                ${textField('smithproxy.apiTokenFile', 'Boot-time API token file', draft.smithproxy.apiTokenFile, next => {
+                ${textField('smithproxy.apiTokenFile', 'Current GUI API credential file', draft.smithproxy.apiTokenFile, next => {
                   this.guiConfigurationDraft = {...draft, smithproxy: {...draft.smithproxy!, apiTokenFile: next}};
-                }, '/run/credentials/smithproxy-gui.api-token')}
-                ${textField('smithproxy.cliEndpoint', 'CLI broker endpoint', draft.smithproxy.cliEndpoint, next => {
-                  this.guiConfigurationDraft = {...draft, smithproxy: {...draft.smithproxy!, cliEndpoint: next}};
-                }, '127.0.0.1:50000')}
+                }, '/run/smithproxy/gui-api.key')}
+                ${textField('smithproxy.previousApiTokenFile', 'Previous GUI API credential file', draft.smithproxy.previousApiTokenFile, next => {
+                  this.guiConfigurationDraft = {...draft, smithproxy: {...draft.smithproxy!, previousApiTokenFile: next}};
+                }, '/run/smithproxy/gui-api.previous.key')}
+                ${secondsField(
+                  'smithproxy.bootstrapFreshnessSeconds', 'Accepted launcher seed age (seconds)',
+                  draft.smithproxy.bootstrapFreshnessSeconds, next => {
+                    this.guiConfigurationDraft = {
+                      ...draft, smithproxy: {...draft.smithproxy!, bootstrapFreshnessSeconds: next},
+                    };
+                  })}
+                ${secondsField(
+                  'smithproxy.rotationSeconds', 'Credential rotation interval (seconds)',
+                  draft.smithproxy.rotationSeconds, next => {
+                    this.guiConfigurationDraft = {
+                      ...draft, smithproxy: {...draft.smithproxy!, rotationSeconds: next},
+                    };
+                  })}
+                ${secondsField(
+                  'smithproxy.overlapSeconds', 'Previous credential overlap (seconds)',
+                  draft.smithproxy.overlapSeconds, next => {
+                    this.guiConfigurationDraft = {
+                      ...draft, smithproxy: {...draft.smithproxy!, overlapSeconds: next},
+                    };
+                  })}
+                ${textField('smithproxy.cliSocket', 'CLI broker Unix socket', draft.smithproxy.cliSocket, next => {
+                  this.guiConfigurationDraft = {...draft, smithproxy: {...draft.smithproxy!, cliSocket: next}};
+                }, '/run/smithproxy-cli.sock')}
+                <p class="metric-note">Smithproxy Core owns credential generation and rotation. The GUI
+                  only rereads the protected current and previous files during the bounded overlap.</p>
               ` : html`<p>After restart this GUI will not connect to Smithproxy core.</p>`}
             </div>
           </fieldset>
@@ -12536,17 +13321,50 @@ export class SmithproxyApp extends LitElement {
                   const input = event.currentTarget;
                   if (!(input instanceof HTMLInputElement)) return;
                   this.guiConfigurationDraft = {...draft, gateway: input.checked ? {
-                    secretFile: '/run/credentials/smithproxy-gui.gateway',
-                    previousSecretFile: '',
+                    secretFile: '/run/smithproxy/gui-gateway.key',
+                    previousSecretFile: '/run/smithproxy/gui-gateway.previous.key',
+                    credentialEnabled: true,
+                    bootstrapFreshnessSeconds: 300,
+                    rotationSeconds: 86400,
+                    overlapSeconds: 3600,
                   } : undefined};
                 }}><span>Require a trusted frontend gateway for browser access</span></label>
               ${draft.gateway ? html`
+                <label class="gui-config-toggle"><input type="checkbox"
+                  .checked=${draft.gateway.credentialEnabled}
+                  @change=${(event: Event) => {
+                    const input = event.currentTarget;
+                    if (input instanceof HTMLInputElement) this.guiConfigurationDraft = {
+                      ...draft, gateway: {...draft.gateway!, credentialEnabled: input.checked},
+                    };
+                  }}><span>Expose the rotating browser gateway credential</span></label>
                 ${textField('gateway.secretFile', 'Gateway credential file', draft.gateway.secretFile, next => {
                   this.guiConfigurationDraft = {...draft, gateway: {...draft.gateway!, secretFile: next}};
-                }, '/run/credentials/smithproxy-gui.gateway')}
+                }, '/run/smithproxy/gui-gateway.key')}
                 ${textField('gateway.previousSecretFile', 'Previous gateway credential file', draft.gateway.previousSecretFile, next => {
                   this.guiConfigurationDraft = {...draft, gateway: {...draft.gateway!, previousSecretFile: next}};
-                }, 'Optional during rotation')}
+                }, '/run/smithproxy/gui-gateway.previous.key')}
+                ${secondsField(
+                  'gateway.bootstrapFreshnessSeconds', 'Launcher seed freshness (seconds)',
+                  draft.gateway.bootstrapFreshnessSeconds, next => {
+                    this.guiConfigurationDraft = {
+                      ...draft, gateway: {...draft.gateway!, bootstrapFreshnessSeconds: next},
+                    };
+                  })}
+                ${secondsField(
+                  'gateway.rotationSeconds', 'Credential rotation interval (seconds)',
+                  draft.gateway.rotationSeconds, next => {
+                    this.guiConfigurationDraft = {
+                      ...draft, gateway: {...draft.gateway!, rotationSeconds: next},
+                    };
+                  })}
+                ${secondsField(
+                  'gateway.overlapSeconds', 'Previous credential overlap (seconds)',
+                  draft.gateway.overlapSeconds, next => {
+                    this.guiConfigurationDraft = {
+                      ...draft, gateway: {...draft.gateway!, overlapSeconds: next},
+                    };
+                  })}
               ` : html`<p>Direct standalone browser authentication is used on a loopback listener.</p>`}
             </div>
           </fieldset>
@@ -12571,108 +13389,51 @@ export class SmithproxyApp extends LitElement {
         </div>
       ` : html`
         <dl>
+          <dt>Configuration schema</dt><dd>${value?.schemaVersion ?? 'Not configured'}</dd>
           <dt>Running listener</dt><dd>${activeBackend ? backendEndpoint(activeBackend) : 'Not reported'}</dd>
           <dt>Saved startup listener</dt><dd>${savedBackend ? backendEndpoint(savedBackend) : 'Not configured'}
-            ${backendRestartPending ? html` <span class="runtime-state warning">● restart pending</span>` :
+            ${backendRestartPending ? html` <span class="runtime-state warning">● differs from running</span>` :
               activeBackend && savedBackend ? html` <span class="runtime-state success">● active</span>` : nothing}</dd>
           <dt>Frontend assets</dt><dd>${value?.frontend?.assetRoot ?? 'Packaged default'}</dd>
           <dt>Smithproxy API</dt><dd>${value?.smithproxy?.apiUrl ?? 'Not configured'}</dd>
+          <dt>Smithproxy API CA certificate</dt><dd>${value?.smithproxy?.caCert || 'System trust store'}</dd>
           <dt>Saved API credential reference</dt><dd>${value?.smithproxy?.apiTokenFile ?? 'Not configured'}</dd>
-          <dt>API credential this boot</dt><dd>${activeRuntime
-            ? html`<span class="runtime-state ${activeRuntime.smithproxyApiCredentialLoaded ? 'success' : ''}">
-                ● ${activeRuntime.smithproxyApiCredentialLoaded ? 'Loaded' : 'Disabled'}
+          <dt>Current API credential</dt><dd>${activeRuntime
+            ? html`<span class="runtime-state ${activeRuntime.smithproxyApiCredentialLoaded
+              ? 'success' : activeRuntime.smithproxyApiCredentialConfigured ? 'warning' : ''}">
+                ● ${activeRuntime.smithproxyApiCredentialLoaded ? 'Loaded'
+                  : activeRuntime.smithproxyApiCredentialConfigured ? 'Configured, not loaded' : 'Disabled'}
               </span>`
             : 'Not reported'}</dd>
-          <dt>Saved CLI broker</dt><dd>${value?.smithproxy?.cliEndpoint || 'Disabled'}</dd>
+          <dt>Previous API credential</dt><dd>${activeRuntime
+            ? activeRuntime.previousSmithproxyApiCredentialLoaded
+              ? 'Loaded for rotation overlap'
+              : activeRuntime.smithproxyApiCredentialConfigured
+                ? 'No overlap credential loaded' : 'Disabled'
+            : 'Not reported'}</dd>
+          <dt>Saved CLI broker</dt><dd>${value?.smithproxy?.cliSocket || 'Disabled'}</dd>
           <dt>CLI broker this boot</dt><dd>${activeRuntime
             ? activeRuntime.cliBrokerConfigured ? 'Configured' : 'Disabled'
             : 'Not reported'}</dd>
           <dt>Saved browser gateway</dt><dd>${value?.gateway?.secretFile ?? 'Not configured'}</dd>
+          <dt>Saved previous gateway credential</dt><dd>${value?.gateway?.previousSecretFile || 'Not configured'}</dd>
           <dt>Gateway credential this boot</dt><dd>${activeRuntime
-            ? html`<span class="runtime-state ${activeRuntime.browserGatewayCredentialLoaded ? 'success' : ''}">
-                ● ${activeRuntime.browserGatewayCredentialLoaded ? 'Loaded' : 'Disabled'}
+            ? html`<span class="runtime-state ${activeRuntime.browserGatewayCredentialLoaded
+              ? 'success' : activeRuntime.browserGatewayCredentialConfigured ? 'warning' : ''}">
+                ● ${activeRuntime.browserGatewayCredentialLoaded ? 'Loaded'
+                  : activeRuntime.browserGatewayCredentialConfigured ? 'Configured, not loaded' : 'Disabled'}
               </span>`
             : 'Not reported'}</dd>
           <dt>Previous gateway credential</dt><dd>${activeRuntime
-            ? activeRuntime.previousBrowserGatewayCredentialLoaded ? 'Loaded for rotation overlap' : 'Disabled'
+            ? activeRuntime.previousBrowserGatewayCredentialLoaded
+              ? 'Loaded for rotation overlap'
+              : activeRuntime.browserGatewayCredentialConfigured
+                ? 'No overlap credential loaded' : 'Disabled'
             : 'Not reported'}</dd>
-          <dt>Administrators</dt><dd class="administrator-list">${value?.administrators.length
-            ? value.administrators.map(administrator => {
-              const current = administrator === this.gatewaySession?.administrator;
-              const removable = this.gatewaySession?.mode === 'standalone' && !current &&
-                value.administrators.length > 1;
-              const armed = this.administratorRemovalArmed === administrator;
-              return html`<span class="administrator-row">
-                <code>${administrator}</code>${current ? html`<small>current</small>` : nothing}
-                ${removable ? html`<button class=${armed ? 'danger' : 'secondary'} type="button"
-                  ?disabled=${this.administratorRemovalBusy}
-                  @click=${() => {
-                    if (armed) void this.removeGuiAdministrator(administrator);
-                    else {
-                      this.administratorRemovalArmed = administrator;
-                      this.enrollmentError = undefined;
-                      this.enrollmentSuccess = undefined;
-                    }
-                  }}>${armed ? `Confirm remove ${administrator}` : `Remove ${administrator}`}</button>` : nothing}
-              </span>`;
-            }) : 'None configured'}</dd>
-          <dt>Activation</dt><dd>Service settings activate after a controlled restart; administrator changes activate immediately.</dd>
+          <dt>Activation</dt><dd>${value?.restartRequired
+            ? 'Saved startup settings activate after a controlled restart.'
+            : 'The running process was started from this saved GUI configuration.'}</dd>
         </dl>
-        ${this.gatewaySession?.mode === 'standalone' ? html`
-          ${this.administratorEnrollmentOpen ? html`
-            <form class="archive-resource-editor gui-config-editor"
-              @submit=${(event: SubmitEvent) => {
-                event.preventDefault();
-                void this.enrollAdministrator();
-              }}>
-              <label><span>Single-use CLI enrollment token</span>
-                <input type="password" autocomplete="off" spellcheck="false" maxlength="64"
-                  .value=${this.enrollmentToken}
-                  @input=${(event: Event) => {
-                    const input = event.currentTarget;
-                    if (input instanceof HTMLInputElement) this.enrollmentToken = input.value;
-                  }}>
-              </label>
-              <label><span>New administrator password</span>
-                <input type="password" autocomplete="new-password" maxlength="1024"
-                  .value=${this.enrollmentPassword}
-                  @input=${(event: Event) => {
-                    const input = event.currentTarget;
-                    if (input instanceof HTMLInputElement) this.enrollmentPassword = input.value;
-                  }}>
-              </label>
-              <label><span>Confirm password</span>
-                <input type="password" autocomplete="new-password" maxlength="1024"
-                  .value=${this.enrollmentPasswordConfirmation}
-                  @input=${(event: Event) => {
-                    const input = event.currentTarget;
-                    if (input instanceof HTMLInputElement) {
-                      this.enrollmentPasswordConfirmation = input.value;
-                    }
-                  }}>
-              </label>
-              <div class="archive-actions">
-                <button class="primary" type="submit"
-                  ?disabled=${this.enrollmentBusy || !validEnrollmentToken || !validEnrollmentPassword}>
-                  ${this.enrollmentBusy ? 'Publishing…' : 'Add or rotate administrator'}
-                </button>
-                <button class="secondary" type="button" ?disabled=${this.enrollmentBusy}
-                  @click=${() => {
-                    this.administratorEnrollmentOpen = false;
-                    this.enrollmentToken = '';
-                    this.enrollmentPassword = '';
-                    this.enrollmentPasswordConfirmation = '';
-                    this.enrollmentError = undefined;
-                  }}>Cancel</button>
-              </div>
-            </form>
-            <div class="privacy-note">
-              Generate the token in a privilege-15 Smithproxy CLI session. The token selects the administrator name,
-              expires after ten minutes, and is consumed once. A new name adds an administrator; an existing name
-              rotates its password. Only a salted verifier is published to CFtar.
-            </div>
-          ` : nothing}
-        ` : nothing}
         <div class="archive-actions">
           <button class="primary" type="button"
             ?disabled=${this.guiConfigurationBusy || !this.configSaveAvailable || !this.archiveInventory}
@@ -12681,27 +13442,240 @@ export class SmithproxyApp extends LitElement {
           </button>
           <button class="secondary" type="button" ?disabled=${this.guiConfigurationBusy}
             @click=${() => { void this.loadGuiConfiguration(); }}>Refresh</button>
-          ${this.gatewaySession?.mode === 'standalone' ? html`
-            <button class="secondary" type="button"
-              title=${value?.state === 'ready'
-                ? 'Use a single-use privilege-15 CLI token to add or rotate an administrator.'
-                : 'Create GUI startup settings before enrolling the first administrator.'}
-              ?disabled=${this.guiConfigurationBusy || this.administratorEnrollmentOpen ||
-                value?.state !== 'ready'}
-              @click=${() => {
-                this.administratorEnrollmentOpen = true;
-                this.enrollmentError = undefined;
-                this.enrollmentSuccess = undefined;
-              }}>Add or rotate administrator</button>
-          ` : nothing}
         </div>
       `}
-      ${this.enrollmentError ? html`
-        <div class="metrics-message danger" role="alert">${this.enrollmentError}</div>` : nothing}
-      ${this.enrollmentSuccess ? html`
-        <div class="metrics-message success" role="status">${this.enrollmentSuccess}</div>` : nothing}
       ${this.guiConfigurationError ? html`
         <div class="metrics-message danger" role="alert">${this.guiConfigurationError}</div>` : nothing}
+    </article>`;
+  }
+
+  private renderAdministratorCard() {
+    const inventory = this.administratorInventory;
+    const editor = this.administratorEditor;
+    const keysEditor = this.administratorKeysEditor;
+    const enabledCount = inventory?.administrators.filter(item => item.enabled).length ?? 0;
+    const editorNameValid = editor !== undefined &&
+      /^[A-Za-z0-9._@-]{1,64}$/u.test(editor.name.trim());
+    const editorPasswordLengthInvalid = editor !== undefined && editor.password.length > 0 &&
+      (editor.password.length < 14 || editor.password.length > 1024);
+    const editorPasswordValid = editor !== undefined && editor.password.length >= 14 &&
+      editor.password.length <= 1024 && editor.password === editor.confirmation;
+    const editorConfirmationMismatch = editor !== undefined && editor.confirmation.length > 0 &&
+      editor.password !== editor.confirmation;
+    const inventoryUnavailableMessage = this.gatewaySession?.authenticated === true
+      ? 'Administrator inventory is unavailable from the authenticated Core admin API.'
+      : 'Administrator inventory is unavailable until configuration access is verified.';
+    return html`<article class="domain-card job-card" data-system-section="administrators">
+      <header>
+        <div><h3>Administrators</h3>
+          <p>Core-owned management identities from <code>admin.cfg</code></p></div>
+        <span class="runtime-state ${inventory && enabledCount > 0 ? 'success' : 'warning'}">
+          ● ${this.administratorInventoryBusy ? 'Loading' : inventory
+            ? `${enabledCount} enabled` : 'Unavailable'}
+        </span>
+      </header>
+      ${editor ? html`
+        <form class="archive-resource-editor gui-config-editor"
+          @submit=${(event: SubmitEvent) => {
+            event.preventDefault();
+            void this.saveAdministratorEditor();
+          }}>
+          <label><span>Administrator name</span>
+            <input type="text" autocomplete="username" maxlength="64"
+              aria-invalid=${editor.name.length > 0 && !editorNameValid ? 'true' : 'false'}
+              aria-describedby="administrator-name-help"
+              ?readonly=${editor.mode === 'password'} .value=${editor.name}
+              @input=${(event: Event) => {
+                const input = event.currentTarget;
+                if (input instanceof HTMLInputElement) {
+                  this.administratorEditor = {...editor, name: input.value};
+                }
+              }}>
+            <small id="administrator-name-help">Use 1 to 64 letters, digits, dots, underscores, hyphens, or @.</small>
+          </label>
+          <label><span>${editor.mode === 'create' ? 'Password' : 'New password'}</span>
+            <input type="password" autocomplete="new-password" maxlength="1024"
+              aria-invalid=${editorPasswordLengthInvalid ? 'true' : 'false'}
+              aria-describedby="administrator-password-help"
+              .value=${editor.password}
+              @input=${(event: Event) => {
+                const input = event.currentTarget;
+                if (input instanceof HTMLInputElement) {
+                  this.administratorEditor = {...editor, password: input.value};
+                }
+              }}>
+          </label>
+          <label><span>Confirm password</span>
+            <input type="password" autocomplete="new-password" maxlength="1024"
+              aria-invalid=${editorConfirmationMismatch ? 'true' : 'false'}
+              aria-describedby=${editorConfirmationMismatch ? 'administrator-confirmation-error' : nothing}
+              .value=${editor.confirmation}
+              @input=${(event: Event) => {
+                const input = event.currentTarget;
+                if (input instanceof HTMLInputElement) {
+                  this.administratorEditor = {...editor, confirmation: input.value};
+                }
+              }}>
+          </label>
+          ${editorConfirmationMismatch ? html`
+            <p id="administrator-confirmation-error" class="metrics-message danger" role="alert">
+              Passwords do not match.
+            </p>` : nothing}
+          <p id="administrator-password-help" class="metric-note">Passwords require 14 to 1024 characters.
+            Smithproxy Core hashes and
+            publishes the verifier. This authenticated management action never exposes the verifier
+            or lets the GUI write <code>admin.cfg</code>.</p>
+          <div class="archive-actions">
+            <button class="primary" type="submit"
+              ?disabled=${this.administratorInventoryBusy || !editorNameValid ||
+                !editorPasswordValid}>
+              ${editor.mode === 'create' ? 'Create administrator' : 'Change password'}
+            </button>
+            <button class="secondary" type="button"
+              ?disabled=${this.administratorInventoryBusy}
+              @click=${() => { this.administratorEditor = undefined; }}>Cancel</button>
+          </div>
+        </form>
+      ` : keysEditor ? html`
+        <form class="archive-resource-editor gui-config-editor"
+          @submit=${(event: SubmitEvent) => {
+            event.preventDefault();
+            void this.saveAdministratorKeys();
+          }}>
+          <label><span>Administrator</span>
+            <input type="text" readonly .value=${keysEditor.name}>
+          </label>
+          <label><span>SSH authorized keys</span>
+            <textarea rows="8" spellcheck="false" autocomplete="off"
+              aria-describedby="administrator-keys-help"
+              .value=${keysEditor.authorizedKeys}
+              @input=${(event: Event) => {
+                const input = event.currentTarget;
+                if (input instanceof HTMLTextAreaElement) {
+                  this.administratorKeysEditor = {
+                    ...keysEditor, authorizedKeys: input.value,
+                  };
+                }
+              }}></textarea>
+            <small id="administrator-keys-help">One OpenSSH public key per line, including an optional comment.
+              At most 32 keys are accepted. Saving replaces the complete list.</small>
+          </label>
+          <div class="archive-actions">
+            <button class="primary" type="submit"
+              ?disabled=${this.administratorInventoryBusy}>Save SSH keys</button>
+            <button class="secondary" type="button"
+              ?disabled=${this.administratorInventoryBusy}
+              @click=${() => { this.administratorKeysEditor = undefined; }}>Cancel</button>
+          </div>
+        </form>
+      ` : html`
+        ${inventory && inventory.administrators.length > 0 ? html`
+          <div class="administrator-list" role="list" aria-label="Configured administrators">
+          ${inventory.administrators.map(administrator => {
+            const current = administrator.name === this.gatewaySession?.administrator;
+            const finalEnabled = administrator.enabled && enabledCount === 1;
+            const stateChangeProtected = current || finalEnabled;
+            const protectionDetail = current
+              ? 'Sign in as a different administrator before changing this account state.'
+              : finalEnabled
+                ? 'Create or enable another administrator before changing the final enabled account.'
+                : nothing;
+            const disableKey = `disable:${administrator.name}`;
+            const removeKey = `remove:${administrator.name}`;
+            const passwordAuthenticationKey =
+              `password-authentication:${administrator.name}`;
+            return html`<span class="administrator-row" role="listitem">
+              <code>${administrator.name}</code>
+              <span class="runtime-state ${administrator.enabled ? 'success' : 'warning'}">
+                ● ${administrator.enabled ? 'Enabled' : 'Disabled'}
+              </span>
+              <small>${administrator.passwordAuthentication
+                ? 'password login enabled' : 'key-only login'} ·
+                ${administrator.authorizedKeys.length} SSH
+                ${administrator.authorizedKeys.length === 1 ? 'key' : 'keys'}</small>
+              ${current ? html`<small>current session · protected from lockout</small>` : nothing}
+              ${!current && finalEnabled ? html`
+                <small>final enabled identity · protected from lockout</small>` : nothing}
+              <button class="secondary" type="button"
+                aria-label=${`Change password for ${administrator.name}`}
+                ?disabled=${this.administratorInventoryBusy}
+                @click=${() => this.beginAdministratorEditor('password', administrator.name)}>
+                Change password
+              </button>
+              <button class="secondary" type="button"
+                aria-label=${`Edit SSH keys for ${administrator.name}`}
+                ?disabled=${this.administratorInventoryBusy}
+                @click=${() => this.beginAdministratorKeysEditor(administrator)}>
+                Edit SSH keys
+              </button>
+              <button
+                class=${this.administratorActionArmed === passwordAuthenticationKey
+                  ? 'danger' : 'secondary'}
+                type="button"
+                aria-label=${administrator.passwordAuthentication
+                  ? this.administratorActionArmed === passwordAuthenticationKey
+                    ? `Confirm disable password login for ${administrator.name}`
+                    : `Disable password login for ${administrator.name}`
+                  : `Enable password login for ${administrator.name}`}
+                ?disabled=${this.administratorInventoryBusy ||
+                  (administrator.passwordAuthentication && administrator.authorizedKeys.length === 0)}
+                title=${administrator.passwordAuthentication && administrator.authorizedKeys.length === 0
+                  ? 'Add at least one SSH key before disabling password login.' : nothing}
+                @click=${() => {
+                  void this.setCoreAdministratorPasswordAuthentication(
+                    administrator.name, !administrator.passwordAuthentication);
+                }}>
+                ${administrator.passwordAuthentication
+                  ? this.administratorActionArmed === passwordAuthenticationKey
+                    ? 'Confirm key-only' : 'Use keys only'
+                  : 'Enable password login'}
+              </button>
+              <button class=${this.administratorActionArmed === disableKey ? 'danger' : 'secondary'}
+                aria-label=${administrator.enabled
+                  ? this.administratorActionArmed === disableKey
+                    ? `Confirm disable ${administrator.name}`
+                    : `Disable ${administrator.name}`
+                  : `Enable ${administrator.name}`}
+                title=${protectionDetail}
+                type="button" ?disabled=${this.administratorInventoryBusy || stateChangeProtected}
+                @click=${() => {
+                  void this.setCoreAdministratorEnabled(administrator.name, !administrator.enabled);
+                }}>${administrator.enabled
+                  ? this.administratorActionArmed === disableKey ? 'Confirm disable' : 'Disable'
+                  : 'Enable'}</button>
+              <button class=${this.administratorActionArmed === removeKey ? 'danger' : 'secondary'}
+                aria-label=${this.administratorActionArmed === removeKey
+                  ? `Confirm remove ${administrator.name}`
+                  : `Remove ${administrator.name}`}
+                title=${protectionDetail}
+                type="button" ?disabled=${this.administratorInventoryBusy || stateChangeProtected}
+                @click=${() => { void this.removeCoreAdministrator(administrator.name); }}>
+                ${this.administratorActionArmed === removeKey ? 'Confirm remove' : 'Remove'}
+              </button>
+            </span>`;
+          })}
+          </div>
+        ` : inventory ? html`
+          <p>Core returned no persistent administrators. Restore or bootstrap
+            <code>admin.cfg</code> before using administrator management.</p>
+        ` : html`<p>${inventoryUnavailableMessage}</p>`}
+        ${inventory && inventory.administrators.length > 0 ? html`
+          <p class="metric-note"><strong>Adding an administrator</strong> is authorized by your current
+            signed-in session.</p>` : nothing}
+        <div class="archive-actions">
+          <button class="primary" type="button"
+            ?disabled=${this.administratorInventoryBusy || !inventory ||
+              this.gatewaySession?.authenticated !== true}
+            @click=${() => this.beginAdministratorEditor('create')}>Add administrator</button>
+          <button class="secondary" type="button"
+            ?disabled=${this.administratorInventoryBusy || this.gatewaySession?.authenticated !== true}
+            @click=${() => { void this.loadAdministratorInventory(); }}>Refresh</button>
+        </div>
+      `}
+      ${this.administratorError ? html`
+        <div class="metrics-message danger" role="alert">${this.administratorError}</div>` : nothing}
+      ${this.administratorSuccess ? html`
+        <div class="metrics-message success" role="status">${this.administratorSuccess}</div>` : nothing}
     </article>`;
   }
 
@@ -12734,24 +13708,12 @@ export class SmithproxyApp extends LitElement {
     const pendingConfiguration =
       (this.systemView === 'settings' && this.draftObjects.has('settings:settings')) ||
       (this.systemView === 'captures' && this.draftObjects.has('captures:captures'));
-    const systemDescription = this.systemView === 'configuration'
-      ? 'Save, download, validate, and restore the startup configuration'
-      : this.systemView === 'settings'
-        ? 'Listener, access, TLS, logging, and service behavior'
-        : this.systemView === 'captures'
-          ? 'Review and control local and remote traffic capture'
-          : this.systemView === 'backend'
-            ? 'Management access, webhook integrations, background operations, and diagnostics'
-            : 'Choose how this management interface looks';
+    const systemPresentation = systemViewPresentation[this.systemView];
     return html`
       <div class="content dashboard" tabindex="0">
         <div class="section-head">
-          <div><h2>${this.systemView === 'configuration' ? 'Startup configuration & backups' :
-            this.systemView === 'settings' ? 'System settings' :
-            this.systemView === 'captures' ? 'Traffic captures' :
-            this.systemView === 'backend' ? 'Access & integrations' :
-            'Appearance'}</h2>
-            <p>${systemDescription}</p></div>
+          <div><h2>${systemPresentation.title}</h2>
+            <p>${systemPresentation.description}</p></div>
         </div>
         ${pendingConfiguration ? html`<div class="scope-note" role="status">
           Pending draft values are shown in these cards. Running configuration remains unchanged until you commit the draft.
@@ -12774,6 +13736,9 @@ export class SmithproxyApp extends LitElement {
               <p class="metric-note">
                 Save the running revision to startup configuration from the configuration controls in the top bar.
               </p>
+            ` : nothing}
+            ${this.configSaveError ? html`
+              <div class="metrics-message danger" role="alert">${this.configSaveError}</div>
             ` : nothing}
           </article>
           ${(this.snapshot?.unmappedSections.length || this.snapshot?.unmappedPaths.length) ? html`
@@ -12935,7 +13900,8 @@ export class SmithproxyApp extends LitElement {
             ` : nothing}
           </article>
           ${this.renderGuiConfigurationCard()}
-          <article class="domain-card" data-system-section="backend">
+          ${this.renderAdministratorCard()}
+          <article class="domain-card" data-system-section="gui-service">
             <header><div><h3>Smithproxy connection</h3><p>Authenticated management link</p></div></header>
             <dl>
               <dt>Status</dt><dd>${displayState(this.systemStatus.smithproxy)}</dd>
@@ -12951,7 +13917,7 @@ export class SmithproxyApp extends LitElement {
               Changes apply to Smithproxy automatically.
             </p>
           </article>
-          <details class="domain-card management-diagnostics" data-system-section="backend">
+          <details class="domain-card management-diagnostics" data-system-section="operations">
             <summary>
               <div><h3>Management diagnostics</h3><p>Event delivery, GUI core, capability, trust, and gateway internals</p></div>
               <span class="runtime-state ${this.capabilityBootstrapState === 'ready' && gateway.tone !== 'danger'
@@ -13028,7 +13994,7 @@ export class SmithproxyApp extends LitElement {
               </article>
             </div>
           </details>
-          <article class="domain-card job-card" data-system-section="backend">
+          <article class="domain-card job-card" data-system-section="operations">
             <header>
               <div><h3>Background operations</h3><p>Recent management work that may take time to complete</p></div>
               <span class="runtime-state ${this.jobsError ? 'danger' : this.jobsAvailable ? 'success' : 'warning'}">
@@ -13125,7 +14091,10 @@ export class SmithproxyApp extends LitElement {
                   )}>Open administration settings</button>
               </header>
               <dl>
-                <dt>CLI port / password</dt><dd>${setting('cli.port', settings.auxiliary.cliPort)} / ${settings.auxiliary.cliPasswordConfigured ? 'Configured' : 'Not configured'}</dd>
+                <dt>SSH CLI</dt><dd>${setting('cli.ssh.enabled', settings.auxiliary.cliSshEnabled)
+                  ? html`<code>${setting('cli.ssh.address', settings.auxiliary.cliSshAddress)}:${setting('cli.ssh.port', settings.auxiliary.cliSshPort)}</code>`
+                  : 'Disabled'}</dd>
+                <dt>SSH bind interface</dt><dd><code>${setting('cli.ssh.bind_interface', settings.auxiliary.cliSshBindInterface) || 'Not configured'}</code></dd>
                 <dt>Administration group</dt><dd><code>${settings.auxiliary.adminGroup || 'Not configured'}</code></dd>
               </dl>
             </article>
@@ -13189,7 +14158,7 @@ export class SmithproxyApp extends LitElement {
                 <dt>Neighbor cache</dt><dd>${setting('tuning.nbr_cache_size', settings.auxiliary.tuning.neighborCacheSize).toLocaleString()} entries</dd>
               </dl>
             </article>
-            <article class="domain-card" data-system-section="backend">
+            <article class="domain-card" data-system-section="administrators">
               <header><div><h3>Management access</h3><p>Listener exposure and authentication posture</p></div>
                 <button class="secondary" type="button"
                   @click=${(event: Event) => this.openSystemDrawer(
@@ -13209,7 +14178,7 @@ export class SmithproxyApp extends LitElement {
                 <dt>PAM login</dt><dd>${setting('http_api.pam_login', settings.httpApi.pamLogin) ? 'Enabled' : 'Disabled'}</dd>
               </dl>
             </article>
-            <article class="domain-card" data-system-section="backend">
+            <article class="domain-card" data-system-section="integrations">
               <header><div><h3>Webhook posture</h3><p>Destinations, identity, and delivery behavior</p></div>
                 <button class="secondary" type="button"
                   @click=${(event: Event) => this.openSystemDrawer(
@@ -13243,7 +14212,9 @@ export class SmithproxyApp extends LitElement {
                 </summary>
                 <div class="diagnostic-content">
                   <div class="diagnostic-actions">${this.renderPendingBadge('settings', 'settings')}
-                    <button class="secondary" type="button" @click=${(event: Event) => this.openSystemDrawer('settings', event.currentTarget as HTMLElement)}>Edit debug settings</button>
+                    <button class="secondary" type="button" @click=${(event: Event) => this.openSystemDrawer(
+                      'settings', event.currentTarget as HTMLElement, 'debug',
+                    )}>Edit debug settings</button>
                   </div>
                   <dl>
                     <dt>Payload CRC</dt><dd>${debugSetting('log_data_crc', debug.logDataCrc) ? 'Enabled' : 'Disabled'}</dd>
@@ -15298,52 +16269,66 @@ export class SmithproxyApp extends LitElement {
     if (!networking) return html`<div class="metrics-message">Network interception is not configured.</div>`;
     const scalar = <T extends ConfigScalar>(path: string, fallback: T): T =>
       this.persistentValue(`networking.${path}`, fallback);
-    const list = <T extends string | number>(path: string, fallback: ReadonlyArray<T>): ReadonlyArray<T> =>
-      this.persistentListValue(`networking.${path}`, fallback, typeof fallback[0] === 'number' ? 'number' : 'string') as T[];
+    const list = <T extends string | number>(
+      path: string, fallback: ReadonlyArray<T>, itemType: 'string' | 'number',
+    ): ReadonlyArray<T> => this.persistentListValue(
+      `networking.${path}`, fallback, itemType,
+    );
+    const locked = (path: string): boolean => this.originReadOnly(`networking.${path}`, false);
     const booleanField = (path: string, id: string, label: string, fallback: boolean) => html`
-      <label for="networking-${id}">${label}</label><select id="networking-${id}">
+      <label for="networking-${id}">${label}</label><select id="networking-${id}"
+        ?disabled=${locked(path)}>
         <option value="true" ?selected=${scalar(path, fallback)}>Enabled</option>
         <option value="false" ?selected=${!scalar(path, fallback)}>Disabled</option>
       </select>`;
     const numberField = (path: string, id: string, label: string, fallback: number,
       minimum: number, maximum: number) => html`
       <label for="networking-${id}">${label}</label><input id="networking-${id}" type="number"
-        min=${String(minimum)} max=${String(maximum)} step="1" .value=${String(scalar(path, fallback))} />`;
+        min=${String(minimum)} max=${String(maximum)} step="1" .value=${String(scalar(path, fallback))}
+        .readOnly=${locked(path)} />`;
     const chooseInterfaceSelector = (selector: '*' | '+' | '-') => {
       this.setNetworkingList('interfaces', [selector]);
     };
     return html`<div class="editor-stack">
       <fieldset class="editor-group"><legend>Firewall ownership</legend>
-        <p>Chooses the Networkd service identity and where its hooks sit relative to existing host rules.
-          Identity changes are published atomically but activate only after a controlled restart.</p>
+        <p>Chooses the Networkd service identity and where its hooks sit relative to existing host rules.</p>
+        <div class="scope-note">Identity changes are validated and saved with the rest of the configuration.
+          Apply them during a controlled Networkd restart so the old owned state can be released cleanly.</div>
         <div class="form-grid">
           <label for="networking-table">Table name</label><input id="networking-table" maxlength="40"
-            .value=${scalar('table', networking.table)} />
+            .value=${scalar('table', networking.table)} .readOnly=${locked('table')} />
           <label for="networking-control-socket">Control socket override</label>
           <span><input id="networking-control-socket" maxlength="4096"
               placeholder="Packaged tenant default"
-              .value=${scalar('control_socket', networking.controlSocket)} />
-            <small class="muted">Use an absolute path, or clear it to restore Networkd's tenant-derived default.</small></span>
-          ${numberField('tenant_index', 'tenant-index', 'Tenant index', networking.tenantIndex, 0, 65534)}
+              .value=${scalar('control_socket', networking.controlSocket)}
+              .readOnly=${locked('control_socket')} />
+            <small class="muted">Packaged deployments derive this path from the tenant identity.</small></span>
+          <label for="networking-tenant-index">Tenant index</label>
+          <input id="networking-tenant-index" type="number" min="0" max="65534" step="1"
+            .value=${String(scalar('tenant_index', networking.tenantIndex))}
+            .readOnly=${locked('tenant_index')} />
           <span class="form-label">Tenant ranges</span>
           <div>${this.renderNetworkingList('tenant-ranges', 'Tenant ranges',
-            list('tenant_ranges', networking.tenantRanges))}
-            <small class="muted">Non-default tenants require at least one IPv4 or IPv6 CIDR.
-              For tenant 0, clearing every range restores Networkd's implicit all-address range.</small>
+            list('tenant_ranges', networking.tenantRanges, 'string'), locked('tenant_ranges'))}
+            <small class="muted">Use explicit IPv4 or IPv6 CIDR ranges for non-default tenants.</small>
           </div>
-          <label for="networking-placement">Rule placement</label><select id="networking-placement">
+          <label for="networking-placement">Rule placement</label><select id="networking-placement"
+            ?disabled=${locked('placement')}>
             <option value="before" ?selected=${scalar('placement', networking.placement) === 'before'}>Before existing rules</option>
             <option value="after" ?selected=${scalar('placement', networking.placement) === 'after'}>After existing rules</option>
           </select>
           <span class="form-label">Interface selectors</span>
           <div>${this.renderNetworkingList('interfaces', 'Interface selectors',
-            list('interfaces', networking.interfaces))}
+            list('interfaces', networking.interfaces, 'string'), locked('interfaces'))}
             <span class="inline-actions section">
               <button class="secondary" type="button" data-edit-control="true"
+                ?disabled=${locked('interfaces')}
                 @click=${() => chooseInterfaceSelector('-')}>Internal routes (−)</button>
               <button class="secondary" type="button" data-edit-control="true"
+                ?disabled=${locked('interfaces')}
                 @click=${() => chooseInterfaceSelector('+')}>Default routes (+)</button>
               <button class="secondary" type="button" data-edit-control="true"
+                ?disabled=${locked('interfaces')}
                 @click=${() => chooseInterfaceSelector('*')}>All addressed (*)</button>
             </span>
             <small class="muted">A topology selector stands alone. Otherwise add each explicit interface separately.
@@ -15357,16 +16342,20 @@ export class SmithproxyApp extends LitElement {
           ${booleanField('udp_all', 'udp-all', 'Intercept all UDP', networking.udpAll)}
           ${booleanField('ipv6_udp', 'ipv6-udp', 'Intercept IPv6 UDP', networking.ipv6Udp)}
           <span class="form-label">Plain TCP ports</span>
-          ${this.renderNetworkingList('tcp-ports', 'Plain TCP ports', list('tcp_ports', networking.tcpPorts))}
+          ${this.renderNetworkingList('tcp-ports', 'Plain TCP ports',
+            list('tcp_ports', networking.tcpPorts, 'number'), locked('tcp_ports'))}
           <span class="form-label">TLS ports</span>
-          ${this.renderNetworkingList('tls-ports', 'TLS ports', list('tls_ports', networking.tlsPorts))}
+          ${this.renderNetworkingList('tls-ports', 'TLS ports',
+            list('tls_ports', networking.tlsPorts, 'number'), locked('tls_ports'))}
           <span class="form-label">UDP ports</span>
-          ${this.renderNetworkingList('udp-ports', 'UDP ports', list('udp_ports', networking.udpPorts))}
+          ${this.renderNetworkingList('udp-ports', 'UDP ports',
+            list('udp_ports', networking.udpPorts, 'number'), locked('udp_ports'))}
           <span class="form-label">DTLS ports</span>
-          ${this.renderNetworkingList('dtls-ports', 'DTLS ports', list('dtls_ports', networking.dtlsPorts))}
+          ${this.renderNetworkingList('dtls-ports', 'DTLS ports',
+            list('dtls_ports', networking.dtlsPorts, 'number'), locked('dtls_ports'))}
           <span class="form-label">Dropped UDP ports</span>
           ${this.renderNetworkingList('drop-udp-ports', 'Dropped UDP ports',
-            list('drop_udp_ports', networking.dropUdpPorts))}
+            list('drop_udp_ports', networking.dropUdpPorts, 'number'), locked('drop_udp_ports'))}
         </div>
       </fieldset>
       <fieldset class="editor-group"><legend>Redirect targets and exemptions</legend><div class="form-grid">
@@ -15375,12 +16364,13 @@ export class SmithproxyApp extends LitElement {
         ${numberField('redirect_dns_port', 'redirect-dns-port', 'DNS proxy port', networking.redirectDnsPort, 1, 65535)}
         <span class="form-label">Exempt user IDs</span>
         ${this.renderNetworkingList('redirect-exempt-uids', 'Exempt user IDs',
-          list('redirect_exempt_uids', networking.redirectExemptUids))}
+          list('redirect_exempt_uids', networking.redirectExemptUids, 'number'),
+          locked('redirect_exempt_uids'))}
         ${booleanField('redirect_exempt_lan', 'redirect-exempt-lan', 'Exempt local networks', networking.redirectExemptLan)}
       </div></fieldset>
       <fieldset class="editor-group"><legend>Routing and host tuning</legend>
         <p>Ownership switches deliberately separate Smithproxy-managed state from externally managed hosts.
-          Changing routing ownership, table identity, priority, mark, or mask requires a controlled Networkd restart.</p>
+          Core validates conflicts before Networkd replaces the owned routing and firewall state.</p>
         <div class="form-grid">
           ${booleanField('manage_routing', 'manage-routing', 'Manage policy routing', networking.manageRouting)}
           ${booleanField('manage_sysctls', 'manage-sysctls', 'Manage kernel settings', networking.manageSysctls)}
@@ -15477,7 +16467,9 @@ export class SmithproxyApp extends LitElement {
     const writeOnlyPaths: ReadonlyMap<string, string> = new Map([
       ['payload-directory', 'settings.write_payload_dir'], ['log-file', 'settings.log_file'],
       ['tls-key-log-file', 'settings.sslkeylog_file'], ['syslog-server', 'settings.syslog_server'],
-      ['cli-password', 'settings.cli.enable_password'], ['certificates-path', 'settings.certs_path'],
+      ['certificates-path', 'settings.certs_path'],
+      ['cli-ssh-address', 'settings.cli.ssh.address'],
+      ['cli-ssh-bind-interface', 'settings.cli.ssh.bind_interface'],
       ['certificate-password', 'settings.certs_ca_key_password'],
       ['certificate-transparency-log', 'settings.certs_ctlog'],
       ['custom-certificate-fallback-directory', 'settings.custom_cert_fallback_dir'],
@@ -15497,7 +16489,8 @@ export class SmithproxyApp extends LitElement {
     const currentTextValues: ReadonlyMap<string, string> = new Map([
       ['payload-directory', settings.logging.payloadDirectory], ['log-file', settings.logging.file],
       ['tls-key-log-file', settings.logging.sslKeyFile], ['syslog-server', settings.logging.syslogServer],
-      ['cli-password', settings.auxiliary.cliPassword],
+      ['cli-ssh-address', settings.auxiliary.cliSshAddress],
+      ['cli-ssh-bind-interface', settings.auxiliary.cliSshBindInterface],
       ['certificates-path', settings.auxiliary.certificatesPath],
       ['certificate-password', settings.auxiliary.certificatePassword],
       ['certificate-transparency-log', settings.auxiliary.certificateTransparencyLog],
@@ -15526,7 +16519,8 @@ export class SmithproxyApp extends LitElement {
       const [minimum, maximum] = workerLimits.get(id)!;
       return html`<label for="settings-worker-${id}">${label}</label>
         <input id="settings-worker-${id}" type="number" min=${String(minimum)} max=${String(maximum)}
-          .value=${String(scalar(workerPaths.get(id)!, value))} .readOnly=${locked(workerPaths.get(id)!)} />`;
+          .value=${String(scalar(workerPaths.get(id)!, value))} .readOnly=${locked(workerPaths.get(id)!)}
+          @input=${() => this.touchedSettingsWorkers.add(id)} />`;
     };
     const numericField = (
       id: string, label: string, value: number, minimum: number, maximum: number,
@@ -15551,9 +16545,10 @@ export class SmithproxyApp extends LitElement {
           placeholder="Empty" autocomplete="off" .readOnly=${fieldLocked} />
     `;
     };
-    const missingGroups = [
+    const missingGroups: string[] = [
       'cli', 'web_rating', 'admin', 'tuning', 'socks', 'http_connect', 'http_api', 'webhook',
     ].filter(group => !settings.presentGroups.includes(group as (typeof settings.presentGroups)[number]));
+    if (!settings.presentGroups.includes('cli.ssh')) missingGroups.push('cli.ssh');
     const interfaceRoleRows = this.interfaceRoleRows();
     const interfaceRoleStructural = this.collectionTransactionsAvailable('settings.interfaces');
     const apiKeys = this.settingsApiKeyDraft ??
@@ -15572,6 +16567,16 @@ export class SmithproxyApp extends LitElement {
         Defaults are shown for absent settings groups. Saving any of their fields creates the group
         atomically with the change: ${missingGroups.join(', ')}.
       </div>` : nothing}
+      <nav class="settings-section-nav" aria-label="System settings sections">
+        <span>Jump to</span>
+        ${settingsEditorSections
+          .filter(section => section.group !== 'debug' || this.snapshot?.debug)
+          .map(section => html`
+          <button type="button" @click=${() => this.scrollToSettingsGroup(section.group)}>
+            ${section.label}
+          </button>
+          `)}
+      </nav>
       <div class="form-grid wide-form-grid">
         <fieldset class="editor-group" data-settings-group="interfaces">
           <legend>Interface roles</legend>
@@ -15580,23 +16585,32 @@ export class SmithproxyApp extends LitElement {
             const liveIndex = row.kind === 'live' ? row.configIndex : -1;
             const rule = row.kind === 'live' ? row.item : {
               id: row.id,
-              interfaceName: String(row.operation.fields['match.if_name'] ?? ''),
-              interfaceAddress: String(row.operation.fields['match.if_address'] ?? ''),
+              description: String(row.operation.fields['description'] ?? ''),
+              matchType: String(row.operation.fields['match_type'] ?? '') as InterfaceRoleRule['matchType'],
+              match: String(row.operation.fields['match'] ?? ''),
               role: String(row.operation.fields['role'] ?? ''),
             };
             const base = `settings.interfaces.[${liveIndex}]`;
             const pending = row.kind === 'create';
             return html`<div class="form-grid">
-              <label for="settings-interface-role-${rowIndex}-name">Interface name</label>
-              <input id=${pending ? nothing : `settings-interface-role-${liveIndex}-name`} maxlength="128"
-                .value=${pending ? rule.interfaceName : scalar(`${base}.match.if_name`, rule.interfaceName)}
-                .readOnly=${pending || locked(`${base}.match.if_name`)}
-                placeholder=${rule.interfaceName ? 'Exact interface name' : 'Not configured'} />
-              <label for="settings-interface-role-${rowIndex}-address">Interface address</label>
-              <input id=${pending ? nothing : `settings-interface-role-${liveIndex}-address`} maxlength="128"
-                .value=${pending ? rule.interfaceAddress : scalar(`${base}.match.if_address`, rule.interfaceAddress)}
-                .readOnly=${pending || locked(`${base}.match.if_address`)}
-                placeholder=${rule.interfaceAddress ? 'Address or CIDR' : 'Not configured'} />
+              <label for="settings-interface-role-${rowIndex}-description">Description</label>
+              <input id=${pending ? nothing : `settings-interface-role-${liveIndex}-description`} maxlength="128"
+                .value=${pending ? rule.description : scalar(`${base}.description`, rule.description)}
+                .readOnly=${pending || locked(`${base}.description`)}
+                placeholder="Optional administrator note" />
+              <label for="settings-interface-role-${rowIndex}-match-type">Match type</label>
+              <select id=${pending ? nothing : `settings-interface-role-${liveIndex}-match-type`}
+                .value=${pending ? rule.matchType : scalar(`${base}.match_type`, rule.matchType)}
+                ?disabled=${pending || locked(`${base}.match_type`)}>
+                <option value="">Incomplete</option>
+                <option value="if_name">Interface name</option>
+                <option value="if_address">Interface address</option>
+              </select>
+              <label for="settings-interface-role-${rowIndex}-match">Match</label>
+              <input id=${pending ? nothing : `settings-interface-role-${liveIndex}-match`} maxlength="128"
+                .value=${pending ? rule.match : scalar(`${base}.match`, rule.match)}
+                .readOnly=${pending || locked(`${base}.match`)}
+                placeholder=${rule.matchType === 'if_address' ? 'Address or CIDR' : 'Exact interface name'} />
               <label for="settings-interface-role-${rowIndex}-role">Assigned role</label>
               <input id=${pending ? nothing : `settings-interface-role-${liveIndex}-role`} maxlength="128" required
                 .value=${pending ? rule.role : scalar(`${base}.role`, rule.role)}
@@ -15621,10 +16635,17 @@ export class SmithproxyApp extends LitElement {
             </div>`;
           }) : html`<div class="metrics-message">No interface role rules are configured.</div>`}
           ${interfaceRoleStructural ? html`<div class="form-grid section">
-            <label for="settings-new-interface-role-name">New interface name</label>
-            <input id="settings-new-interface-role-name" maxlength="128" placeholder="Optional exact name" />
-            <label for="settings-new-interface-role-address">New interface address</label>
-            <input id="settings-new-interface-role-address" maxlength="128" placeholder="Optional address or CIDR" />
+            <label for="settings-new-interface-role-description">Description</label>
+            <input id="settings-new-interface-role-description" maxlength="128"
+              placeholder="Optional administrator note" />
+            <label for="settings-new-interface-role-match-type">Match type</label>
+            <select id="settings-new-interface-role-match-type">
+              <option value="if_name">Interface name</option>
+              <option value="if_address">Interface address</option>
+            </select>
+            <label for="settings-new-interface-role-match">Match</label>
+            <input id="settings-new-interface-role-match" maxlength="128"
+              placeholder="Exact name, address, or CIDR" />
             <label for="settings-new-interface-role-role">New assigned role</label>
             <input id="settings-new-interface-role-role" maxlength="128" required placeholder="Required role" />
             <span></span><span><button class="secondary" type="button"
@@ -15687,7 +16708,10 @@ export class SmithproxyApp extends LitElement {
           <p>Controls operational logs, syslog delivery, and default payload retention.</p>
           <div class="form-grid">
         ${booleanField('logging-default-payload', 'Default payload capture', settings.logging.defaultWritePayload)}
-        ${numericField('logging-pcap-quota', 'Single PCAP quota', settings.logging.pcapSingleQuota, 0, Number.MAX_SAFE_INTEGER)}
+        ${numericField(
+          'logging-pcap-quota', 'Single PCAP quota (MiB)',
+          settings.logging.pcapSingleQuota, 0, MAXIMUM_CAPTURE_QUOTA_MIB,
+        )}
         ${numericField('logging-level', 'Log level', settings.logging.level, 0, 8)}
         ${booleanField('logging-console', 'Console logging', settings.logging.console)}
         ${numericField('logging-syslog-port', 'Syslog port', settings.logging.syslogPort, 0, 65535)}
@@ -15709,10 +16733,12 @@ export class SmithproxyApp extends LitElement {
         </fieldset>
         <fieldset class="editor-group" data-settings-group="administration">
           <legend>Local administration</legend>
-          <p>Configures command-line access and the local administrator identity.</p>
+          <p>Configures authenticated SSH CLI access and the local administrator identity.</p>
           <div class="form-grid">
-        ${numericField('aux-cli-port', 'CLI port', settings.auxiliary.cliPort, 1024, 65535)}
-        ${administratorValueField('cli-password', 'CLI password', settings.auxiliary.cliPasswordConfigured, true)}
+        ${booleanField('aux-cli-ssh-enabled', 'SSH CLI', settings.auxiliary.cliSshEnabled)}
+        ${administratorValueField('cli-ssh-address', 'SSH listen address', true)}
+        ${numericField('aux-cli-ssh-port', 'SSH port', settings.auxiliary.cliSshPort, 1, 65535)}
+        ${administratorValueField('cli-ssh-bind-interface', 'SSH bind interface', settings.auxiliary.cliSshBindInterfaceConfigured)}
         ${administratorValueField('admin-group', 'Administration group', settings.auxiliary.adminGroupConfigured)}
           </div>
         </fieldset>
@@ -15991,7 +17017,7 @@ export class SmithproxyApp extends LitElement {
           <option value="pcap_single">PCAP single</option><option value="pcap">PCAP</option><option value="smcap">SMCAP</option>
         </select>
         <label for="captures-local-quota">Local quota (MiB)</label>
-        <input id="captures-local-quota" type="number" min="0" max=${String(Number.MAX_SAFE_INTEGER)}
+        <input id="captures-local-quota" type="number" min="0" max=${String(MAXIMUM_CAPTURE_QUOTA_MIB)}
           .value=${String(scalar('captures.local.pcap_quota', captures.local.quotaMiB))}
           .readOnly=${locked('captures.local.pcap_quota')} />
         ${writeOnlyField('local-directory', 'Local directory', captures.local.directoryConfigured)}
@@ -17041,107 +18067,123 @@ export class SmithproxyApp extends LitElement {
     }
   }
 
+  /** Replaces the administrator workspace when the GUI backend cannot authenticate to Core. */
+  private renderBackendTrustFailure() {
+    const checkedAt = this.systemStatus.checkedAtUnixMs ?? this.capabilityCheckedAtUnixMs;
+    const credentialUnavailable = this.systemStatus.detail.includes(
+      'runtime credential is unavailable',
+    );
+    const coreStatus = credentialUnavailable ? 'Not checked' : 'Reachable';
+    const authenticationStatus = credentialUnavailable ? 'Credential unavailable' : 'Rejected';
+    const coreResponse = credentialUnavailable ? 'Request not attempted' : '401/403 Unauthorized';
+    return html`<main class="auth-shell">
+      <section class="auth-card trust-failure-card" role="alert">
+        <div class="brand"><span class="brand-mark">S</span><span>Smithproxy</span></div>
+        <h1>Backend-to-Core authentication failed</h1>
+        <p>${credentialUnavailable
+          ? 'The GUI backend cannot load its Smithproxy Core management credential.'
+          : 'The GUI backend can reach Smithproxy Core, but its management credential was rejected.'}
+          The administrator workspace is hidden until trust is restored.</p>
+        <table class="trust-failure-summary" aria-label="Backend-to-Core trust status">
+          <tbody>
+            <tr><th scope="row">GUI backend</th><td>Running</td></tr>
+            <tr><th scope="row">Smithproxy Core</th><td>${coreStatus}</td></tr>
+            <tr><th scope="row">Authentication</th><td class="trust-failure-detail">${authenticationStatus}</td></tr>
+            <tr><th scope="row">Core response</th><td>${coreResponse}</td></tr>
+            <tr><th scope="row">Last check</th><td>${this.timeLabel(checkedAt)}</td></tr>
+          </tbody>
+        </table>
+        <p>Check Smithproxy GUI logs for the credential file or Core rejection details.</p>
+        <button class="primary" type="button"
+          ?disabled=${this.capabilityBootstrapState === 'refreshing'}
+          @click=${() => { void this.loadCapabilities(); }}>
+          ${this.capabilityBootstrapState === 'refreshing' ? 'Retrying…' : 'Retry connection'}
+        </button>
+      </section>
+    </main>`;
+  }
+
   protected render() {
     if (this.loadingError) return html`<div class="error" role="alert">${this.loadingError}</div>`;
     if (this.gatewaySession?.mode === 'standalone' && !this.gatewaySession.authenticated) {
-      if (this.gatewaySession.administratorsConfigured) {
-        const validName = /^[A-Za-z0-9._@-]{1,64}$/u.test(this.loginAdministratorName.trim());
-        return html`<main class="enrollment-shell">
-          <form class="enrollment-card" @submit=${(event: SubmitEvent) => {
-            event.preventDefault();
-            void this.loginAdministrator();
-          }}>
-            <div class="brand"><span class="brand-mark">S</span><span>Smithproxy</span></div>
-            <h1>Administrator login</h1>
-            <p>Authenticate to manage this Smithproxy instance.</p>
-            <label>Administrator
-              <input type="text" autocomplete="username" maxlength="64"
-                .value=${this.loginAdministratorName}
+      const validName = /^[A-Za-z0-9._@-]{1,64}$/u.test(this.loginAdministratorName.trim());
+      const validPassword = this.loginPassword.length <= 256;
+      const validNewPassword = this.loginNewPassword.length > 0 &&
+        this.loginNewPassword.length <= 256;
+      const confirmedNewPassword = validNewPassword &&
+        this.loginNewPassword === this.loginPasswordConfirmation;
+      let credentialsReady = validPassword;
+      let submitLabel = 'Sign in';
+      if (this.loginInitialPasswordRequired) {
+        credentialsReady = confirmedNewPassword;
+        submitLabel = 'Set password and sign in';
+      }
+      if (this.loginBusy) submitLabel = 'Signing in…';
+      return html`<main class="auth-shell">
+        <form class="auth-card" @submit=${(event: SubmitEvent) => {
+          event.preventDefault();
+          void this.loginAdministrator();
+        }}>
+          <div class="brand"><span class="brand-mark">S</span><span>Smithproxy</span></div>
+          <h1>Administrator login</h1>
+          <p>Authenticate to manage this Smithproxy instance.</p>
+          <label>Administrator
+            <input type="text" autocomplete="username" maxlength="64"
+              .value=${this.loginAdministratorName}
+              @input=${(event: Event) => {
+                const input = event.currentTarget;
+                if (input instanceof HTMLInputElement) {
+                  this.loginAdministratorName = input.value;
+                  this.loginInitialPasswordRequired = false;
+                  this.loginPassword = '';
+                  this.loginNewPassword = '';
+                  this.loginPasswordConfirmation = '';
+                  this.loginNotice = undefined;
+                }
+              }}>
+          </label>
+          ${this.loginInitialPasswordRequired ? html`
+            <label>New password
+              <input type="password" autocomplete="new-password" maxlength="256"
+                .value=${this.loginNewPassword}
                 @input=${(event: Event) => {
                   const input = event.currentTarget;
-                  if (input instanceof HTMLInputElement) this.loginAdministratorName = input.value;
+                  if (input instanceof HTMLInputElement) this.loginNewPassword = input.value;
                 }}>
             </label>
+            <label>Confirm new password
+              <input type="password" autocomplete="new-password" maxlength="256"
+                .value=${this.loginPasswordConfirmation}
+                @input=${(event: Event) => {
+                  const input = event.currentTarget;
+                  if (input instanceof HTMLInputElement) {
+                    this.loginPasswordConfirmation = input.value;
+                  }
+                }}>
+            </label>
+          ` : html`
             <label>Password
-              <input type="password" autocomplete="current-password" maxlength="1024"
+              <input type="password" autocomplete="current-password" maxlength="256"
                 .value=${this.loginPassword}
                 @input=${(event: Event) => {
                   const input = event.currentTarget;
                   if (input instanceof HTMLInputElement) this.loginPassword = input.value;
                 }}>
             </label>
-            ${this.loginError ? html`<p class="error" role="alert">${this.loginError}</p>` : nothing}
-            <button class="primary" type="submit"
-              ?disabled=${this.loginBusy || !validName || this.loginPassword.length < 14}>
-              ${this.loginBusy ? 'Signing in…' : 'Sign in'}
-            </button>
-          </form>
-        </main>`;
-      }
-      const validToken = /^[0-9a-f]{64}$/u.test(this.enrollmentToken.trim());
-      const validPassword = this.enrollmentPassword.length >= 14 &&
-        this.enrollmentPassword.length <= 1024 &&
-        this.enrollmentPassword === this.enrollmentPasswordConfirmation;
-      if (!this.gatewaySession.initialEnrollmentReady) {
-        return html`<main class="enrollment-shell">
-          <section class="enrollment-card" role="alert">
-            <div class="brand"><span class="brand-mark">S</span><span>Smithproxy</span></div>
-            <h1>Administrator enrollment is not ready</h1>
-            <p>The GUI core cannot currently read a valid <code>gui.cfg</code>, archive inventory,
-              and running configuration revision from Smithproxy.</p>
-            <p>Make the GUI bootstrap resource and authenticated core connection available, then
-              retry. Do not issue a one-time enrollment token yet.</p>
-            <button class="primary" type="button" @click=${() => { void this.loadCapabilities(); }}>
-              Retry readiness
-            </button>
-          </section>
-        </main>`;
-      }
-      return html`<main class="enrollment-shell">
-        <form class="enrollment-card" @submit=${(event: SubmitEvent) => {
-          event.preventDefault();
-          void this.enrollAdministrator();
-        }}>
-          <div class="brand"><span class="brand-mark">S</span><span>Smithproxy</span></div>
-          <h1>Administrator enrollment</h1>
-          <p>Issue a single-use token from a privileged Smithproxy CLI session:</p>
-          <p><code>execute gui enrollment issue &lt;administrator&gt;</code></p>
-          <label>Enrollment token
-            <input type="password" autocomplete="one-time-code" spellcheck="false" maxlength="64"
-              .value=${this.enrollmentToken}
-              @input=${(event: Event) => {
-                const input = event.currentTarget;
-                if (input instanceof HTMLInputElement) this.enrollmentToken = input.value;
-              }}>
-          </label>
-          <label>Administrator password
-            <input type="password" autocomplete="new-password" maxlength="1024"
-              .value=${this.enrollmentPassword}
-              @input=${(event: Event) => {
-                const input = event.currentTarget;
-                if (input instanceof HTMLInputElement) this.enrollmentPassword = input.value;
-              }}>
-          </label>
-          <label>Confirm administrator password
-            <input type="password" autocomplete="new-password" maxlength="1024"
-              .value=${this.enrollmentPasswordConfirmation}
-              @input=${(event: Event) => {
-                const input = event.currentTarget;
-                if (input instanceof HTMLInputElement) this.enrollmentPasswordConfirmation = input.value;
-              }}>
-          </label>
-          ${this.enrollmentPasswordConfirmation &&
-            this.enrollmentPassword !== this.enrollmentPasswordConfirmation
-            ? html`<p class="error" role="alert">Passwords do not match.</p>` : nothing}
-          ${this.enrollmentError ? html`<p class="error" role="alert">${this.enrollmentError}</p>` : nothing}
+          `}
+          ${this.loginNotice ? html`<p class="metrics-message success" role="status">
+            ${this.loginNotice}
+          </p>` : nothing}
+          ${this.loginError ? html`<p class="error" role="alert">${this.loginError}</p>` : nothing}
           <button class="primary" type="submit"
-            ?disabled=${this.enrollmentBusy || !validToken || !validPassword}>
-            ${this.enrollmentBusy ? 'Enrolling…' : 'Enroll securely'}
+            ?disabled=${this.loginBusy || !validName || !credentialsReady}>
+            ${submitLabel}
           </button>
-          <p>The token expires after ten minutes and can be used once. Smithproxy stores only a salted,
-            memory-hard password verifier in CFtar; the browser receives an HttpOnly runtime session.</p>
         </form>
       </main>`;
+    }
+    if (this.systemStatus.smithproxy === 'unauthorized') {
+      return this.renderBackendTrustFailure();
     }
     const controlFreshness = classifyFreshness(this.systemStatus.lastSuccessAtUnixMs, 5_000);
     const activeAlertCount = this.operationalAlerts.alerts.length;
@@ -17157,6 +18199,8 @@ export class SmithproxyApp extends LitElement {
     const attentionJobCount = activeJobCount + failedJobCount;
     const attentionEventCount = this.operationalEvents.events.filter(event =>
       event.severity === 'warning' || event.severity === 'error').length;
+    const unmappedConfigurationCount = (this.snapshot?.unmappedSections.length ?? 0) +
+      (this.snapshot?.unmappedPaths.length ?? 0);
     const gateway = this.gatewayStatus();
     const configurationAccessLabel = gateway.label === 'Disabled'
       ? 'Restricted'
@@ -17225,6 +18269,7 @@ export class SmithproxyApp extends LitElement {
       ? [...navigation.slice(0, 4), 'Draft', ...navigation.slice(4)]
       : navigation;
     const sectionTitle = this.activeSection === 'Objects' ? this.objectViewLabel() : this.activeSection;
+    const guiRestartPending = this.guiConfiguration?.restartRequired === true;
     return html`
       <div class="shell ${this.consoleAvailable ? 'console-available' : ''} ${
         this.consoleExpanded ? 'console-expanded' : ''}" @keydown=${this.handleKeydown}>
@@ -17278,10 +18323,10 @@ export class SmithproxyApp extends LitElement {
                       this.systemView = 'configuration';
                       this.systemNavigationExpanded = wasActive ? !this.systemNavigationExpanded : true;
                       void this.fitSidebarNavigation('System');
-                      if (this.configSaveAvailable && !this.archiveInventory && !this.archiveBusy) {
+                      if (this.configReadAvailable && !this.archiveInventory && !this.archiveBusy) {
                         void this.loadArchiveInventory();
                       }
-                      if (this.configSaveAvailable && !this.guiConfiguration && !this.guiConfigurationBusy) {
+                      if (this.configReadAvailable && !this.guiConfiguration && !this.guiConfigurationBusy) {
                         void this.loadGuiConfiguration();
                       }
                     } else {
@@ -17409,12 +18454,18 @@ export class SmithproxyApp extends LitElement {
                       @click=${() => {
                         this.activeSection = 'System'; this.systemView = category.kind;
                         this.systemNavigationExpanded = true;
-                        if (this.configSaveAvailable && !this.archiveInventory && !this.archiveBusy) {
+                        if (this.configReadAvailable && !this.archiveInventory && !this.archiveBusy) {
                           void this.loadArchiveInventory();
                         }
-                        if (category.kind === 'backend' && this.configSaveAvailable &&
+                        if (category.kind === 'gui-service' && this.configReadAvailable &&
                             !this.guiConfiguration && !this.guiConfigurationBusy) {
                           void this.loadGuiConfiguration();
+                        }
+                        if (category.kind === 'administrators' &&
+                            this.gatewaySession?.authenticated === true &&
+                            !this.administratorInventory &&
+                            !this.administratorInventoryBusy) {
+                          void this.loadAdministratorInventory();
                         }
                       }}><span class="nav-icon" aria-hidden="true">${category.icon}</span>
                       <span class="nav-label">${category.label}</span></button>`)}
@@ -17465,6 +18516,17 @@ export class SmithproxyApp extends LitElement {
                       : 'Saving startup configuration is unavailable with the connected Smithproxy version.'}
                     @click=${() => { void this.saveRunningConfiguration(); }}>
                     ${this.configSaving ? 'Saving startup…' : 'Save startup'}
+                  </button>
+                ` : nothing}
+                ${guiRestartPending ? html`
+                  <button class="secondary restart-required" type="button"
+                    title="Saved GUI service settings require a controlled restart to become active."
+                    @click=${() => {
+                      this.activeSection = 'System';
+                      this.systemView = 'gui-service';
+                      this.systemNavigationExpanded = true;
+                    }}>
+                    GUI restart pending
                   </button>
                 ` : nothing}
                 ${this.configSaveError ? html`
@@ -17554,12 +18616,12 @@ export class SmithproxyApp extends LitElement {
           </button>
           <button class="status-action status-secondary system-state ${streamTone}" type="button"
             title=${this.eventStreamError ?? this.eventsError ?? 'Open operational event transport health'}
-            @click=${() => { this.activeSection = 'System'; this.systemView = 'backend'; }}>
+            @click=${() => { this.activeSection = 'System'; this.systemView = 'operations'; }}>
             ● Events: ${displayState(this.eventStreamState)}
           </button>
           <button class="status-action status-secondary system-state ${jobTone}" type="button"
             title=${this.jobsError ?? 'Open the bounded background operation queue'}
-            @click=${() => { this.activeSection = 'System'; this.systemView = 'backend'; }}>
+            @click=${() => { this.activeSection = 'System'; this.systemView = 'operations'; }}>
             ● Operations: ${this.jobsError || !this.jobsAvailable
               ? 'Unavailable'
               : failedJobCount > 0 && activeJobCount > 0
@@ -17576,6 +18638,18 @@ export class SmithproxyApp extends LitElement {
             @click=${() => { this.activeSection = 'Draft'; }}>
             Draft: ${this.draftChangeCount} changes
           </button>
+          ${unmappedConfigurationCount > 0 ? html`
+            <button class="status-action status-secondary system-state danger" type="button"
+              title="Open configuration fields that this GUI version cannot safely edit"
+              aria-label=${`Configuration coverage: ${unmappedConfigurationCount} unsupported`}
+              @click=${() => {
+                this.activeSection = 'System';
+                this.systemView = 'configuration';
+                this.systemNavigationExpanded = true;
+              }}>
+              ● Config coverage: ${unmappedConfigurationCount} unsupported
+            </button>
+          ` : nothing}
           <span class="status-secondary" title=${this.configRefreshDeferred
             ? 'The current view is held while an editor or draft is active. Pending updates will load afterward.'
             : this.configError ?? this.snapshot?.detail ?? ''}>

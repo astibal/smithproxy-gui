@@ -11,11 +11,19 @@
 
 namespace smithproxy::gui {
 
+inline constexpr std::string_view admin_session_cookie{
+    "__Host-smithproxy_gui_session"};
+
 // Owns authenticated standalone GUI sessions. Sessions are intentionally
 // process-local; a service restart requires authentication against persistent
 // administrator verifiers again.
 class AdminSessionStore {
 public:
+    struct AuthenticatedSession {
+        std::string administrator;
+        std::string upstream_access_token;
+    };
+
     struct IssuedSession {
         std::string token;
         std::int64_t expires_at_unix_seconds{};
@@ -26,8 +34,9 @@ public:
 
     [[nodiscard]] std::optional<IssuedSession> issue(
         std::string administrator,
+        std::string upstream_access_token,
         std::int64_t now = unix_seconds());
-    [[nodiscard]] std::optional<std::string> authenticate(
+    [[nodiscard]] std::optional<AuthenticatedSession> authenticate(
         std::string_view token,
         std::int64_t now = unix_seconds());
     void revoke(std::string_view token);
@@ -39,6 +48,7 @@ public:
 private:
     struct Session {
         std::string administrator;
+        std::string upstream_access_token;
         std::int64_t expires_at_unix_seconds{};
     };
 

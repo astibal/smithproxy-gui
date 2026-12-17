@@ -90,7 +90,7 @@ cmake --install build --prefix ./package
 ```
 
 For a native deployment, Smithproxy core exposes the active `gui.cfg` resource
-read-only and starts the backend with `--config`. The persistent resource holds
+read-only and starts the backend with `--gui-config-file`. The persistent resource holds
 stable service settings and paths to protected runtime credentials; it never
 contains a live API key or gateway secret. Smithproxy core remains the sole
 CFtar writer, including when the GUI submits a typed `gui.cfg` change through
@@ -102,26 +102,29 @@ own owner-only copy, and invalidate the preceding key by restarting Smithproxy.
 The GUI reads its copy once during bootstrap and retains the resulting upstream
 session only in memory.
 
-The environment form below remains a compatibility bootstrap for deployments
-that have not adopted `gui.cfg` yet:
+Launchers may supply the deployment-specific Core address and CA without
+copying the runtime credential into their environment:
 
 ```text
 SMITHPROXY_API_URL=https://127.0.0.1:55555
-SMITHPROXY_API_KEY=...
 SMITHPROXY_CA_CERT=/path/to/ca-cert.pem
-SMITHPROXY_CLI=127.0.0.1:55000
-SMITHPROXY_GUI_GATEWAY_SECRET=at-least-32-random-characters
-SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS=optional-overlap-during-rotation
+SMITHPROXY_CLI_SOCKET=/run/smithproxy-cli.sock
+SMITHPROXY_GUI_RUNTIME_KEY_FILE=/run/smithproxy/gui-api.key
+SMITHPROXY_GUI_PREVIOUS_RUNTIME_KEY_FILE=/run/smithproxy/gui-api.previous.key
+SMITHPROXY_GUI_GATEWAY_SECRET_FILE=/run/smithproxy/gui-gateway.key
+SMITHPROXY_GUI_GATEWAY_PREVIOUS_SECRET_FILE=/run/smithproxy/gui-gateway.previous.key
 ```
 
-The three Smithproxy variables must be provided together. Secret environment
-values are removed immediately after bootstrap. The API key is never accepted
-through command-line arguments, exposed to the browser, persisted by the GUI,
-or written to logs. For a
+The URL and CA variables must be provided together. The backend then follows
+Core's current and previous credentials in `/run/smithproxy/gui-api.key` and
+`/run/smithproxy/gui-api.previous.key`. `SMITHPROXY_API_KEY` remains a consumed,
+in-memory compatibility input for legacy launchers, but native deployments must
+use the rotating files. The API key is never accepted through command-line
+arguments, exposed to the browser, persisted by the GUI, or written to logs. For a
 deployment behind the Saslik gateway, use a base path such as
 `--base-path /ws001/smithproxy-gui/`.
 
-`SMITHPROXY_CLI` is optional. When configured, the GUI exposes a bounded,
+`SMITHPROXY_CLI_SOCKET` is optional. When configured, the GUI exposes a bounded,
 same-origin WebSocket bridge to the existing libcli2 broker. It does not start
 an operating-system shell or interpret CLI commands in the GUI core.
 

@@ -1,25 +1,38 @@
 #include "config.hpp"
 
+#include "log.hpp"
 #include "path.hpp"
+#include "secret.hpp"
 
 #include <arpa/inet.h>
 #include <fcntl.h>
+#include <grp.h>
 #include <libconfig.h++>
 #include <sys/stat.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <cerrno>
 #include <charconv>
+#include <cstring>
 #include <cstdlib>
 #include <fstream>
 #include <initializer_list>
-#include <set>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace smithproxy::gui {
 namespace {
+
+constexpr std::string_view default_api_token_file = "/run/smithproxy/gui-api.key";
+constexpr std::string_view default_previous_api_token_file =
+    "/run/smithproxy/gui-api.previous.key";
+constexpr std::string_view default_gateway_secret_file =
+    "/run/smithproxy/gui-gateway.key";
+constexpr std::string_view default_previous_gateway_secret_file =
+    "/run/smithproxy/gui-gateway.previous.key";
 
 ParseResult failure(std::string error) {
     return {std::nullopt, std::move(error), false};
@@ -44,6 +57,11 @@ std::optional<std::string> consume_environment_secret(const char* name) {
     return value;
 }
 
+void cleanse_secret(std::optional<std::string>& value) noexcept {
+    if(value) secret::cleanse(*value);
+    value.reset();
+}
+
 struct ProtectedFileResult {
     std::optional<std::string> value;
     std::string error;
@@ -51,27 +69,26 @@ struct ProtectedFileResult {
 
 bool valid_header_value(std::string_view value);
 
-bool valid_administrator_name(const std::string_view value) {
-    return !value.empty() && value.size() <= 64U &&
-        std::all_of(value.begin(), value.end(), [](const unsigned char character) {
-            return (character >= 'a' && character <= 'z') ||
-                   (character >= 'A' && character <= 'Z') ||
-                   (character >= '0' && character <= '9') || character == '.' ||
-                   character == '_' || character == '-' || character == '@';
-        });
-}
-
-bool lowercase_hexadecimal(const std::string_view value, const std::size_t length) {
-    return value.size() == length &&
-        std::all_of(value.begin(), value.end(), [](const unsigned char character) {
-            return (character >= '0' && character <= '9') ||
-                   (character >= 'a' && character <= 'f');
-        });
+bool trusted_group(const gid_t group) {
+    if(group == ::getegid()) return true;
+    const int count = ::getgroups(0, nullptr);
+    if(count <= 0) return false;
+    std::vector<gid_t> groups(static_cast<std::size_t>(count));
+    if(::getgroups(count, groups.data()) != count) return false;
+    return std::find(groups.begin(), groups.end(), group) != groups.end();
 }
 
 bool valid_bootstrap_path(const std::optional<std::string>& value) {
     if (!value || value->empty() || value->size() > 4096U || value->front() != '/') return false;
     return valid_header_value(*value);
+}
+
+bool valid_credential_generation_layout(
+    const std::optional<std::string>& current,
+    const std::optional<std::string>& previous) {
+    if(!current || !previous || current == previous) return false;
+    return std::filesystem::path(*current).parent_path() ==
+        std::filesystem::path(*previous).parent_path();
 }
 
 // Rejects fields that this binary cannot preserve. An older GUI must fail
@@ -94,25 +111,44 @@ std::optional<std::string> unknown_member(
     return std::nullopt;
 }
 
-// Opens a runtime credential without following links and rejects permissions
-// that would let another local account replace or read the secret.
+// Opens bootstrap material without following links. Secret files must belong
+// to this process or one of its trusted groups. Public configuration and CA
+// files may be owned by the Core process that publishes them, but must not be
+// writable by group members or other local accounts.
 ProtectedFileResult read_protected_file(
     const std::filesystem::path& path, const std::string_view label,
     const std::size_t maximum_size = 4096U, const bool secret = true) {
     const int descriptor = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
-    if (descriptor < 0) return {std::nullopt, std::string(label) + " is not readable"};
+    if (descriptor < 0) {
+        const bool missing = errno == ENOENT;
+        const bool permission_denied = errno == EACCES;
+        std::string reason;
+        if(missing) {
+            reason = " does not exist";
+        } else if(permission_denied) {
+            reason = " is not readable: permission denied";
+        } else {
+            reason = " is not readable: " + std::string(std::strerror(errno));
+        }
+        return {std::nullopt, std::string(label) + " " + path.string() + reason};
+    }
     struct stat metadata {};
     if (::fstat(descriptor, &metadata) != 0) {
         ::close(descriptor);
         return {std::nullopt, std::string(label) + " metadata is not readable"};
     }
-    const bool trusted_owner = metadata.st_uid == ::geteuid() || (!secret && metadata.st_uid == 0U);
-    const bool unsafe_mode = secret ? (metadata.st_mode & 0077) != 0 : (metadata.st_mode & 0022) != 0;
-    if (!S_ISREG(metadata.st_mode) || !trusted_owner || unsafe_mode ||
-        metadata.st_size <= 0 || static_cast<std::uintmax_t>(metadata.st_size) > maximum_size) {
+    const bool trusted_secret_owner = !secret || metadata.st_uid == ::geteuid() ||
+        trusted_group(metadata.st_gid);
+    const bool untrusted_owner = !trusted_secret_owner;
+    const bool unsafe_mode = secret ? (metadata.st_mode & 0027) != 0 : (metadata.st_mode & 0022) != 0;
+    const bool regular_file = S_ISREG(metadata.st_mode);
+    const bool valid_size = metadata.st_size > 0 &&
+        static_cast<std::uintmax_t>(metadata.st_size) <= maximum_size;
+    if (!regular_file || untrusted_owner || unsafe_mode || !valid_size) {
         ::close(descriptor);
         return {std::nullopt, std::string(label) +
-            (secret ? " must be an owned 0600 regular file" : " must be a trusted non-writable regular file")};
+            (secret ? " must be a trusted 0600/0640 regular file" :
+                      " must be a readable regular file without group or other write access")};
     }
     std::string value(static_cast<std::size_t>(metadata.st_size), '\0');
     std::size_t offset = 0U;
@@ -193,12 +229,6 @@ bool valid_bind_address(const std::string& address) {
     return ::inet_pton(AF_INET, address.c_str(), &parsed) == 1;
 }
 
-bool is_loopback_bind(const std::string& address) {
-    in_addr parsed{};
-    if (::inet_pton(AF_INET, address.c_str(), &parsed) != 1) return false;
-    return (ntohl(parsed.s_addr) & 0xff000000U) == 0x7f000000U;
-}
-
 std::optional<std::uint16_t> parse_port(const std::string_view value) {
     unsigned port{};
     const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), port);
@@ -208,34 +238,14 @@ std::optional<std::uint16_t> parse_port(const std::string_view value) {
     return static_cast<std::uint16_t>(port);
 }
 
-// Parse the deployment-owned CLI broker address. Brackets keep IPv6 endpoints
-// unambiguous while the common host:port form remains convenient for Saslik.
-std::optional<SmithproxyCliConfig> parse_cli_endpoint(const std::string_view value) {
-    std::string_view host;
-    std::string_view port;
-    if (value.starts_with('[')) {
-        const auto closing = value.find(']');
-        if (closing == std::string_view::npos || closing == 1U ||
-            closing + 2U >= value.size() || value[closing + 1U] != ':') {
-            return std::nullopt;
-        }
-        host = value.substr(1U, closing - 1U);
-        port = value.substr(closing + 2U);
-    } else {
-        const auto separator = value.rfind(':');
-        if (separator == std::string_view::npos || separator == 0U ||
-            separator + 1U >= value.size() || value.find(':') != separator) {
-            return std::nullopt;
-        }
-        host = value.substr(0U, separator);
-        port = value.substr(separator + 1U);
-    }
-    if (host.find_first_of(" \t\r\n/\\?#@[]") != std::string_view::npos) {
+// Parse only bounded filesystem paths; the GUI intentionally has no TCP fallback.
+std::optional<SmithproxyCliConfig> parse_cli_socket(const std::string_view value) {
+    const bool contains_line_break = value.find_first_of("\r\n") != std::string_view::npos;
+    if(value.empty() || value.front() != '/' || value.size() >= sizeof(sockaddr_un::sun_path) ||
+       contains_line_break) {
         return std::nullopt;
     }
-    const auto parsed_port = parse_port(port);
-    if (!parsed_port) return std::nullopt;
-    return SmithproxyCliConfig{std::string(host), *parsed_port};
+    return SmithproxyCliConfig{std::filesystem::path(value)};
 }
 
 bool validate_final_config(const AppConfig& config, std::string& error) {
@@ -247,14 +257,127 @@ bool validate_final_config(const AppConfig& config, std::string& error) {
         error = "asset root cannot be empty";
         return false;
     }
-    if (!is_loopback_bind(config.bind_address) && !config.gateway_secret) {
-        error = "non-loopback bind requires SMITHPROXY_GUI_GATEWAY_SECRET";
-        return false;
-    }
     return true;
 }
 
 } // namespace
+
+bool is_loopback_bind_address(const std::string& address) {
+    in_addr parsed{};
+    if (::inet_pton(AF_INET, address.c_str(), &parsed) != 1) return false;
+    return (ntohl(parsed.s_addr) & 0xff000000U) == 0x7f000000U;
+}
+
+RuntimeCredentialPair::RuntimeCredentialPair(
+    std::filesystem::path current_path,
+    std::optional<std::filesystem::path> previous_path,
+    const Source source)
+    : current_path_(std::move(current_path)), previous_path_(std::move(previous_path)) {
+    (void)source;
+    refresh(true);
+}
+
+RuntimeCredentialPair::RuntimeCredentialPair(
+    std::string current, std::optional<std::string> previous)
+    : current_(std::move(current)), previous_(std::move(previous)),
+      checked_at_(std::chrono::steady_clock::now()) {}
+
+RuntimeCredentialPair::~RuntimeCredentialPair() {
+    auto lock = std::scoped_lock(mutex_);
+    cleanse_secret(current_);
+    cleanse_secret(previous_);
+}
+
+bool RuntimeCredentialPair::refresh(const bool force) const {
+    auto lock = std::scoped_lock(mutex_);
+    if(current_path_.empty()) return current_.has_value();
+    const auto now = std::chrono::steady_clock::now();
+    if(!force && checked_at_ != std::chrono::steady_clock::time_point{} &&
+       now - checked_at_ < std::chrono::seconds(5)) return current_.has_value();
+    checked_at_ = now;
+
+    const auto load_credential = [](const std::filesystem::path& path,
+                                    const std::string_view label) {
+        auto loaded = read_protected_file(path, label, 258U);
+        const bool valid_size = loaded.value && loaded.value->size() >= 32U &&
+            loaded.value->size() <= 256U;
+        if(!valid_size) {
+            cleanse_secret(loaded.value);
+            if(loaded.error.empty()) {
+                loaded.error = std::string(label) + " " + path.string() +
+                    " must contain 32 to 256 bytes";
+            }
+        }
+        return loaded;
+    };
+    auto current_result = load_credential(
+        current_path_, "GUI Smithproxy runtime credential");
+    auto current = std::move(current_result.value);
+    std::optional<std::string> previous;
+    if(previous_path_) {
+        previous = std::move(load_credential(
+            *previous_path_, "Previous GUI Smithproxy runtime credential").value);
+    }
+    if(previous && current && *previous == *current) cleanse_secret(previous);
+
+    cleanse_secret(current_);
+    cleanse_secret(previous_);
+    current_ = std::move(current);
+    previous_ = std::move(previous);
+    if(current_result.error != load_error_) {
+        if(current_result.error.empty() && !load_error_.empty()) {
+            write_log(LogLevel::Info,
+                "Backend-to-Core runtime credential is readable again");
+        } else if(!current_result.error.empty()) {
+            write_log(LogLevel::Error,
+                "Backend-to-Core authentication unavailable: " + current_result.error);
+        }
+        load_error_ = std::move(current_result.error);
+    }
+    return current_.has_value();
+}
+
+std::optional<std::string> RuntimeCredentialPair::current() const {
+    refresh();
+    auto lock = std::scoped_lock(mutex_);
+    return current_;
+}
+
+bool RuntimeCredentialPair::accepts(const std::string_view supplied) const {
+    refresh();
+    const auto matches = [supplied](const std::optional<std::string>& expected) {
+        return expected && secret::matches(supplied, *expected);
+    };
+    {
+        auto lock = std::scoped_lock(mutex_);
+        if(matches(current_) || matches(previous_)) return true;
+        const auto now = std::chrono::steady_clock::now();
+        const bool recently_rechecked = rejected_checked_at_ !=
+                std::chrono::steady_clock::time_point{} &&
+            now - rejected_checked_at_ < std::chrono::seconds(1);
+        if(recently_rechecked || current_path_.empty()) return false;
+        rejected_checked_at_ = now;
+    }
+
+    // A rotation can occur between ordinary polls. Re-read once immediately
+    // after rejection, rate-limited above so invalid public requests cannot
+    // turn credential validation into unbounded filesystem I/O.
+    refresh(true);
+    auto lock = std::scoped_lock(mutex_);
+    return matches(current_) || matches(previous_);
+}
+
+bool RuntimeCredentialPair::loaded() const {
+    refresh();
+    auto lock = std::scoped_lock(mutex_);
+    return current_.has_value();
+}
+
+bool RuntimeCredentialPair::previous_loaded() const {
+    refresh();
+    auto lock = std::scoped_lock(mutex_);
+    return previous_.has_value();
+}
 
 std::filesystem::path resolve_default_asset_root(
     const std::filesystem::path& executable,
@@ -277,19 +400,30 @@ std::filesystem::path resolve_default_asset_root(
 ParseResult parse_config(const int argc, char** argv, const std::filesystem::path& default_asset_root) {
     AppConfig config;
     config.asset_root = default_asset_root;
-    auto api_key = consume_environment_secret("SMITHPROXY_API_KEY");
-    auto gateway_secret = consume_environment_secret("SMITHPROXY_GUI_GATEWAY_SECRET");
-    auto previous_gateway_secret =
+    const auto legacy_api_key = consume_environment_secret("SMITHPROXY_API_KEY");
+    const auto legacy_gateway_secret =
+        consume_environment_secret("SMITHPROXY_GUI_GATEWAY_SECRET");
+    const auto legacy_previous_gateway_secret =
         consume_environment_secret("SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS");
 
     for (int i = 1; i < argc; ++i) {
         if (std::string_view(argv[i]) == "--help") return {std::nullopt, {}, true};
     }
+    // Legacy inline secrets are consumed so they do not leak to child
+    // processes, but they no longer carry policy or authentication authority.
+    static_cast<void>(legacy_api_key);
+    static_cast<void>(legacy_gateway_secret);
+    static_cast<void>(legacy_previous_gateway_secret);
     bool config_path_seen = false;
     for (int i = 1; i < argc; ++i) {
-        if (std::string_view(argv[i]) != "--config") continue;
-        if (i + 1 >= argc) return failure("--config requires a gui.cfg path");
-        if (config_path_seen) return failure("--config may be specified only once");
+        const std::string_view argument(argv[i]);
+        const bool gui_config_option =
+            argument == "--gui-config-file" || argument == "--config";
+        if(!gui_config_option) continue;
+        if(i + 1 >= argc)
+            return failure(std::string(argument) + " requires a gui.cfg path");
+        if(config_path_seen)
+            return failure("GUI configuration file may be specified only once");
         config_path_seen = true;
         const auto loaded = parse_gui_config_file(argv[i + 1], default_asset_root);
         if (!loaded.config) return loaded;
@@ -302,7 +436,8 @@ ParseResult parse_config(const int argc, char** argv, const std::filesystem::pat
         if (argument == "--help") {
             return {std::nullopt, {}, true};
         }
-        if (argument == "--config" && i + 1 < argc) {
+        if ((argument == "--gui-config-file" || argument == "--config") &&
+            i + 1 < argc) {
             ++i;
         } else if (argument == "--bind" && i + 1 < argc) {
             config.bind_address = argv[++i];
@@ -326,17 +461,35 @@ ParseResult parse_config(const int argc, char** argv, const std::filesystem::pat
 
     const auto url = environment("SMITHPROXY_API_URL");
     const auto ca = environment("SMITHPROXY_CA_CERT");
-    const auto configured_values = static_cast<unsigned>(url.has_value()) +
-                                   static_cast<unsigned>(api_key.has_value()) +
-                                   static_cast<unsigned>(ca.has_value());
-    if (configured_values != 0U && configured_values != 3U) {
-        return failure("SMITHPROXY_API_URL, SMITHPROXY_API_KEY and SMITHPROXY_CA_CERT must be set together");
+    const auto api_key_file = environment("SMITHPROXY_GUI_RUNTIME_KEY_FILE");
+    const auto previous_api_key_file =
+        environment("SMITHPROXY_GUI_PREVIOUS_RUNTIME_KEY_FILE");
+    const auto gateway_secret_file =
+        environment("SMITHPROXY_GUI_GATEWAY_SECRET_FILE");
+    const auto previous_gateway_secret_file =
+        environment("SMITHPROXY_GUI_GATEWAY_PREVIOUS_SECRET_FILE");
+    for(const auto& [name, path] : {
+            std::pair{"SMITHPROXY_GUI_RUNTIME_KEY_FILE", api_key_file},
+            std::pair{"SMITHPROXY_GUI_PREVIOUS_RUNTIME_KEY_FILE", previous_api_key_file},
+            std::pair{"SMITHPROXY_GUI_GATEWAY_SECRET_FILE", gateway_secret_file},
+            std::pair{"SMITHPROXY_GUI_GATEWAY_PREVIOUS_SECRET_FILE",
+                      previous_gateway_secret_file}}) {
+        if(path && !valid_bootstrap_path(path))
+            return failure(std::string(name) + " must use an absolute safe path");
     }
-    if (configured_values == 3U) {
+
+    const bool api_credential_enabled = !config.startup_bootstrap ||
+        config.startup_bootstrap->api_credential_enabled;
+    const bool environment_connection_requested = url.has_value() || ca.has_value();
+    const bool environment_connection_complete = url.has_value() && ca.has_value();
+    if(environment_connection_requested && !environment_connection_complete) {
+        return failure(
+            "SMITHPROXY_API_URL and SMITHPROXY_CA_CERT must be set together");
+    }
+    if(environment_connection_complete) {
         if (!valid_api_url(*url)) {
             return failure("Smithproxy API URL must use HTTPS (HTTP is allowed only on loopback)");
         }
-        if (!valid_header_value(*api_key)) return failure("SMITHPROXY_API_KEY contains invalid characters");
         std::error_code error;
         if (!std::filesystem::is_regular_file(*ca, error) || error) {
             return failure("SMITHPROXY_CA_CERT is not a readable regular file");
@@ -345,35 +498,91 @@ ParseResult parse_config(const int argc, char** argv, const std::filesystem::pat
         if (!certificate) return failure("SMITHPROXY_CA_CERT is not readable");
         std::string normalized_url = *url;
         while (normalized_url.ends_with('/')) normalized_url.pop_back();
-        config.smithproxy = SmithproxyConfig{std::move(normalized_url), *api_key, *ca};
+        config.smithproxy = SmithproxyConfig{
+            std::move(normalized_url),
+            nullptr,
+            *ca};
     }
-    if (const auto cli = environment("SMITHPROXY_CLI")) {
-        config.smithproxy_cli = parse_cli_endpoint(*cli);
+    const bool credential_location_override =
+        api_key_file.has_value() || previous_api_key_file.has_value();
+
+    if(credential_location_override && !config.smithproxy) {
+        return failure(
+            "GUI runtime credential file overrides require Smithproxy API coordinates");
+    }
+
+    if(config.smithproxy) {
+        if(!api_credential_enabled) {
+            config.smithproxy->api_credential.reset();
+        }
+        else {
+            auto current_path = std::filesystem::path(default_api_token_file);
+            auto previous_path = std::optional<std::filesystem::path>{
+                default_previous_api_token_file};
+
+            // gui.cfg owns whether the credential mechanism is enabled.
+            // Environment variables may only relocate its protected files.
+            if(config.startup_bootstrap) {
+                if(config.startup_bootstrap->api_token_file) {
+                    current_path = *config.startup_bootstrap->api_token_file;
+                }
+                if(config.startup_bootstrap->previous_api_token_file) {
+                    previous_path =
+                        *config.startup_bootstrap->previous_api_token_file;
+                }
+            }
+            if(api_key_file) current_path = *api_key_file;
+            if(previous_api_key_file) previous_path = *previous_api_key_file;
+
+            config.smithproxy->api_credential =
+                std::make_shared<RuntimeCredentialPair>(
+                    current_path, previous_path,
+                    RuntimeCredentialPair::Source::Files);
+        }
+    }
+
+    if (const auto cli = environment("SMITHPROXY_CLI_SOCKET")) {
+        config.smithproxy_cli = parse_cli_socket(*cli);
         if (!config.smithproxy_cli) {
-            return failure("SMITHPROXY_CLI must use host:port or [IPv6]:port");
+            return failure("SMITHPROXY_CLI_SOCKET must use an absolute Unix socket path");
         }
     }
-    if (gateway_secret) {
-        if (gateway_secret->size() < 32U || gateway_secret->size() > 256U ||
-            !valid_header_value(*gateway_secret)) {
-            return failure("SMITHPROXY_GUI_GATEWAY_SECRET must contain 32..256 safe header characters");
-        }
-        config.gateway_secret = std::move(*gateway_secret);
+    const bool gateway_credential_enabled = config.startup_bootstrap &&
+        config.startup_bootstrap->gateway_credential_enabled;
+    const bool gateway_location_override =
+        gateway_secret_file.has_value() || previous_gateway_secret_file.has_value();
+
+    if(gateway_location_override && !gateway_credential_enabled) {
+        return failure(
+            "gateway credential file overrides require gateway credentials enabled in gui.cfg");
     }
-    if (previous_gateway_secret) {
-        if (!config.gateway_secret) {
-            return failure("SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS requires the current secret");
+
+    if(gateway_credential_enabled && gateway_location_override) {
+        auto current_path = std::filesystem::path{};
+        auto previous_path = std::optional<std::filesystem::path>{};
+
+        // The enabled policy comes from gui.cfg. Apply environment relocation
+        // only after taking the configured file locations as the baseline.
+        if(config.startup_bootstrap->gateway_secret_file) {
+            current_path = *config.startup_bootstrap->gateway_secret_file;
         }
-        if (previous_gateway_secret->size() < 32U || previous_gateway_secret->size() > 256U ||
-            !valid_header_value(*previous_gateway_secret)) {
+        if(config.startup_bootstrap->gateway_previous_secret_file) {
+            previous_path = *config.startup_bootstrap->gateway_previous_secret_file;
+        }
+        if(gateway_secret_file) current_path = *gateway_secret_file;
+        if(previous_gateway_secret_file) {
+            previous_path = *previous_gateway_secret_file;
+        }
+
+        if(current_path.empty()) {
             return failure(
-                "SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS must contain 32..256 safe header characters");
+                "gateway credential policy requires a current secret file");
         }
-        if (*previous_gateway_secret == *config.gateway_secret) {
-            return failure("current and previous gateway secrets must differ");
-        }
-        config.previous_gateway_secret = std::move(*previous_gateway_secret);
+
+        config.gateway_credential = std::make_shared<RuntimeCredentialPair>(
+            current_path, previous_path, RuntimeCredentialPair::Source::Files);
     }
+
     std::string validation_error;
     if (!validate_final_config(config, validation_error)) return failure(std::move(validation_error));
     return {std::move(config), {}, false};
@@ -393,44 +602,37 @@ ParseResult parse_gui_config_file(
     config.base_path = persistent.base_path;
     config.asset_root = persistent.asset_root.value_or(default_asset_root.string());
     config.gui_config_path = path;
-    config.administrators = persistent.administrators;
+    config.startup_bootstrap = persistent;
 
     if (persistent.api_url) {
         const auto certificate = read_protected_file(
             *persistent.ca_cert, "GUI Smithproxy CA certificate", 1024U * 1024U, false);
         if (!certificate.value) return failure(certificate.error);
-        const auto token = read_protected_file(
-            *persistent.api_token_file, "GUI Smithproxy API token");
-        if (!token.value) return failure(token.error);
-        if (token.value->size() < 32U || token.value->size() > 256U) {
-            return failure("GUI Smithproxy API token must contain 32..256 characters");
-        }
         config.smithproxy = SmithproxyConfig{
-            *persistent.api_url, *token.value, *persistent.ca_cert};
-        if (persistent.cli_endpoint) {
-            config.smithproxy_cli = parse_cli_endpoint(*persistent.cli_endpoint);
+            *persistent.api_url,
+            persistent.api_credential_enabled
+                ? std::make_shared<RuntimeCredentialPair>(
+                    *persistent.api_token_file,
+                    persistent.previous_api_token_file
+                        ? std::optional<std::filesystem::path>{
+                            *persistent.previous_api_token_file}
+                        : std::nullopt,
+                    RuntimeCredentialPair::Source::Files)
+                : nullptr,
+            *persistent.ca_cert};
+        if (persistent.cli_socket) {
+            config.smithproxy_cli = parse_cli_socket(*persistent.cli_socket);
         }
     }
     if (persistent.gateway_secret_file) {
-        const auto secret = read_protected_file(
-            *persistent.gateway_secret_file, "GUI gateway secret");
-        if (!secret.value || secret.value->size() < 32U || secret.value->size() > 256U) {
-            return failure(secret.error.empty()
-                ? "GUI gateway secret must contain 32..256 characters" : secret.error);
-        }
-        config.gateway_secret = *secret.value;
-        if (persistent.gateway_previous_secret_file) {
-            const auto previous = read_protected_file(
-                *persistent.gateway_previous_secret_file, "Previous GUI gateway secret");
-            if (!previous.value || previous.value->size() < 32U || previous.value->size() > 256U) {
-                return failure(previous.error.empty()
-                    ? "previous GUI gateway secret must contain 32..256 characters"
-                    : previous.error);
-            }
-            if (*previous.value == *config.gateway_secret) {
-                return failure("current and previous GUI gateway secrets must differ");
-            }
-            config.previous_gateway_secret = *previous.value;
+        if(persistent.gateway_credential_enabled) {
+            config.gateway_credential = std::make_shared<RuntimeCredentialPair>(
+                *persistent.gateway_secret_file,
+                persistent.gateway_previous_secret_file
+                    ? std::optional<std::filesystem::path>{
+                        *persistent.gateway_previous_secret_file}
+                    : std::nullopt,
+                RuntimeCredentialPair::Source::Files);
         }
     }
     std::string validation_error;
@@ -457,12 +659,12 @@ GuiBootstrapParseResult parse_gui_bootstrap(const std::string_view source) {
     GuiBootstrapConfig config;
     try {
         if (const auto member = unknown_member(
-                gui, {"schema_version", "backend", "frontend", "smithproxy", "gateway", "administrators"})) {
+                gui, {"schema_version", "backend", "frontend", "smithproxy", "gateway"})) {
             return bootstrap_failure("gui.cfg contains unsupported gui setting: " + *member);
         }
         int schema_version = config.schema_version;
         gui.lookupValue("schema_version", schema_version);
-        if (schema_version != 1 && schema_version != 2 && schema_version != 3) {
+        if (schema_version < 1 || schema_version > 6) {
             return bootstrap_failure("gui.schema_version is unsupported");
         }
         config.schema_version = static_cast<std::uint16_t>(schema_version);
@@ -511,19 +713,25 @@ GuiBootstrapParseResult parse_gui_bootstrap(const std::string_view source) {
                 return bootstrap_failure("gui.smithproxy must be a group");
             }
             if (const auto member = unknown_member(
-                    upstream, {"api_url", "ca_cert", "api_token_file", "cli_endpoint"})) {
+                    upstream, {"api_url", "ca_cert", "api_token_file",
+                               "previous_api_token_file", "cli_socket",
+                               "credential_enabled",
+                               "credential_bootstrap_freshness_seconds",
+                               "credential_rotation_seconds",
+                               "credential_overlap_seconds"})) {
                 return bootstrap_failure(
                     "gui.smithproxy contains unsupported setting: " + *member);
             }
             std::string api_url;
             std::string ca_cert;
-            std::string api_token_file;
+            std::string api_token_file(default_api_token_file);
             if (!upstream.lookupValue("api_url", api_url) ||
-                !upstream.lookupValue("ca_cert", ca_cert) ||
-                !upstream.lookupValue("api_token_file", api_token_file)) {
+                !upstream.lookupValue("ca_cert", ca_cert)) {
                 return bootstrap_failure(
-                    "gui.smithproxy requires api_url, ca_cert, and api_token_file");
+                    "gui.smithproxy requires api_url and ca_cert");
             }
+            const bool api_token_file_configured =
+                upstream.lookupValue("api_token_file", api_token_file);
             if (!valid_api_url(api_url)) {
                 return bootstrap_failure(
                     "gui.smithproxy.api_url must use HTTPS or loopback HTTP");
@@ -532,17 +740,47 @@ GuiBootstrapParseResult parse_gui_bootstrap(const std::string_view source) {
             config.api_url = std::move(api_url);
             config.ca_cert = std::move(ca_cert);
             config.api_token_file = std::move(api_token_file);
-            if (!valid_bootstrap_path(config.ca_cert) ||
-                !valid_bootstrap_path(config.api_token_file)) {
-                return bootstrap_failure(
-                    "gui.smithproxy credential files must use absolute safe paths");
+            std::string previous_api_token_file(default_previous_api_token_file);
+            const bool previous_api_token_file_configured =
+                upstream.lookupValue("previous_api_token_file", previous_api_token_file);
+            if(api_token_file_configured && !previous_api_token_file_configured) {
+                previous_api_token_file = *config.api_token_file + ".previous";
             }
-            std::string cli_endpoint;
-            if (upstream.lookupValue("cli_endpoint", cli_endpoint)) {
-                if (!parse_cli_endpoint(cli_endpoint)) {
-                    return bootstrap_failure("gui.smithproxy.cli_endpoint is invalid");
+            config.previous_api_token_file = std::move(previous_api_token_file);
+            upstream.lookupValue("credential_enabled", config.api_credential_enabled);
+            const auto read_seconds = [&upstream](const char* name, std::uint32_t& destination) {
+                long long value = destination;
+                if(upstream.lookupValue(name, value)) {
+                    if(value <= 0 || value > 31536000LL)
+                        throw std::out_of_range(name);
+                    destination = static_cast<std::uint32_t>(value);
                 }
-                config.cli_endpoint = std::move(cli_endpoint);
+            };
+            read_seconds("credential_bootstrap_freshness_seconds",
+                         config.api_credential_bootstrap_freshness_seconds);
+            read_seconds("credential_rotation_seconds", config.api_credential_rotation_seconds);
+            read_seconds("credential_overlap_seconds", config.api_credential_overlap_seconds);
+            if (!valid_bootstrap_path(config.ca_cert) ||
+                !valid_bootstrap_path(config.api_token_file) ||
+                !valid_bootstrap_path(config.previous_api_token_file)) {
+                return bootstrap_failure(
+                    "gui.smithproxy credential paths must be absolute and safe");
+            }
+            if(!valid_credential_generation_layout(
+                   config.api_token_file, config.previous_api_token_file)) {
+                return bootstrap_failure(
+                    "gui.smithproxy credential generations must use distinct files in one directory");
+            }
+            std::string cli_socket;
+            if (upstream.lookupValue("cli_socket", cli_socket)) {
+                if(schema_version < 6) {
+                    return bootstrap_failure(
+                        "gui.smithproxy.cli_socket requires schema_version 6");
+                }
+                if (!parse_cli_socket(cli_socket)) {
+                    return bootstrap_failure("gui.smithproxy.cli_socket is invalid");
+                }
+                config.cli_socket = std::move(cli_socket);
             }
         }
         if (gui.exists("gateway")) {
@@ -551,92 +789,69 @@ GuiBootstrapParseResult parse_gui_bootstrap(const std::string_view source) {
                 return bootstrap_failure("gui.gateway must be a group");
             }
             if (const auto member = unknown_member(
-                    gateway, {"secret_file", "previous_secret_file"})) {
+                    gateway, {"secret_file", "previous_secret_file", "credential_enabled",
+                              "credential_bootstrap_freshness_seconds",
+                              "credential_rotation_seconds", "credential_overlap_seconds"})) {
                 return bootstrap_failure("gui.gateway contains unsupported setting: " + *member);
             }
-            std::string secret_file;
-            if (!gateway.lookupValue("secret_file", secret_file)) {
-                return bootstrap_failure("gui.gateway requires secret_file");
-            }
+            std::string secret_file(default_gateway_secret_file);
+            const bool secret_file_configured =
+                gateway.lookupValue("secret_file", secret_file);
             config.gateway_secret_file = std::move(secret_file);
+            gateway.lookupValue("credential_enabled", config.gateway_credential_enabled);
             if (!valid_bootstrap_path(config.gateway_secret_file)) {
                 return bootstrap_failure("gui.gateway.secret_file must use an absolute safe path");
             }
-            std::string previous_file;
-            if (gateway.lookupValue("previous_secret_file", previous_file)) {
-                config.gateway_previous_secret_file = std::move(previous_file);
-                if (!valid_bootstrap_path(config.gateway_previous_secret_file)) {
-                    return bootstrap_failure(
-                        "gui.gateway.previous_secret_file must use an absolute safe path");
-                }
-                if (config.gateway_previous_secret_file == config.gateway_secret_file) {
-                    return bootstrap_failure(
-                        "gui.gateway current and previous credential files must differ");
-                }
+            std::string previous_file(default_previous_gateway_secret_file);
+            const bool previous_file_configured =
+                gateway.lookupValue("previous_secret_file", previous_file);
+            if(secret_file_configured && !previous_file_configured) {
+                previous_file = *config.gateway_secret_file + ".previous";
             }
-        }
-        if(gui.exists("administrators")) {
-            if(schema_version < 2) {
-                return bootstrap_failure("gui.administrators requires schema_version 2");
+            config.gateway_previous_secret_file = std::move(previous_file);
+            if (!valid_bootstrap_path(config.gateway_previous_secret_file)) {
+                return bootstrap_failure(
+                    "gui.gateway.previous_secret_file must use an absolute safe path");
             }
-            const auto& administrators = gui["administrators"];
-            if(administrators.getType() != libconfig::Setting::TypeList ||
-               administrators.getLength() > 64) {
-                return bootstrap_failure("gui.administrators must be a list with at most 64 entries");
+            if (config.gateway_previous_secret_file == config.gateway_secret_file) {
+                return bootstrap_failure(
+                    "gui.gateway current and previous credential files must differ");
             }
-            std::set<std::string> names;
-            for(int index = 0; index < administrators.getLength(); ++index) {
-                const auto& entry = administrators[index];
-                if(entry.getType() != libconfig::Setting::TypeGroup) {
-                    return bootstrap_failure("gui.administrators entries must be groups");
-                }
-                if(const auto member = unknown_member(
-                       entry, {"name", "algorithm", "salt", "verifier", "cost", "block_size", "parallelism"})) {
-                    return bootstrap_failure("gui.administrators contains unsupported setting: " + *member);
-                }
-                GuiAdministratorConfig administrator;
-                std::string algorithm;
-                long long cost = 0;
-                int block_size = 0;
-                int parallelism = 0;
-                if(!entry.lookupValue("name", administrator.name) ||
-                   !entry.lookupValue("algorithm", algorithm) ||
-                   !entry.lookupValue("salt", administrator.salt) ||
-                   !entry.lookupValue("verifier", administrator.verifier) ||
-                   !entry.lookupValue("cost", cost) ||
-                   !entry.lookupValue("block_size", block_size) ||
-                   !entry.lookupValue("parallelism", parallelism)) {
-                    return bootstrap_failure("gui.administrators entry is incomplete");
-                }
-                const bool valid_cost = cost >= 16384 && cost <= 1048576 &&
-                    (static_cast<std::uint64_t>(cost) & (static_cast<std::uint64_t>(cost) - 1U)) == 0U;
-                if(!valid_administrator_name(administrator.name) || algorithm != "scrypt" ||
-                   !lowercase_hexadecimal(administrator.salt, 32U) ||
-                   !lowercase_hexadecimal(administrator.verifier, 64U) || !valid_cost ||
-                   block_size < 8 || block_size > 32 || parallelism < 1 || parallelism > 16 ||
-                   !names.insert(administrator.name).second) {
-                    return bootstrap_failure("gui.administrators entry is invalid");
-                }
-                administrator.cost = static_cast<std::uint64_t>(cost);
-                administrator.block_size = static_cast<std::uint32_t>(block_size);
-                administrator.parallelism = static_cast<std::uint32_t>(parallelism);
-                config.administrators.push_back(std::move(administrator));
+            if(!valid_credential_generation_layout(
+                   config.gateway_secret_file, config.gateway_previous_secret_file)) {
+                return bootstrap_failure(
+                    "gui.gateway credential generations must use one directory");
             }
+
+            const auto read_seconds = [&gateway](const char* name, std::uint32_t& destination) {
+                long long value = destination;
+                if(gateway.lookupValue(name, value)) {
+                    if(value <= 0 || value > 31536000LL)
+                        throw std::out_of_range(name);
+                    destination = static_cast<std::uint32_t>(value);
+                }
+            };
+            read_seconds("credential_bootstrap_freshness_seconds",
+                         config.gateway_credential_bootstrap_freshness_seconds);
+            read_seconds("credential_rotation_seconds", config.gateway_credential_rotation_seconds);
+            read_seconds("credential_overlap_seconds", config.gateway_credential_overlap_seconds);
         }
     } catch (const libconfig::SettingTypeException&) {
         return bootstrap_failure("gui.cfg contains a value with the wrong type");
+    } catch (const std::out_of_range&) {
+        return bootstrap_failure("GUI credential timing must use 1..31536000 seconds");
     }
     if (!valid_bind_address(config.bind_address)) {
         return bootstrap_failure("gui.backend.bind_address must be an IPv4 literal");
     }
-    if (!is_loopback_bind(config.bind_address) && !config.gateway_secret_file) {
-        return bootstrap_failure(
-            "gui.backend non-loopback bind requires gui.gateway.secret_file");
-    }
     if(config.api_token_file && config.gateway_secret_file &&
        (*config.api_token_file == *config.gateway_secret_file ||
+        (config.previous_api_token_file &&
+         *config.previous_api_token_file == *config.gateway_secret_file) ||
         (config.gateway_previous_secret_file &&
-         *config.api_token_file == *config.gateway_previous_secret_file))) {
+         (*config.api_token_file == *config.gateway_previous_secret_file ||
+          (config.previous_api_token_file &&
+           *config.previous_api_token_file == *config.gateway_previous_secret_file))))) {
         return bootstrap_failure(
             "GUI API token and gateway credentials must use separate files");
     }
@@ -654,8 +869,7 @@ std::optional<std::string> serialize_gui_bootstrap(const GuiBootstrapConfig& con
         output.push_back('"');
         return output;
     };
-    const auto schema_version = config.asset_root ? 3U :
-        config.administrators.empty() ? std::min<std::uint16_t>(config.schema_version, 2U) : 2U;
+    const auto schema_version = 6U;
     std::string source = "gui = {\n  schema_version = " +
         std::to_string(schema_version) + ";\n\n";
     source += "  backend = {\n    bind_address = " + quote(config.bind_address) +
@@ -668,35 +882,67 @@ std::optional<std::string> serialize_gui_bootstrap(const GuiBootstrapConfig& con
         if(!config.ca_cert || !config.api_token_file) return std::nullopt;
         source += "\n  smithproxy = {\n    api_url = " + quote(*config.api_url) +
             ";\n    ca_cert = " + quote(*config.ca_cert) +
+            ";\n    credential_enabled = " +
+            std::string(config.api_credential_enabled ? "true" : "false") +
             ";\n    api_token_file = " + quote(*config.api_token_file) + ";\n";
-        if(config.cli_endpoint && !config.cli_endpoint->empty())
-            source += "    cli_endpoint = " + quote(*config.cli_endpoint) + ";\n";
+        if(config.previous_api_token_file)
+            source += "    previous_api_token_file = " +
+                quote(*config.previous_api_token_file) + ";\n";
+        source += "    credential_bootstrap_freshness_seconds = " +
+            std::to_string(config.api_credential_bootstrap_freshness_seconds) + "L;\n";
+        source += "    credential_rotation_seconds = " +
+            std::to_string(config.api_credential_rotation_seconds) + "L;\n";
+        source += "    credential_overlap_seconds = " +
+            std::to_string(config.api_credential_overlap_seconds) + "L;\n";
+        if(config.cli_socket && !config.cli_socket->empty())
+            source += "    cli_socket = " + quote(*config.cli_socket) + ";\n";
         source += "  };\n";
     }
     if(config.gateway_secret_file) {
-        source += "\n  gateway = {\n    secret_file = " + quote(*config.gateway_secret_file) + ";\n";
+        source += "\n  gateway = {\n    credential_enabled = " +
+            std::string(config.gateway_credential_enabled ? "true" : "false") +
+            ";\n    secret_file = " + quote(*config.gateway_secret_file) + ";\n";
         if(config.gateway_previous_secret_file && !config.gateway_previous_secret_file->empty())
             source += "    previous_secret_file = " + quote(*config.gateway_previous_secret_file) + ";\n";
-        source += "  };\n";
-    }
-    if(!config.administrators.empty()) {
-        source += "\n  administrators = (\n";
-        for(std::size_t index = 0U; index < config.administrators.size(); ++index) {
-            const auto& administrator = config.administrators[index];
-            source += "    { name = " + quote(administrator.name) +
-                "; algorithm = \"scrypt\"; salt = " + quote(administrator.salt) +
-                "; verifier = " + quote(administrator.verifier) +
-                "; cost = " + std::to_string(administrator.cost) +
-                "L; block_size = " + std::to_string(administrator.block_size) +
-                "; parallelism = " + std::to_string(administrator.parallelism) + "; }";
-            source += index + 1U == config.administrators.size() ? "\n" : ",\n";
-        }
-        source += "  );\n";
+        source += "    credential_bootstrap_freshness_seconds = " +
+            std::to_string(config.gateway_credential_bootstrap_freshness_seconds) + "L;\n";
+        source += "    credential_rotation_seconds = " +
+            std::to_string(config.gateway_credential_rotation_seconds) + "L;\n";
+        source += "    credential_overlap_seconds = " +
+            std::to_string(config.gateway_credential_overlap_seconds) + "L;\n  };\n";
     }
     source += "};\n";
     const auto reparsed = parse_gui_bootstrap(source);
     if(!reparsed.config) return std::nullopt;
     return source;
+}
+
+bool gui_bootstrap_restart_required(
+    const AppConfig& active, const std::optional<GuiBootstrapConfig>& saved) {
+    if(!active.startup_bootstrap) return saved.has_value();
+    if(!saved) return true;
+
+    const auto& boot = *active.startup_bootstrap;
+    const auto& next = *saved;
+    return boot.schema_version != next.schema_version ||
+        boot.bind_address != next.bind_address || boot.port != next.port ||
+        boot.base_path != next.base_path || boot.asset_root != next.asset_root ||
+        boot.api_url != next.api_url || boot.ca_cert != next.ca_cert ||
+        boot.api_token_file != next.api_token_file ||
+        boot.previous_api_token_file != next.previous_api_token_file ||
+        boot.api_credential_enabled != next.api_credential_enabled ||
+        boot.api_credential_bootstrap_freshness_seconds !=
+            next.api_credential_bootstrap_freshness_seconds ||
+        boot.api_credential_rotation_seconds != next.api_credential_rotation_seconds ||
+        boot.api_credential_overlap_seconds != next.api_credential_overlap_seconds ||
+        boot.cli_socket != next.cli_socket ||
+        boot.gateway_secret_file != next.gateway_secret_file ||
+        boot.gateway_previous_secret_file != next.gateway_previous_secret_file ||
+        boot.gateway_credential_enabled != next.gateway_credential_enabled ||
+        boot.gateway_credential_bootstrap_freshness_seconds !=
+            next.gateway_credential_bootstrap_freshness_seconds ||
+        boot.gateway_credential_rotation_seconds != next.gateway_credential_rotation_seconds ||
+        boot.gateway_credential_overlap_seconds != next.gateway_credential_overlap_seconds;
 }
 
 std::string usage() {
@@ -705,13 +951,13 @@ std::string usage() {
            "  --port N          listen port (18082)\n"
            "  --base-path PATH  public URL prefix (/)\n"
            "  --assets PATH     frontend asset directory (build/frontend)\n"
-           "  --config FILE     GUI configuration exposed from the active CFtar\n"
+           "  --gui-config-file FILE  materialized gui.cfg from the active CFtar\n"
+           "  --config FILE           deprecated alias for --gui-config-file\n"
            "\nNative deployments use core-owned gui.cfg plus protected boot-time\n"
-           "credential files. SMITHPROXY_API_URL, SMITHPROXY_API_KEY and\n"
-           "SMITHPROXY_CA_CERT remain a compatibility bootstrap. A trusted reverse proxy\n"
-           "must authenticate non-loopback browser APIs with SMITHPROXY_GUI_GATEWAY_SECRET.\n"
-           "SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS supports bounded rotation overlap.\n"
-           "SMITHPROXY_CLI optionally identifies the existing libcli2 broker as host:port.\n"
+           "credential files. Environment variables may override only deployment\n"
+           "locations such as SMITHPROXY_API_URL, SMITHPROXY_CA_CERT, and the\n"
+           "*_FILE credential paths; they cannot enable authentication policy.\n"
+           "SMITHPROXY_CLI_SOCKET identifies the libcli2 broker Unix socket.\n"
            "gui.cfg may provide the same bootstrap settings while referencing protected\n"
            "boot-time credential files; it never contains the live tokens themselves.\n";
 }

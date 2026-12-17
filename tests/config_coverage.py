@@ -6,7 +6,7 @@ import sys
 
 
 EXPECTED_SECTIONS = {
-    "settings", "networking", "gui",
+    "settings", "networking", "gui", "administrators",
     "debug",
     "address_objects",
     "port_objects",
@@ -28,7 +28,7 @@ EXPECTED_SECTIONS = {
 READ_STATUSES = {"full", "partial", "metadata", "unsupported"}
 EDIT_STATUSES = {"typed", "partial", "none"}
 ORIGINS = {"reference_config", "api_extension", "networkd_config", "gui_config"}
-API_EXTENSION_SECTIONS = {"captures", "script_profiles", "auth_profiles"}
+API_EXTENSION_SECTIONS = {"captures", "script_profiles", "auth_profiles", "administrators"}
 NETWORKD_CONFIG_SECTIONS = {"networking"}
 GUI_CONFIG_SECTIONS = {"gui"}
 SENSITIVITIES = {
@@ -36,8 +36,7 @@ SENSITIVITIES = {
     "rule-bearing", "security-critical", "code-bearing", "identity-bearing",
 }
 
-FULL_TYPED_FIELDS = {
-    "networking": {
+NETWORKING_FIELDS = {
         "table", "control_socket", "placement", "interfaces", "tenant_index", "tenant_ranges",
         "tcp_all", "udp_all", "ipv6_udp", "tcp_ports", "tls_ports", "udp_ports",
         "dtls_ports", "drop_udp_ports", "redirect_tcp_port", "redirect_tls_port",
@@ -45,7 +44,9 @@ FULL_TYPED_FIELDS = {
         "manage_routing", "manage_sysctls", "routing_table", "routing_priority",
         "forwarding", "nonlocal_bind", "tcp_low_latency", "tcp_syn_retries",
         "mark", "mask", "blackhole_max_ttl_ms",
-    },
+}
+
+FULL_TYPED_FIELDS = {
     "settings": {
         "accept_tproxy", "accept_redirect", "accept_socks", "accept_http_connect",
         "accept_api", "extended_local_destination_protection", "policy_fail_open",
@@ -59,8 +60,11 @@ FULL_TYPED_FIELDS = {
         "syslog_level", "syslog_family", "ssl_autodetect", "udp_quick_ports",
         "certs_path", "certs_ca_key_password", "certs_ctlog", "ca_bundle_path",
         "ca_bundle_file", "custom_cert_fallback_dir", "admin", "tuning",
-        "interfaces.match.if_name", "interfaces.match.if_address", "interfaces.role", "messages_dir",
-        "write_payload_file_prefix", "write_payload_file_suffix", "cli", "web_rating",
+        "interfaces.description", "interfaces.match_type", "interfaces.match",
+        "interfaces.role", "messages_dir",
+        "write_payload_file_prefix", "write_payload_file_suffix",
+        "cli.ssh.enabled", "cli.ssh.address", "cli.ssh.port", "cli.ssh.bind_interface",
+        "web_rating",
         "tpool_log", "socks", "http_connect", "ssl_autodetect_harder", "ssl_use_ktls", "nameservers",
         "http_api", "webhook",
     },
@@ -125,11 +129,16 @@ FULL_TYPED_FIELDS = {
         "schema_version", "backend.bind_address", "backend.port", "backend.base_path",
         "frontend.asset_root",
         "smithproxy.api_url", "smithproxy.ca_cert", "smithproxy.api_token_file",
-        "smithproxy.cli_endpoint", "gateway.secret_file", "gateway.previous_secret_file",
-        "administrators.name", "administrators.algorithm", "administrators.salt",
-        "administrators.verifier", "administrators.cost", "administrators.block_size",
-        "administrators.parallelism",
+        "smithproxy.previous_api_token_file", "smithproxy.credential_enabled",
+        "smithproxy.credential_bootstrap_freshness_seconds",
+        "smithproxy.credential_rotation_seconds", "smithproxy.credential_overlap_seconds",
+        "smithproxy.cli_socket",
+        "gateway.secret_file", "gateway.previous_secret_file", "gateway.credential_enabled",
+        "gateway.credential_bootstrap_freshness_seconds",
+        "gateway.credential_rotation_seconds", "gateway.credential_overlap_seconds",
     },
+    "administrators": {"name", "enabled", "password_write_only"},
+    "networking": NETWORKING_FIELDS,
 }
 
 FULL_READ_FIELDS = {}

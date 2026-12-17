@@ -10,8 +10,12 @@ import sys
 import tempfile
 import threading
 import time
+from pathlib import Path
 
-from backend_integration import FakeSmithproxy, free_port, request, wait_for_config, wait_for_state
+from backend_integration import (
+    FakeSmithproxy, free_port, login_gui, request, wait_for_config, wait_for_state,
+    write_gui_bootstrap,
+)
 
 
 BASE_REVISION = "c" * 32
@@ -30,9 +34,13 @@ class TransactionSmithproxy(FakeSmithproxy):
 
     def do_GET(self):
         if self.path == "/api/config/v2/capabilities":
+            if not self.require_administrator():
+                return
             self.send_error(404)
             return
         if self.path == "/api/config/state":
+            if not self.require_administrator():
+                return
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
@@ -49,13 +57,7 @@ class TransactionSmithproxy(FakeSmithproxy):
 
     def do_POST(self):
         if self.path == "/api/config/save":
-            expected_cookie = (
-                f"__sx_api={FakeSmithproxy.auth_token}; "
-                f"__Host-csrf_token={FakeSmithproxy.csrf_token}")
-            if self.headers.get("Cookie") != expected_cookie or \
-                    self.headers.get("csrf_token") != FakeSmithproxy.csrf_token or \
-                    self.headers.get("X-API-Key") is not None:
-                self.send_error(401)
+            if not self.require_administrator():
                 return
             try:
                 length = int(self.headers.get("Content-Length", "0"))
@@ -83,13 +85,7 @@ class TransactionSmithproxy(FakeSmithproxy):
         if not self.path.startswith("/api/config/transaction/"):
             super().do_POST()
             return
-        expected_cookie = (
-            f"__sx_api={FakeSmithproxy.auth_token}; "
-            f"__Host-csrf_token={FakeSmithproxy.csrf_token}")
-        if self.headers.get("Cookie") != expected_cookie or \
-                self.headers.get("csrf_token") != FakeSmithproxy.csrf_token or \
-                self.headers.get("X-API-Key") is not None:
-            self.send_error(401)
+        if not self.require_administrator():
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
@@ -257,31 +253,51 @@ def main() -> int:
 
     port = free_port()
     api_key = "transaction-api-key-that-must-not-leak"
+    FakeSmithproxy.runtime_api_key = api_key
     gateway_secret = "transaction-gateway-secret-for-tests"
+    FakeSmithproxy.gateway_tokens = {gateway_secret}
     environment = os.environ.copy()
     for key in (
             "SMITHPROXY_API_URL", "SMITHPROXY_API_KEY", "SMITHPROXY_CA_CERT",
-            "SMITHPROXY_GUI_GATEWAY_SECRET", "SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS"):
+            "SMITHPROXY_GUI_RUNTIME_KEY_FILE",
+            "SMITHPROXY_GUI_PREVIOUS_RUNTIME_KEY_FILE",
+            "SMITHPROXY_GUI_GATEWAY_SECRET", "SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS",
+            "SMITHPROXY_GUI_GATEWAY_SECRET_FILE",
+            "SMITHPROXY_GUI_GATEWAY_PREVIOUS_SECRET_FILE"):
         environment.pop(key, None)
-    with tempfile.NamedTemporaryFile() as certificate:
-        environment.update({
-            "SMITHPROXY_API_URL": f"http://127.0.0.1:{fake_port}/",
-            "SMITHPROXY_API_KEY": api_key,
-            "SMITHPROXY_CA_CERT": certificate.name,
-            "SMITHPROXY_GUI_GATEWAY_SECRET": gateway_secret,
-            "HTTP_PROXY": "http://127.0.0.1:1",
-        })
+    with tempfile.NamedTemporaryFile() as certificate, \
+            tempfile.TemporaryDirectory(prefix="smithproxy-gui-transaction-") as credentials:
+        certificate.write(b"test-ca")
+        certificate.flush()
+        credential_root = Path(credentials)
+        runtime_key_file = credential_root / "gui-api.key"
+        runtime_key_file.write_text(api_key)
+        runtime_key_file.chmod(0o600)
+        gateway_secret_file = credential_root / "gui-gateway.key"
+        gateway_secret_file.write_text(gateway_secret)
+        gateway_secret_file.chmod(0o600)
+        gui_config_file = credential_root / "gui.cfg"
+        write_gui_bootstrap(
+            gui_config_file, f"http://127.0.0.1:{fake_port}",
+            certificate.name, runtime_key_file, gateway_secret_file)
+        environment.update({"HTTP_PROXY": "http://127.0.0.1:1"})
         process = subprocess.Popen(
-            [binary, "--port", str(port), "--assets", assets],
+            [binary, "--gui-config-file", str(gui_config_file),
+             "--port", str(port), "--assets", assets],
             env=environment,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
         )
         try:
-            wait_for_state(port, "ready")
-            wait_for_config(port, gateway_secret)
-            gateway_headers = {"X-Smithproxy-GUI-Gateway": gateway_secret}
+            try:
+                wait_for_state(port, "ready")
+            except AssertionError as error:
+                process.terminate()
+                stdout, stderr = process.communicate(timeout=4)
+                raise AssertionError(f"{error}\n{stdout}\n{stderr}") from error
+            gateway_headers = login_gui(port, gateway_secret)
+            wait_for_config(port, gateway_secret, gateway_headers)
             capabilities = wait_for_ready_capability(port, gateway_headers)
             assert capabilities["features"]["config_write"] is True
             assert capabilities["features"]["optional_group_materialization"] is True
@@ -304,8 +320,8 @@ def main() -> int:
             ]
 
             status, _, body = request(port, "/api/v1/config/snapshot", headers=gateway_headers)
+            assert status == 200, body
             live_config = json.loads(body)
-            assert status == 200
             assert live_config["state"] == "ready"
             assert live_config["captures_present"] is True
             assert live_config["captures"]["editable"] is False
@@ -322,6 +338,7 @@ def main() -> int:
             assert "port_objects" not in live_config["present_collections"]
             assert live_config["ports"] == []
             assert live_config["protocols"] == []
+            assert "unmapped_sections" in live_config, body
             assert live_config["unmapped_sections"] == ["future_access_policy"]
             assert live_config["unmapped_paths"] == [
                 "address_objects[].future_label", "captures.local.future_sink",

@@ -181,14 +181,12 @@ describe('SystemClient', () => {
 
   it('loads and validates the trusted gateway session', async () => {
     const fetcher = vi.fn(async () => jsonResponse({
-      mode: 'gateway', authenticated: true, administrator: null, administrators_configured: false,
-      initial_enrollment_ready: false,
+      mode: 'gateway', authenticated: true, administrator: null,
     }));
     const client = new SystemClient('/ws001/smithproxy-gui/api/v1', '/ws001/smithproxy-gui', fetcher);
 
     await expect(client.authSession()).resolves.toEqual({
-      mode: 'gateway', authenticated: true, administrator: null, administratorsConfigured: false,
-      initialEnrollmentReady: false,
+      mode: 'gateway', authenticated: true, administrator: null,
     });
     expect(fetcher).toHaveBeenCalledWith(
       '/ws001/smithproxy-gui/api/v1/auth/session', expect.objectContaining({redirect: 'error'}),
@@ -197,8 +195,7 @@ describe('SystemClient', () => {
 
   it('rejects contradictory or malformed gateway sessions', async () => {
     const client = new SystemClient('/api/v1', '/', async () =>
-      jsonResponse({mode: 'standalone', authenticated: true, administrator: null,
-        administrators_configured: true, initial_enrollment_ready: false}));
+      jsonResponse({mode: 'standalone', authenticated: true, administrator: null}));
     await expect(client.authSession()).rejects.toThrow('Invalid gateway session response');
 
     const malformed = new SystemClient('/api/v1', '/', async () =>
@@ -206,35 +203,19 @@ describe('SystemClient', () => {
     await expect(malformed.authSession()).rejects.toThrow('Invalid gateway session response');
   });
 
-  it('exchanges a bounded enrollment token for a standalone administrator session', async () => {
-    const fetcher = vi.fn(async () => jsonResponse({
-      administrator: 'security-admin', operation: 'created',
-    }));
-    const client = new SystemClient('/api/v1', '/', fetcher);
-    const token = 'a'.repeat(64);
-
-    await expect(client.enrollAdministrator(token, 'correct horse battery staple'))
-      .resolves.toEqual({administrator: 'security-admin', operation: 'created'});
-    expect(fetcher).toHaveBeenCalledWith('/api/v1/auth/enroll', expect.objectContaining({
-      method: 'POST', body: JSON.stringify({token, password: 'correct horse battery staple'}),
-      credentials: 'same-origin',
-      headers: expect.objectContaining({'X-Smithproxy-GUI-CSRF': '1'}),
-    }));
-    await expect(client.enrollAdministrator('short', 'correct horse battery staple'))
-      .rejects.toThrow('Invalid enrollment token');
-  });
-
   it('creates and revokes a persistent standalone administrator session', async () => {
     const fetcher = vi.fn(async (input: URL | RequestInfo) => String(input).endsWith('/auth/login')
       ? jsonResponse({administrator: 'security-admin'})
       : jsonResponse({state: 'logged-out'}));
     const client = new SystemClient('/api/v1', '/', fetcher);
-    await expect(client.loginAdministrator('security-admin', 'correct horse battery staple'))
-      .resolves.toEqual({administrator: 'security-admin'});
+    await expect(client.loginAdministrator('security-admin', 'short-pam'))
+      .resolves.toEqual({status: 'authenticated', administrator: 'security-admin'});
+    await expect(client.loginAdministrator('security-admin', 'x'.repeat(257)))
+      .rejects.toThrow('Invalid administrator credentials.');
     await expect(client.logoutAdministrator()).resolves.toBeUndefined();
     expect(fetcher).toHaveBeenNthCalledWith(1, '/api/v1/auth/login', expect.objectContaining({
       method: 'POST', body: JSON.stringify({
-        administrator: 'security-admin', password: 'correct horse battery staple',
+        administrator: 'security-admin', password: 'short-pam',
       }), credentials: 'same-origin',
     }));
     expect(fetcher).toHaveBeenNthCalledWith(2, '/api/v1/auth/logout', expect.objectContaining({
@@ -242,21 +223,96 @@ describe('SystemClient', () => {
     }));
   });
 
-  it('removes a peer administrator through the typed GUI configuration API', async () => {
-    const fetcher = vi.fn(async () => jsonResponse({
-      administrator: 'operations-admin', operation: 'removed',
-    }));
+  it('completes the required initial-password login flow', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({
+        error: {code: 'auth.password_change_required'},
+      }, 409))
+      .mockResolvedValueOnce(jsonResponse({administrator: 'admin'}));
     const client = new SystemClient('/api/v1', '/', fetcher);
-    await expect(client.removeGuiAdministrator('operations-admin'))
-      .resolves.toEqual({administrator: 'operations-admin'});
-    expect(fetcher).toHaveBeenCalledWith(
-      '/api/v1/config/gui/administrators/remove', expect.objectContaining({
-        method: 'POST', body: JSON.stringify({administrator: 'operations-admin'}),
-        credentials: 'same-origin',
-        headers: expect.objectContaining({'X-Smithproxy-GUI-CSRF': '1'}),
-      }));
-    await expect(client.removeGuiAdministrator('../invalid'))
-      .rejects.toThrow('Invalid administrator name');
+
+    await expect(client.loginAdministrator('admin', ''))
+      .resolves.toEqual({status: 'password-change-required'});
+    await expect(client.loginAdministrator('admin', '', {
+      password: 'first-password', confirmation: 'first-password',
+    })).resolves.toEqual({status: 'authenticated', administrator: 'admin'});
+    expect(fetcher).toHaveBeenNthCalledWith(2, '/api/v1/auth/login', expect.objectContaining({
+      method: 'POST', body: JSON.stringify({
+        administrator: 'admin', password: '',
+        newPassword: 'first-password', confirmPassword: 'first-password',
+      }),
+    }));
+  });
+
+  it('manages Core-owned administrators with optimistic preconditions', async () => {
+    const revision = 'r'.repeat(32);
+    const contentHash = `sha256:${'a'.repeat(64)}`;
+    const responses = [
+      {
+        state: 'ready', revision, content_hash: contentHash, restart_required: false,
+        administrators: [
+          {name: 'security-admin', enabled: true, password_authentication: true,
+            authorized_keys: ['ssh-ed25519 AAAA test@host']},
+          {name: 'disabled-admin', enabled: false, password_authentication: false,
+            authorized_keys: ['ssh-ed25519 BBBB backup@host']},
+        ],
+      },
+      {state: 'created', administrator: 'operations-admin', revision,
+        content_hash: contentHash, changed: true, restart_required: false},
+      {state: 'password_changed', administrator: 'operations-admin', revision,
+        content_hash: contentHash, changed: true, restart_required: false},
+      {state: 'enabled_changed', administrator: 'operations-admin', revision,
+        content_hash: contentHash, changed: true, restart_required: false},
+      {state: 'authorized_keys_changed', administrator: 'operations-admin', revision,
+        content_hash: contentHash, changed: true, restart_required: false},
+      {state: 'password_authentication_changed', administrator: 'operations-admin', revision,
+        content_hash: contentHash, changed: true, restart_required: false},
+      {state: 'removed', administrator: 'operations-admin', revision,
+        content_hash: contentHash, changed: true, restart_required: false},
+    ];
+    const fetcher = vi.fn(async () => jsonResponse(responses.shift()));
+    const client = new SystemClient('/api/v1', '/', fetcher);
+
+    await expect(client.administratorInventory()).resolves.toMatchObject({
+      revision, contentHash,
+      administrators: [
+        {name: 'security-admin', enabled: true, passwordAuthentication: true,
+          authorizedKeys: ['ssh-ed25519 AAAA test@host']},
+        {name: 'disabled-admin', enabled: false, passwordAuthentication: false,
+          authorizedKeys: ['ssh-ed25519 BBBB backup@host']},
+      ],
+    });
+    await expect(client.createAdministrator(
+      'operations-admin', 'new secure password', revision, contentHash,
+    )).resolves.toMatchObject({state: 'created', administrator: 'operations-admin'});
+    await expect(client.changeAdministratorPassword(
+      'operations-admin', 'rotated secure password', revision, contentHash,
+    )).resolves.toMatchObject({state: 'password_changed'});
+    await expect(client.setAdministratorEnabled(
+      'operations-admin', false, revision, contentHash,
+    )).resolves.toMatchObject({state: 'enabled_changed'});
+    await expect(client.setAdministratorAuthorizedKeys(
+      'operations-admin', ['ssh-ed25519 CCCC operations@host'], revision, contentHash,
+    )).resolves.toMatchObject({state: 'authorized_keys_changed'});
+    await expect(client.setAdministratorPasswordAuthentication(
+      'operations-admin', false, revision, contentHash,
+    )).resolves.toMatchObject({state: 'password_authentication_changed'});
+    await expect(client.removeAdministrator(
+      'operations-admin', revision, contentHash,
+    )).resolves.toMatchObject({state: 'removed'});
+    expect(fetcher).toHaveBeenNthCalledWith(
+      1, '/api/v1/admin/administrators', expect.objectContaining({credentials: 'same-origin'}));
+    for (let index = 2; index <= 7; index += 1) {
+      expect(fetcher).toHaveBeenNthCalledWith(
+        index, expect.stringContaining('/api/v1/admin/administrators/'),
+        expect.objectContaining({
+          method: 'POST', credentials: 'same-origin',
+          headers: expect.objectContaining({
+            'X-Smithproxy-Expected-Revision': revision,
+            'X-Smithproxy-Archive-SHA256': contentHash,
+          }),
+        }));
+    }
   });
 
   it('loads and validates the monitoring snapshot', async () => {
@@ -1089,10 +1145,13 @@ describe('SystemClient', () => {
 
   it('loads and serializes typed GUI bootstrap configuration without credential values', async () => {
     const fetcher = vi.fn(async () => jsonResponse({
-      state: 'ready', schema_version: 3, restart_required: true, administrators: [],
+      state: 'ready', schema_version: 6, restart_required: false,
       active_backend: {bind_address: '127.0.0.1', port: 18082, base_path: '/smithproxy-gui'},
       active_runtime: {
+        smithproxy_api_credential_configured: true,
         smithproxy_api_credential_loaded: true,
+        previous_smithproxy_api_credential_loaded: true,
+        browser_gateway_credential_configured: true,
         browser_gateway_credential_loaded: true,
         previous_browser_gateway_credential_loaded: false,
         cli_broker_configured: true,
@@ -1101,17 +1160,28 @@ describe('SystemClient', () => {
       frontend: {asset_root: '/usr/share/smithproxy-gui'},
       smithproxy: {
         api_url: 'https://127.0.0.1:55555', ca_cert: '/run/gui/api-ca.pem',
-        api_token_file: '/run/credentials/gui.api-token', cli_endpoint: '127.0.0.1:50000',
+        api_token_file: '/run/credentials/gui.api-token', cli_socket: '/run/smithproxy-cli.sock',
+        previous_api_token_file: '/run/credentials/gui.api-token.previous',
+        credential_enabled: true, credential_bootstrap_freshness_seconds: 300,
+        credential_rotation_seconds: 86400, credential_overlap_seconds: 3600,
       },
-      gateway: {secret_file: '/run/credentials/gui.gateway', previous_secret_file: ''},
+      gateway: {
+        secret_file: '/run/credentials/gui.gateway',
+        previous_secret_file: '/run/credentials/gui.gateway.previous',
+        credential_enabled: true, credential_bootstrap_freshness_seconds: 300,
+        credential_rotation_seconds: 86400, credential_overlap_seconds: 3600,
+      },
     }));
     const client = new SystemClient('/api/v1', '/', fetcher);
     const value = await client.guiConfiguration();
     expect(value).toMatchObject({
-      state: 'ready', backend: {port: 18082},
+      state: 'ready', schemaVersion: 6, restartRequired: false, backend: {port: 18082},
       activeBackend: {port: 18082},
       activeRuntime: {
+        smithproxyApiCredentialConfigured: true,
         smithproxyApiCredentialLoaded: true,
+        previousSmithproxyApiCredentialLoaded: true,
+        browserGatewayCredentialConfigured: true,
         browserGatewayCredentialLoaded: true,
         previousBrowserGatewayCredentialLoaded: false,
         cliBrokerConfigured: true,
@@ -1123,11 +1193,34 @@ describe('SystemClient', () => {
       backend: value.backend!, frontend: value.frontend,
       smithproxy: value.smithproxy, gateway: value.gateway,
     }));
-    expect(serialized).toContain('schema_version = 3;');
+    expect(serialized).toContain('schema_version = 6;');
     expect(serialized).toContain('asset_root = "/usr/share/smithproxy-gui";');
     expect(serialized).toContain('api_token_file = "/run/credentials/gui.api-token";');
     expect(serialized).not.toContain('api-token-value');
     expect(fetcher).toHaveBeenCalledWith('/api/v1/config/gui', expect.any(Object));
+  });
+
+  it('derives legacy previous credential files beside custom current files', async () => {
+    const client = new SystemClient('/api/v1', '/', async () => jsonResponse({
+      state: 'ready', schema_version: 1, restart_required: false,
+      backend: {bind_address: '127.0.0.1', port: 18082, base_path: '/'},
+      smithproxy: {
+        api_url: 'https://127.0.0.1:55555', ca_cert: '/run/gui/api-ca.pem',
+        api_token_file: '/run/credentials/custom-api-token', cli_socket: '',
+      },
+      gateway: {secret_file: '/run/credentials/custom-gateway-token'},
+    }));
+
+    await expect(client.guiConfiguration()).resolves.toMatchObject({
+      smithproxy: {
+        apiTokenFile: '/run/credentials/custom-api-token',
+        previousApiTokenFile: '/run/credentials/custom-api-token.previous',
+      },
+      gateway: {
+        secretFile: '/run/credentials/custom-gateway-token',
+        previousSecretFile: '/run/credentials/custom-gateway-token.previous',
+      },
+    });
   });
 
   it('publishes GUI boot settings through the administrator-preserving typed endpoint', async () => {
@@ -1154,25 +1247,28 @@ describe('SystemClient', () => {
 
   it('accepts an absent GUI resource and rejects malformed bootstrap metadata', async () => {
     const absent = new SystemClient('/api/v1', '/', async () =>
-      jsonResponse({state: 'absent', restart_required: true,
+      jsonResponse({state: 'absent', restart_required: false,
         active_backend: {bind_address: '127.0.0.1', port: 18082, base_path: '/'}}));
     await expect(absent.guiConfiguration()).resolves.toEqual({
-      state: 'absent', restartRequired: true, administrators: [],
+      state: 'absent', restartRequired: false,
       activeBackend: {bindAddress: '127.0.0.1', port: 18082, basePath: '/'},
     });
     const malformed = new SystemClient('/api/v1', '/', async () => jsonResponse({
-      state: 'ready', schema_version: 1, restart_required: true, administrators: [],
+      state: 'ready', schema_version: 1, restart_required: true,
       backend: {bind_address: '127.0.0.1', port: 0, base_path: '/'},
       smithproxy: null, gateway: null,
     }));
     await expect(malformed.guiConfiguration()).rejects.toThrow('backend configuration');
     const future = new SystemClient('/api/v1', '/', async () => jsonResponse({
-      state: 'ready', schema_version: 4, restart_required: true, administrators: [],
+      state: 'ready', schema_version: 7, restart_required: true,
     }));
     await expect(future.guiConfiguration()).rejects.toThrow('Unsupported GUI configuration schema');
     const malformedRuntime = new SystemClient('/api/v1', '/', async () => jsonResponse({
       state: 'absent', restart_required: true,
-      active_runtime: {smithproxy_api_credential_loaded: 'yes'},
+      active_runtime: {
+        smithproxy_api_credential_configured: true,
+        smithproxy_api_credential_loaded: 'yes',
+      },
     }));
     await expect(malformedRuntime.guiConfiguration()).rejects.toThrow('active runtime');
   });
@@ -1183,9 +1279,18 @@ describe('SystemClient', () => {
       frontend: undefined,
       smithproxy: {
         apiUrl: 'https://127.0.0.1:55555', caCert: '/run/gui/api-ca.pem',
-        apiTokenFile: '/run/credentials/gui.api-token', cliEndpoint: '127.0.0.1:50000',
+        apiTokenFile: '/run/credentials/gui.api-token',
+        previousApiTokenFile: '/run/credentials/gui.api-token.previous',
+        credentialEnabled: true, bootstrapFreshnessSeconds: 300,
+        rotationSeconds: 86400, overlapSeconds: 3600,
+        cliSocket: '/run/smithproxy-cli.sock',
       },
-      gateway: {secretFile: '/run/credentials/gui.gateway', previousSecretFile: ''},
+      gateway: {
+        secretFile: '/run/credentials/gui.gateway',
+        previousSecretFile: '/run/credentials/gui.gateway.previous',
+        credentialEnabled: true, bootstrapFreshnessSeconds: 300,
+        rotationSeconds: 86400, overlapSeconds: 3600,
+      },
     };
     expect(validateGuiBootstrapConfiguration(valid)).toBeUndefined();
     expect(validateGuiBootstrapConfiguration({
@@ -1203,12 +1308,29 @@ describe('SystemClient', () => {
       field: 'smithproxy.apiTokenFile',
       message: 'Smithproxy API token file must use an absolute safe path.',
     });
+    expect(guiBootstrapConfigurationIssue({
+      ...valid, gateway: {...valid.gateway, rotationSeconds: 0},
+    })).toEqual({
+      field: 'gateway.rotationSeconds',
+      message: 'Credential timing must use 1 through 31536000 seconds.',
+    });
+    expect(validateGuiBootstrapConfiguration({
+      ...valid, smithproxy: {
+        ...valid.smithproxy,
+        previousApiTokenFile: '/var/lib/smithproxy/gui.api-token.previous',
+      },
+    })).toContain('share one directory');
     expect(validateGuiBootstrapConfiguration({
       ...valid, backend: {...valid.backend, bindAddress: '0.0.0.0'}, gateway: undefined,
     })).toContain('gateway credential');
   expect(() => serializeGuiConfiguration({
     ...valid, gateway: {...valid.gateway, previousSecretFile: valid.gateway.secretFile},
   })).toThrow('must differ');
+  expect(() => serializeGuiConfiguration({
+    ...valid, gateway: {
+      ...valid.gateway, previousSecretFile: '/var/lib/smithproxy/gui.gateway.previous',
+    },
+  })).toThrow('share one directory');
   expect(() => serializeGuiConfiguration({
     ...valid, gateway: {...valid.gateway, secretFile: valid.smithproxy.apiTokenFile},
   })).toThrow('separate files');

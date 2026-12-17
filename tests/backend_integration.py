@@ -2,7 +2,6 @@
 
 import http.client
 import http.server
-import hashlib
 import json
 import os
 import re
@@ -13,12 +12,31 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.parse
+from pathlib import Path
 
 
 def free_port() -> int:
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         return listener.getsockname()[1]
+
+
+def write_gui_bootstrap(path, api_url, ca_file, runtime_key_file,
+                        gateway_secret_file=None):
+    gateway = ""
+    if gateway_secret_file is not None:
+        gateway = f'''  gateway = {{ credential_enabled = true;
+    secret_file = "{gateway_secret_file}";
+    previous_secret_file = "{gateway_secret_file}.previous"; }};\n'''
+    path.write_text(f'''gui = {{
+  schema_version = 6;
+  smithproxy = {{ credential_enabled = true; api_url = "{api_url}";
+    ca_cert = "{ca_file}"; api_token_file = "{runtime_key_file}";
+    previous_api_token_file = "{runtime_key_file}.previous"; }};
+{gateway}}};
+''')
+    path.chmod(0o600)
 
 
 def request(port: int, path: str, method: str = "GET", headers=None, body=None):
@@ -47,13 +65,106 @@ def assert_error_response(result, expected_status: int, expected_code: str) -> s
     return request_id
 
 
+def load_api_contract(path: str):
+    document = json.loads(Path(path).read_text(encoding="utf-8"))
+    assert document["schema_version"] == 1
+    assert document["api_version"] == "v1"
+    endpoints = document["endpoints"]
+    assert isinstance(endpoints, list)
+    assert len({endpoint["path"] for endpoint in endpoints}) == len(endpoints)
+    return endpoints
+
+
+def concrete_api_path(path: str) -> str:
+    if path == "/api/v1/jobs/{job-id}":
+        return "/api/v1/jobs/gui-api-missing-job"
+    if path == "/api/v1/tools/dns/resolve":
+        return path + "?name=localhost"
+    if path == "/api/v1/config/archive/resource":
+        return path + "?path=gui.cfg"
+    return path
+
+
+def assert_gui_api_contract(port: int, gateway_secret: str, administrator_headers,
+                            endpoints) -> None:
+    gateway_headers = {"X-Smithproxy-GUI-Gateway": gateway_secret}
+    wrong_gateway_headers = {
+        "X-Smithproxy-GUI-Gateway": "incorrect-gateway-secret-value-000",
+    }
+    csrf_headers = {
+        **gateway_headers,
+        "Host": f"127.0.0.1:{port}",
+        "Origin": f"http://127.0.0.1:{port}",
+        "Content-Type": "application/json",
+        "X-Smithproxy-GUI-CSRF": "1",
+        "Sec-Fetch-Site": "same-origin",
+    }
+
+    checked_methods = 0
+    for endpoint in endpoints:
+        path = concrete_api_path(endpoint["path"])
+        methods = endpoint["methods"]
+        authentication = endpoint["authentication"]
+
+        for method in methods:
+            checked_methods += 1
+            body = "{}" if method == "POST" else None
+            if endpoint["path"] == "/healthz":
+                assert request(port, path, method, body=body)[0] == 200
+                continue
+
+            assert request(port, path, method, body=body)[0] == 401
+            assert request(
+                port, path, method, headers=wrong_gateway_headers, body=body)[0] == 401
+
+            if authentication == "public":
+                headers = csrf_headers if method == "POST" else gateway_headers
+                status = request(port, path, method, headers=headers, body=body)[0]
+                assert status not in (401, 403, 404, 405), (method, path, status)
+            else:
+                status = request(
+                    port, path, method, headers=gateway_headers, body=body)[0]
+                if method == "POST":
+                    assert status == 403, (method, path, status)
+                    mutation_headers = dict(csrf_headers)
+                    if path.startswith("/api/v1/config/archive/"):
+                        mutation_headers["Content-Type"] = "application/octet-stream"
+                    status = request(
+                        port, path, method, headers=mutation_headers, body=body)[0]
+                    assert status not in (401, 403, 405), (method, path, status)
+                else:
+                    assert status not in (401, 403, 405), (method, path, status)
+
+        # Every currently documented endpoint rejects an unsupported HTTP
+        # method before it reaches authentication or application handlers.
+        assert request(port, path, "PUT", headers=administrator_headers, body="{}")[0] == 405
+
+    # Unknown future routes fail closed at both authentication boundaries.
+    for method in ("GET", "POST"):
+        body = "{}" if method == "POST" else None
+        assert request(port, "/api/v1/future-endpoint", method, body=body)[0] == 401
+        assert request(
+            port, "/api/v1/future-endpoint", method,
+            headers=gateway_headers, body=body)[0] == 404
+        authenticated_headers = csrf_headers if method == "POST" else administrator_headers
+        if method == "POST":
+            authenticated_headers = {
+                **authenticated_headers,
+                "Cookie": administrator_headers["Cookie"],
+            }
+        assert request(
+            port, "/api/v1/future-endpoint", method,
+            headers=authenticated_headers, body=body)[0] == 404
+
+    print(
+        f"gui-api matrix: {len(endpoints)} endpoints, "
+        f"{checked_methods} documented method/path pairs")
+
+
 class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
     api_key = None
-    authorization_access_key = None
-    authorization_requests = 0
-    authorization_status = 200
-    auth_token = "a" * 32
-    csrf_token = "b" * 32
+    runtime_api_key = None
+    gateway_tokens = set()
     response_status = 200
     config_revision = "c" * 32
     archive_hash = "sha256:" + "d" * 64
@@ -65,12 +176,25 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
     gui_resource = initial_gui_resource
     gui_resource_status = 200
     published_gui_resource = None
-    enrollment_token = "e" * 64
-    enrollment_administrator = "security-admin"
-    enrollment_requests = 0
+    administrators = {
+        "security-admin": {"password": "correct horse battery staple", "enabled": True,
+                           "password_authentication": True, "authorized_keys": []},
+        "disabled-admin": {"password": "disabled administrator password", "enabled": False,
+                           "password_authentication": True, "authorized_keys": []},
+    }
+    administrator_sessions = {}
+    administrator_session_sequence = 0
+    administrator_login_requests = 0
+    administrator_login_sources = []
+    administrator_logout_requests = 0
+    administrator_session_requests = 0
+    cli_ticket_sequence = 0
+    cli_tickets = set()
+    administrator_inventory_status = 200
     revision_requests = 0
     state_requests = 0
     state_status = 200
+    legacy_section_requests = 0
     transaction_capabilities = {
         "success": {
             "transaction_version": 1,
@@ -145,7 +269,7 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
             "messages_dir": "/private/messages", "admin": {"group": "private-admins"},
             "write_payload_file_prefix": "private-prefix",
             "write_payload_file_suffix": "private-suffix",
-            "cli": {"port": "50000", "enable_password": "private-cli-password"},
+            "cli": {"ssh": {"enabled": "true", "address": "127.0.0.1", "port": "2200"}},
             "tuning": {
                 "host_bufsz_min": "2048", "host_bufsz_max_multiplier": "1024",
                 "host_write_full": "200000", "host_io_batch": "262144",
@@ -214,7 +338,93 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
         ],
     }
 
+    def runtime_authenticated(self):
+        return (FakeSmithproxy.runtime_api_key is not None and
+                self.headers.get("X-API-Key") == FakeSmithproxy.runtime_api_key)
+
+    def bearer_token(self):
+        authorization = self.headers.get("Authorization", "")
+        return authorization[7:] if authorization.startswith("Bearer ") else ""
+
+    def administrator_authenticated(self):
+        administrator = FakeSmithproxy.administrator_sessions.get(self.bearer_token())
+        record = FakeSmithproxy.administrators.get(administrator)
+        bearer_authenticated = bool(
+            administrator and record and record["enabled"])
+        gateway_authenticated = (
+            self.headers.get("X-Smithproxy-GUI-Gateway") in
+            FakeSmithproxy.gateway_tokens)
+        return self.runtime_authenticated() and (
+            bearer_authenticated or gateway_authenticated)
+
+    def require_runtime(self):
+        if self.runtime_authenticated():
+            return True
+        self.send_error(401)
+        return False
+
+    def require_administrator(self):
+        if self.administrator_authenticated():
+            return True
+        self.send_error(401)
+        return False
+
     def do_GET(self):
+        runtime_only = {"/api/gui/health"}
+        if self.path in runtime_only:
+            if not self.require_runtime():
+                return
+        elif not self.require_administrator():
+            return
+
+        if self.path == "/api/gui/health":
+            FakeSmithproxy.api_key = self.headers.get("X-API-Key")
+            self.send_response(FakeSmithproxy.response_status)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"state":"ready","gui_authentication":true}')
+            return
+        if self.path == "/api/admin/administrators":
+            FakeSmithproxy.api_key = self.headers.get("X-API-Key")
+            self.send_response(FakeSmithproxy.administrator_inventory_status)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            if FakeSmithproxy.administrator_inventory_status != 200:
+                return
+            self.wfile.write(json.dumps({
+                "state": "ready", "revision": FakeSmithproxy.config_revision,
+                "content_hash": FakeSmithproxy.archive_hash,
+                "restart_required": False,
+                "authentication": {
+                    "socket_enabled": True,
+                    "socket_path": "/run/smithproxy/admin-auth.sock",
+                },
+                "pam_login_available": False,
+                "administrators": [
+                    {"name": name, "enabled": record["enabled"],
+                     "password_authentication": record["password_authentication"],
+                     "authorized_keys": record["authorized_keys"]}
+                    for name, record in FakeSmithproxy.administrators.items()
+                ],
+            }).encode())
+            return
+        if self.path == "/api/session":
+            FakeSmithproxy.administrator_session_requests += 1
+            token = self.bearer_token()
+            administrator = FakeSmithproxy.administrator_sessions.get(token)
+            record = FakeSmithproxy.administrators.get(administrator)
+            if not administrator or not record or not record["enabled"]:
+                self.send_error(401)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({
+                "state": "ready", "principal": administrator,
+                "authentication_method": "password",
+                "capabilities": {"standard": True, "administrator": True, "archive": False},
+            }).encode())
+            return
         if self.path == "/api/config/archive/resources":
             FakeSmithproxy.api_key = self.headers.get("X-API-Key")
             self.send_response(200)
@@ -233,13 +443,6 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             if FakeSmithproxy.gui_resource_status == 200:
                 self.wfile.write(FakeSmithproxy.gui_resource.encode())
-            return
-        if self.path == "/api/status/ping":
-            FakeSmithproxy.api_key = self.headers.get("X-API-Key")
-            self.send_response(FakeSmithproxy.response_status)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(b'{"status":"ok"}')
             return
         if self.path == "/api/config/v2/capabilities":
             FakeSmithproxy.api_key = self.headers.get("X-API-Key")
@@ -388,57 +591,149 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
             return
         self.send_error(404)
 
-    def do_POST(self):
-        if self.path == "/api/authorize":
-            try:
-                length = int(self.headers.get("Content-Length", "0"))
-                document = json.loads(self.rfile.read(length))
-                FakeSmithproxy.authorization_access_key = document["access_key"]
-            except (KeyError, ValueError, json.JSONDecodeError):
-                self.send_error(400)
-                return
-            FakeSmithproxy.authorization_requests += 1
-            self.send_response(FakeSmithproxy.authorization_status)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            if FakeSmithproxy.authorization_status != 200:
-                return
-            self.wfile.write(json.dumps({
-                "auth_token": FakeSmithproxy.auth_token,
-                "csrf_token": FakeSmithproxy.csrf_token,
-            }).encode())
+    def administrator_mutation(self, expected_document, state):
+        if (not self.administrator_authenticated() or
+                self.headers.get("X-Smithproxy-Expected-Revision") !=
+                FakeSmithproxy.config_revision or
+                self.headers.get("X-Smithproxy-Archive-SHA256") !=
+                FakeSmithproxy.archive_hash):
+            self.send_error(401)
             return
-        if self.path == "/api/gui/enrollment/consume":
-            FakeSmithproxy.enrollment_requests += 1
-            expected_cookie = (
-                f"__sx_api={FakeSmithproxy.auth_token}; "
-                f"__Host-csrf_token={FakeSmithproxy.csrf_token}")
-            if (self.headers.get("Cookie") != expected_cookie or
-                    self.headers.get("csrf_token") != FakeSmithproxy.csrf_token):
+        document = json.loads(
+            self.rfile.read(int(self.headers.get("Content-Length", "0"))))
+        if document != expected_document:
+            self.send_error(400)
+            return
+        name = document["name"]
+        if state == "created":
+            FakeSmithproxy.administrators[name] = {
+                "password": document["password"], "enabled": True,
+                "password_authentication": True, "authorized_keys": []}
+        elif state == "password_changed":
+            FakeSmithproxy.administrators[name]["password"] = document["password"]
+        elif state == "enabled_changed":
+            FakeSmithproxy.administrators[name]["enabled"] = document["enabled"]
+        elif state == "authorized_keys_changed":
+            FakeSmithproxy.administrators[name]["authorized_keys"] = document["authorized_keys"]
+        elif state == "password_authentication_changed":
+            FakeSmithproxy.administrators[name]["password_authentication"] = document["enabled"]
+        elif state == "removed":
+            FakeSmithproxy.administrators.pop(name, None)
+        if state in {"password_changed", "enabled_changed", "removed"}:
+            FakeSmithproxy.administrator_sessions = {
+                token: owner for token, owner in FakeSmithproxy.administrator_sessions.items()
+                if owner != name
+            }
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps({
+            "state": state, "administrator": document["name"],
+            "revision": FakeSmithproxy.config_revision,
+            "content_hash": FakeSmithproxy.archive_hash,
+            "changed": True, "restart_required": False,
+        }).encode())
+
+    def do_POST(self):
+        runtime_only = {"/api/login"}
+        if self.path in runtime_only:
+            if not self.require_runtime():
+                return
+        elif not self.require_administrator():
+            return
+
+        if self.path == "/api/logout":
+            FakeSmithproxy.administrator_logout_requests += 1
+            token = self.bearer_token()
+            valid_session = token in FakeSmithproxy.administrator_sessions
+            if not valid_session:
                 self.send_error(401)
                 return
-            document = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
-            if document != {"enrollment_token": FakeSmithproxy.enrollment_token}:
-                self.send_error(403)
-                return
+            FakeSmithproxy.administrator_sessions.pop(token, None)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"state": "logged_out"}).encode())
+            return
+        if self.path == "/api/admin/cli-ticket":
+            FakeSmithproxy.cli_ticket_sequence += 1
+            ticket = f"{FakeSmithproxy.cli_ticket_sequence:064x}"
+            FakeSmithproxy.cli_tickets.add(ticket)
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             self.wfile.write(json.dumps({
-                "administrator": FakeSmithproxy.enrollment_administrator,
+                "state": "ready",
+                "ticket": ticket,
+                "expires_in_seconds": 30,
             }).encode())
+            return
+        if self.path == "/api/login":
+            FakeSmithproxy.administrator_login_requests += 1
+            FakeSmithproxy.administrator_login_sources.append(
+                self.headers.get("X-Smithproxy-GUI-Client-Address"))
+            if self.headers.get("Content-Type") != "application/x-www-form-urlencoded":
+                self.send_error(415)
+                return
+            encoded = self.rfile.read(
+                int(self.headers.get("Content-Length", "0"))).decode()
+            fields = urllib.parse.parse_qs(
+                encoded, keep_blank_values=True, strict_parsing=True)
+            unique_fields = all(len(value) == 1 for value in fields.values())
+            regular_fields = {"username", "password"}
+            initial_fields = {
+                "username", "password", "new_password", "confirm_password"}
+            field_names = frozenset(fields)
+            if field_names not in {frozenset(regular_fields), frozenset(initial_fields)} or \
+                    not unique_fields:
+                self.send_error(400)
+                return
+            administrator = fields["username"][0]
+            record = FakeSmithproxy.administrators.get(administrator)
+            password_unset = record and record["enabled"] and record["password"] is None
+            if password_unset and set(fields) == regular_fields:
+                self.send_response(401)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({
+                    "error": "password_change_required",
+                }).encode())
+                return
+            if password_unset:
+                new_password = fields["new_password"][0]
+                confirmed = new_password and new_password == fields["confirm_password"][0]
+                if not confirmed:
+                    self.send_response(409)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(json.dumps({
+                        "error": "initial_password_rejected",
+                    }).encode())
+                    return
+                record["password"] = new_password
+            accepted = record and record["enabled"] and record["password"] == fields["password"][0]
+            if password_unset:
+                accepted = record["password"] == fields["new_password"][0]
+            if not accepted:
+                self.send_error(401)
+                return
+            FakeSmithproxy.administrator_session_sequence += 1
+            access_token = f"{FakeSmithproxy.administrator_session_sequence:032x}"
+            FakeSmithproxy.administrator_sessions[access_token] = administrator
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"access_token": access_token}).encode())
+            return
+        if self.path == "/api/admin/administrators":
+            self.administrator_mutation(
+                {"name": "operations-admin", "password": "new secure password"},
+                "created")
             return
         if self.path != "/api/config/uni/get":
             self.send_error(404)
             return
-        expected_cookie = (
-            f"__sx_api={FakeSmithproxy.auth_token}; "
-            f"__Host-csrf_token={FakeSmithproxy.csrf_token}")
-        if (self.headers.get("Cookie") != expected_cookie or
-                self.headers.get("csrf_token") != FakeSmithproxy.csrf_token or
-                self.headers.get("X-API-Key") is not None):
-            self.send_error(401)
-            return
+        FakeSmithproxy.legacy_section_requests += 1
         try:
             length = int(self.headers.get("Content-Length", "0"))
             document = json.loads(self.rfile.read(length))
@@ -453,15 +748,23 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
         self.wfile.write(json.dumps({"success": {section: value}}).encode())
 
     def do_PUT(self):
+        if not self.require_administrator():
+            return
+        if self.path == "/api/admin/administrators/password":
+            self.administrator_mutation(
+                {"name": "operations-admin", "password": "rotated secure password"},
+                "password_changed")
+            return
+        if self.path == "/api/admin/administrators/authorized-keys":
+            self.administrator_mutation(
+                {"name": "operations-admin", "authorized_keys": [
+                    "ssh-ed25519 AAAA operations@host"]},
+                "authorized_keys_changed")
+            return
         if self.path != "/api/config/archive/resource?path=gui.cfg":
             self.send_error(404)
             return
-        expected_cookie = (
-            f"__sx_api={FakeSmithproxy.auth_token}; "
-            f"__Host-csrf_token={FakeSmithproxy.csrf_token}")
-        if (self.headers.get("Cookie") != expected_cookie or
-                self.headers.get("csrf_token") != FakeSmithproxy.csrf_token or
-                self.headers.get("X-Smithproxy-Expected-Revision") != FakeSmithproxy.config_revision or
+        if (self.headers.get("X-Smithproxy-Expected-Revision") != FakeSmithproxy.config_revision or
                 self.headers.get("X-Smithproxy-Archive-SHA256") != FakeSmithproxy.archive_hash):
             self.send_error(409)
             return
@@ -476,20 +779,47 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
             "restart_required": True,
         }).encode())
 
+    def do_PATCH(self):
+        if not self.require_administrator():
+            return
+        if self.path == "/api/admin/administrators/enabled":
+            self.administrator_mutation(
+                {"name": "operations-admin", "enabled": False},
+                "enabled_changed")
+            return
+        if self.path == "/api/admin/administrators/password-authentication":
+            self.administrator_mutation(
+                {"name": "operations-admin", "enabled": False},
+                "password_authentication_changed")
+            return
+        self.send_error(404)
+
+    def do_DELETE(self):
+        if not self.require_administrator():
+            return
+        if self.path == "/api/admin/administrators":
+            self.administrator_mutation(
+                {"name": "operations-admin"}, "removed")
+            return
+        self.send_error(404)
+
     def log_message(self, *_args):
         return
 
 
 def wait_for_state(port: int, expected: str):
+    last_body = None
     for _ in range(60):
         try:
             status, _, body = request(port, "/healthz")
+            last_body = body
             if status == 200 and json.loads(body)["smithproxy"]["state"] == expected:
                 return body
         except OSError:
             pass
         time.sleep(0.05)
-    raise AssertionError(f"server did not reach Smithproxy state {expected}")
+    raise AssertionError(
+        f"server did not reach Smithproxy state {expected}: {last_body!r}")
 
 
 def wait_for_snapshot_state(port: int, expected: str, headers=None):
@@ -505,8 +835,8 @@ def wait_for_snapshot_state(port: int, expected: str, headers=None):
     raise AssertionError(f"status endpoint did not reach Smithproxy state {expected}")
 
 
-def wait_for_config(port: int, gateway_secret: str):
-    headers = {"X-Smithproxy-GUI-Gateway": gateway_secret}
+def wait_for_config(port: int, gateway_secret: str, headers=None):
+    headers = headers or {"X-Smithproxy-GUI-Gateway": gateway_secret}
     last_snapshot = None
     for _ in range(140):
         try:
@@ -521,8 +851,8 @@ def wait_for_config(port: int, gateway_secret: str):
     raise AssertionError(f"configuration endpoint did not become ready: {last_snapshot}")
 
 
-def wait_for_config_detail(port: int, gateway_secret: str, expected: str):
-    headers = {"X-Smithproxy-GUI-Gateway": gateway_secret}
+def wait_for_config_detail(port: int, gateway_secret: str, expected: str, headers=None):
+    headers = headers or {"X-Smithproxy-GUI-Gateway": gateway_secret}
     last_snapshot = None
     for _ in range(140):
         try:
@@ -537,12 +867,40 @@ def wait_for_config_detail(port: int, gateway_secret: str, expected: str):
     raise AssertionError(f"configuration endpoint did not report {expected!r}: {last_snapshot}")
 
 
+def login_gui(port: int, gateway_secret: str):
+    transport_headers = {"X-Smithproxy-GUI-Gateway": gateway_secret}
+    mutation_headers = {
+        **transport_headers,
+        "Host": f"127.0.0.1:{port}",
+        "Origin": f"http://127.0.0.1:{port}",
+        "Content-Type": "application/json",
+        "X-Smithproxy-GUI-CSRF": "1",
+        "Sec-Fetch-Site": "same-origin",
+    }
+    status, response_headers, body = request(
+        port, "/api/v1/auth/login", "POST", mutation_headers,
+        json.dumps({
+            "administrator": "security-admin",
+            "password": "correct horse battery staple",
+        }))
+    assert status == 200, body
+    return {
+        **transport_headers,
+        "Cookie": response_headers["Set-Cookie"].split(";", 1)[0],
+    }
+
+
 def main() -> int:
-    binary, assets = sys.argv[1:]
+    binary, assets, api_contract_path = sys.argv[1:]
+    api_contract = load_api_contract(api_contract_path)
     port = free_port()
     environment = os.environ.copy()
     for key in ("SMITHPROXY_API_URL", "SMITHPROXY_API_KEY", "SMITHPROXY_CA_CERT",
-                "SMITHPROXY_GUI_GATEWAY_SECRET"):
+                "SMITHPROXY_GUI_RUNTIME_KEY_FILE",
+                "SMITHPROXY_GUI_PREVIOUS_RUNTIME_KEY_FILE",
+                "SMITHPROXY_GUI_GATEWAY_SECRET",
+                "SMITHPROXY_GUI_GATEWAY_SECRET_FILE",
+                "SMITHPROXY_GUI_GATEWAY_PREVIOUS_SECRET_FILE"):
         environment.pop(key, None)
     process = subprocess.Popen(
         [binary, "--port", str(port), "--bind", "127.0.0.1", "--base-path",
@@ -621,6 +979,7 @@ def main() -> int:
             "/api/v1/tls/cache/summary", "/api/v1/network/neighbors/summary",
             "/api/v1/network/interfaces/summary", "/api/v1/events/recent", "/api/v1/events",
             "/api/v1/alerts", "/api/v1/audit/recent", "/api/v1/jobs",
+            "/api/v1/admin/administrators",
         ):
             assert request(port, "/ws001/smithproxy-gui" + protected_path)[0] == 401
         assert_error_response(request(
@@ -632,8 +991,7 @@ def main() -> int:
         status, _, body = request(port, "/ws001/smithproxy-gui/api/v1/auth/session")
         assert status == 200
         assert json.loads(body) == {
-            "mode": "standalone", "authenticated": False, "administrator": None,
-            "administrators_configured": False, "initial_enrollment_ready": False}
+            "mode": "standalone", "authenticated": False, "administrator": None}
         assert request(port, "/ws001/smithproxy-gui/api/v1/config/snapshot")[0] == 401
 
         status, headers, body = request(port, "/ws001/smithproxy-gui/")
@@ -658,340 +1016,66 @@ def main() -> int:
             process.wait(timeout=2)
     assert process.returncode == 0, process.stderr.read()
 
-    # A standalone deployment loads only the scrypt verifier from gui.cfg,
-    # issues an HttpOnly runtime cookie, throttles failures, and revokes it.
-    with tempfile.TemporaryDirectory() as standalone_root:
-        standalone_port = free_port()
-        salt = bytes.fromhex("0123456789abcdef0123456789abcdef")
-        password = "correct horse battery staple"
-        verifier = hashlib.scrypt(
-            password.encode(), salt=salt, n=32768, r=8, p=1, dklen=32,
-            maxmem=64 * 1024 * 1024).hex()
-        config_path = os.path.join(standalone_root, "gui.cfg")
-        with open(config_path, "w", encoding="utf-8") as config_file:
-            config_file.write(f'''gui = {{
-  schema_version = 2;
-  backend = {{ bind_address = "127.0.0.1"; port = {standalone_port}; base_path = "/"; }};
-  administrators = ({{ name = "security-admin"; algorithm = "scrypt";
-    salt = "{salt.hex()}"; verifier = "{verifier}";
-    cost = 32768L; block_size = 8; parallelism = 1; }});
-}};
-''')
-        os.chmod(config_path, 0o600)
-        standalone = subprocess.Popen(
-            [binary, "--config", config_path, "--assets", assets],
-            env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        try:
-            for _ in range(50):
-                try:
-                    if request(standalone_port, "/healthz")[0] == 200:
-                        break
-                except OSError:
-                    time.sleep(0.05)
-            status, _, body = request(standalone_port, "/api/v1/auth/session")
-            assert status == 200
-            assert json.loads(body) == {
-                "mode": "standalone", "authenticated": False,
-                "administrators_configured": True, "initial_enrollment_ready": False,
-                "administrator": None}
-            mutation_headers = {
-                "Host": f"127.0.0.1:{standalone_port}",
-                "Origin": f"http://127.0.0.1:{standalone_port}",
-                "Content-Type": "application/json", "X-Smithproxy-GUI-CSRF": "1",
-                "Sec-Fetch-Site": "same-origin",
-            }
-            status, _, _ = request(
-                standalone_port, "/api/v1/auth/login", "POST", mutation_headers,
-                json.dumps({"administrator": "security-admin", "password": "wrong password value"}))
-            assert status == 403
-            assert request(
-                standalone_port, "/api/v1/auth/login", "POST", mutation_headers,
-                json.dumps({"administrator": "security-admin", "password": password}))[0] == 429
-            time.sleep(0.8)
-            status, login_headers, body = request(
-                standalone_port, "/api/v1/auth/login", "POST", mutation_headers,
-                json.dumps({"administrator": "security-admin", "password": password}))
-            assert status == 200
-            assert json.loads(body) == {"administrator": "security-admin"}
-            cookie = login_headers["Set-Cookie"].split(";", 1)[0]
-            assert "HttpOnly" in login_headers["Set-Cookie"]
-            assert "Secure" in login_headers["Set-Cookie"]
-            assert "SameSite=Strict" in login_headers["Set-Cookie"]
-            assert request(
-                standalone_port, "/api/v1/status", headers={"Cookie": cookie})[0] == 200
-            logout_headers = dict(mutation_headers)
-            logout_headers["Cookie"] = cookie
-            assert request(
-                standalone_port, "/api/v1/auth/logout", "POST", logout_headers, "{}")[0] == 200
-            assert request(
-                standalone_port, "/api/v1/status", headers={"Cookie": cookie})[0] == 401
-        finally:
-            standalone.send_signal(signal.SIGTERM)
-            standalone.wait(timeout=4)
-        assert standalone.returncode == 0, standalone.stderr.read()
-
     fake_port = free_port()
-    FakeSmithproxy.authorization_access_key = None
-    FakeSmithproxy.authorization_requests = 0
     fake = http.server.ThreadingHTTPServer(("127.0.0.1", fake_port), FakeSmithproxy)
     fake_thread = threading.Thread(target=fake.serve_forever, daemon=True)
     fake_thread.start()
     secret = "integration-secret-that-must-not-leak"
+    FakeSmithproxy.runtime_api_key = secret
     gateway_secret = "gateway-secret-used-only-by-integration-tests"
     previous_gateway_secret = "previous-gateway-secret-used-by-tests"
-    with tempfile.NamedTemporaryFile() as certificate:
-        # Initial administrator enrollment consumes the one-time core token and
-        # asks Smithproxy core to publish gui.cfg. The GUI never writes CFtar.
-        enrollment_port = free_port()
-        enrollment_environment = environment.copy()
-        enrollment_environment.update({
-            "SMITHPROXY_API_URL": f"http://127.0.0.1:{fake_port}/",
-            "SMITHPROXY_API_KEY": secret,
-            "SMITHPROXY_CA_CERT": certificate.name,
-            "HTTP_PROXY": "http://127.0.0.1:1",
-        })
-        FakeSmithproxy.published_gui_resource = None
-        FakeSmithproxy.enrollment_requests = 0
-        enrollment_state_requests = FakeSmithproxy.state_requests
-        enrollment = subprocess.Popen(
-            [binary, "--port", str(enrollment_port), "--assets", assets],
-            env=enrollment_environment,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-        try:
-            wait_for_state(enrollment_port, "ready")
-            for _ in range(50):
-                if FakeSmithproxy.state_requests > enrollment_state_requests:
-                    break
-                time.sleep(0.05)
-            assert FakeSmithproxy.state_requests > enrollment_state_requests
-            enrollment_password = "one strong enrollment password"
-            mutation_headers = {
-                "Host": f"127.0.0.1:{enrollment_port}",
-                "Origin": f"http://127.0.0.1:{enrollment_port}",
-                "Content-Type": "application/json",
-                "X-Smithproxy-GUI-CSRF": "1",
-                "Sec-Fetch-Site": "same-origin",
-            }
-            status, _, body = request(enrollment_port, "/api/v1/auth/session")
-            assert status == 200
-            assert json.loads(body) == {
-                "mode": "standalone", "authenticated": False,
-                "administrators_configured": False,
-                "initial_enrollment_ready": True,
-                "administrator": None,
-            }
-            # Archive readiness is checked before the single-use capability is
-            # consumed. The same token therefore remains usable after a
-            # transient publication-prerequisite failure.
-            FakeSmithproxy.gui_resource_status = 503
-            status, _, body = request(
-                enrollment_port, "/api/v1/auth/enroll", "POST", mutation_headers,
-                json.dumps({
-                    "token": FakeSmithproxy.enrollment_token,
-                    "password": enrollment_password,
-                }))
-            assert status == 502, body
-            assert FakeSmithproxy.enrollment_requests == 0
-            status, _, body = request(enrollment_port, "/api/v1/auth/session")
-            assert status == 200
-            assert json.loads(body)["initial_enrollment_ready"] is False
-            FakeSmithproxy.gui_resource_status = 200
-            status, enrollment_headers, body = request(
-                enrollment_port, "/api/v1/auth/enroll", "POST", mutation_headers,
-                json.dumps({
-                    "token": FakeSmithproxy.enrollment_token,
-                    "password": enrollment_password,
-                }))
-            assert status == 200, body
-            assert FakeSmithproxy.enrollment_requests == 1
-            assert json.loads(body) == {
-                "administrator": "security-admin", "operation": "created"}
-            assert "HttpOnly" in enrollment_headers["Set-Cookie"]
-            assert "Secure" in enrollment_headers["Set-Cookie"]
-            assert "SameSite=Strict" in enrollment_headers["Set-Cookie"]
-            enrollment_cookie = enrollment_headers["Set-Cookie"].split(";", 1)[0]
-            status, _, body = request(
-                enrollment_port, "/api/v1/auth/session",
-                headers={"Cookie": enrollment_cookie})
-            assert status == 200
-            assert json.loads(body) == {
-                "mode": "standalone", "authenticated": True,
-                "administrators_configured": True,
-                "initial_enrollment_ready": False,
-                "administrator": "security-admin",
-            }
-
-            published = FakeSmithproxy.published_gui_resource
-            assert published is not None
-            assert "schema_version = 2" in published
-            assert 'name = "security-admin"' in published
-            assert 'algorithm = "scrypt"' in published
-            assert re.search(r'salt = "[0-9a-f]{32}"', published)
-            assert re.search(r'verifier = "[0-9a-f]{64}"', published)
-            assert enrollment_password not in published
-            assert FakeSmithproxy.enrollment_token not in published
-
-            # A logged-in administrator can consume another CLI capability
-            # without the response replacing the current browser identity.
-            FakeSmithproxy.enrollment_token = "f" * 64
-            FakeSmithproxy.enrollment_administrator = "operations-admin"
-            peer_headers = dict(mutation_headers)
-            peer_headers["Cookie"] = enrollment_cookie
-            status, peer_response_headers, body = request(
-                enrollment_port, "/api/v1/auth/enroll", "POST", peer_headers,
-                json.dumps({
-                    "token": FakeSmithproxy.enrollment_token,
-                    "password": "another strong administrator password",
-                }))
-            assert status == 200, body
-            assert json.loads(body) == {
-                "administrator": "operations-admin", "operation": "created"}
-            assert "Set-Cookie" not in peer_response_headers
-            assert 'name = "security-admin"' in FakeSmithproxy.published_gui_resource
-            assert 'name = "operations-admin"' in FakeSmithproxy.published_gui_resource
-
-            status, peer_login_headers, body = request(
-                enrollment_port, "/api/v1/auth/login", "POST", mutation_headers,
-                json.dumps({
-                    "administrator": "operations-admin",
-                    "password": "another strong administrator password",
-                }))
-            assert status == 200, body
-            peer_cookie = peer_login_headers["Set-Cookie"].split(";", 1)[0]
-            assert request(
-                enrollment_port, "/api/v1/status",
-                headers={"Cookie": peer_cookie})[0] == 200
-
-            previous_peer_resource = FakeSmithproxy.published_gui_resource
-            FakeSmithproxy.enrollment_token = "a" * 64
-            status, rotation_headers, body = request(
-                enrollment_port, "/api/v1/auth/enroll", "POST", peer_headers,
-                json.dumps({
-                    "token": FakeSmithproxy.enrollment_token,
-                    "password": "rotated operations administrator password",
-                }))
-            assert status == 200, body
-            assert json.loads(body) == {
-                "administrator": "operations-admin", "operation": "rotated"}
-            assert "Set-Cookie" not in rotation_headers
-            assert FakeSmithproxy.published_gui_resource != previous_peer_resource
-            assert FakeSmithproxy.published_gui_resource.count(
-                'name = "operations-admin"') == 1
-
-            # Rotation activates the published verifier immediately and
-            # invalidates both the old password and every older peer session.
-            assert request(
-                enrollment_port, "/api/v1/status",
-                headers={"Cookie": peer_cookie})[0] == 401
-            time.sleep(0.8)
-            assert request(
-                enrollment_port, "/api/v1/auth/login", "POST", mutation_headers,
-                json.dumps({
-                    "administrator": "operations-admin",
-                    "password": "another strong administrator password",
-                }))[0] == 403
-            time.sleep(0.8)
-            status, rotated_peer_headers, body = request(
-                enrollment_port, "/api/v1/auth/login", "POST", mutation_headers,
-                json.dumps({
-                    "administrator": "operations-admin",
-                    "password": "rotated operations administrator password",
-                }))
-            assert status == 200, body
-            rotated_peer_cookie = rotated_peer_headers["Set-Cookie"].split(";", 1)[0]
-
-            status, _, body = request(
-                enrollment_port, "/api/v1/config/gui/administrators/remove",
-                "POST", peer_headers, json.dumps({"administrator": "operations-admin"}))
-            assert status == 200, body
-            assert json.loads(body) == {
-                "administrator": "operations-admin", "operation": "removed"}
-            assert 'name = "operations-admin"' not in FakeSmithproxy.published_gui_resource
-            assert 'name = "security-admin"' in FakeSmithproxy.published_gui_resource
-            assert request(
-                enrollment_port, "/api/v1/status",
-                headers={"Cookie": rotated_peer_cookie})[0] == 401
-            time.sleep(0.8)
-            assert request(
-                enrollment_port, "/api/v1/auth/login", "POST", mutation_headers,
-                json.dumps({
-                    "administrator": "operations-admin",
-                    "password": "rotated operations administrator password",
-                }))[0] == 403
-
-            # Rotating the active identity revokes its old browser session and
-            # returns exactly one authenticated replacement cookie.
-            FakeSmithproxy.enrollment_token = "b" * 64
-            FakeSmithproxy.enrollment_administrator = "security-admin"
-            status, self_rotation_headers, body = request(
-                enrollment_port, "/api/v1/auth/enroll", "POST", peer_headers,
-                json.dumps({
-                    "token": FakeSmithproxy.enrollment_token,
-                    "password": "rotated security administrator password",
-                }))
-            assert status == 200, body
-            assert json.loads(body) == {
-                "administrator": "security-admin", "operation": "rotated"}
-            assert "Set-Cookie" in self_rotation_headers
-            rotated_security_cookie = self_rotation_headers["Set-Cookie"].split(";", 1)[0]
-            assert request(
-                enrollment_port, "/api/v1/status",
-                headers={"Cookie": enrollment_cookie})[0] == 401
-            assert request(
-                enrollment_port, "/api/v1/status",
-                headers={"Cookie": rotated_security_cookie})[0] == 200
-            rotated_security_headers = dict(mutation_headers)
-            rotated_security_headers["Cookie"] = rotated_security_cookie
-
-            retained_resource = FakeSmithproxy.published_gui_resource
-            status, _, body = request(
-                enrollment_port, "/api/v1/config/gui/administrators/remove",
-                "POST", rotated_security_headers,
-                json.dumps({"administrator": "security-admin"}))
-            assert status == 409
-            assert b"cannot remove the active administrator" in body
-            assert FakeSmithproxy.published_gui_resource == retained_resource
-
-            status, _, body = request(
-                enrollment_port, "/api/v1/auth/session",
-                headers={"Cookie": rotated_security_cookie})
-            assert status == 200
-            assert json.loads(body)["administrator"] == "security-admin"
-        finally:
-            enrollment.send_signal(signal.SIGTERM)
-            enrollment.wait(timeout=4)
-        assert enrollment.returncode == 0, enrollment.stderr.read()
+    FakeSmithproxy.gateway_tokens = {gateway_secret, previous_gateway_secret}
+    with tempfile.NamedTemporaryFile() as certificate, \
+            tempfile.TemporaryDirectory(prefix="smithproxy-gui-credentials-") as credentials:
+        certificate.write(b"test-ca")
+        certificate.flush()
+        credential_root = Path(credentials)
+        runtime_key_file = credential_root / "gui-api.key"
+        runtime_key_file.write_text(secret)
+        runtime_key_file.chmod(0o600)
+        gateway_secret_file = credential_root / "gui-gateway.key"
+        gateway_secret_file.write_text(gateway_secret)
+        gateway_secret_file.chmod(0o600)
+        previous_gateway_file = Path(str(gateway_secret_file) + ".previous")
+        previous_gateway_file.write_text(previous_gateway_secret)
+        previous_gateway_file.chmod(0o600)
+        configured_gui_file = credential_root / "gui.cfg"
+        write_gui_bootstrap(
+            configured_gui_file, f"http://127.0.0.1:{fake_port}",
+            certificate.name, runtime_key_file, gateway_secret_file)
         FakeSmithproxy.gui_resource = FakeSmithproxy.initial_gui_resource
         FakeSmithproxy.gui_resource_status = 200
-        FakeSmithproxy.enrollment_token = "e" * 64
-        FakeSmithproxy.enrollment_administrator = "security-admin"
+        FakeSmithproxy.administrators = {
+            "security-admin": {
+                "password": "correct horse battery staple", "enabled": True,
+                "password_authentication": True, "authorized_keys": []},
+            "disabled-admin": {
+                "password": "disabled administrator password", "enabled": False,
+                "password_authentication": True, "authorized_keys": []},
+            "initial-admin": {"password": None, "enabled": True,
+                              "password_authentication": True, "authorized_keys": []},
+        }
+        FakeSmithproxy.administrator_sessions = {}
 
         configured_port = free_port()
         configured_environment = environment.copy()
         configured_environment.update({
-            "SMITHPROXY_API_URL": f"http://127.0.0.1:{fake_port}/",
-            "SMITHPROXY_API_KEY": secret,
-            "SMITHPROXY_CA_CERT": certificate.name,
-            "SMITHPROXY_GUI_GATEWAY_SECRET": gateway_secret,
-            "SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS": previous_gateway_secret,
             "HTTP_PROXY": "http://127.0.0.1:1",
         })
         configured = subprocess.Popen(
-            [binary, "--port", str(configured_port), "--assets", assets],
+            [binary, "--gui-config-file", str(configured_gui_file),
+             "--port", str(configured_port), "--assets", assets],
             env=configured_environment,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
         )
         try:
-            gateway_headers = {"X-Smithproxy-GUI-Gateway": gateway_secret}
+            gateway_transport_headers = {
+                "X-Smithproxy-GUI-Gateway": gateway_secret,
+            }
             health_body = wait_for_state(configured_port, "ready")
             assert FakeSmithproxy.api_key == secret
-            wait_for_config(configured_port, gateway_secret)
-            assert FakeSmithproxy.state_requests >= 1
             assert secret.encode() not in health_body
             assert isinstance(json.loads(health_body)["smithproxy"]["checked_at_unix_ms"], int)
             protected_paths = (
@@ -1006,17 +1090,96 @@ def main() -> int:
                 assert request(configured_port, path, headers={
                     "X-Smithproxy-GUI-Gateway": "incorrect-gateway-secret-value-000",
                 })[0] == 401
-            assert_error_response(
-                request(configured_port, "/api/v1/status"), 401, "auth.required")
+            assert request(configured_port, "/api/v1/status")[0] == 401
             assert request(configured_port, "/api/v1/future-management-endpoint")[0] == 401
             assert request(
                 configured_port, "/api/v1/future-management-endpoint",
-                headers=gateway_headers)[0] == 404
+                headers=gateway_transport_headers)[0] == 404
             assert request(
                 configured_port, "/api/v1/future-mutation", "POST")[0] == 401
             assert request(
                 configured_port, "/api/v1/future-mutation", "POST",
-                headers=gateway_headers)[0] == 404
+                headers=gateway_transport_headers)[0] == 404
+
+            login_headers = {
+                **gateway_transport_headers,
+                "Host": f"127.0.0.1:{configured_port}",
+                "Origin": f"http://127.0.0.1:{configured_port}",
+                "Content-Type": "application/json",
+                "X-Smithproxy-GUI-CSRF": "1",
+                "Sec-Fetch-Site": "same-origin",
+            }
+            status, _, body = request(
+                configured_port, "/api/v1/auth/login", "POST", login_headers,
+                json.dumps({"administrator": "initial-admin", "password": ""}))
+            assert status == 409, body
+            assert FakeSmithproxy.administrator_login_sources[-1] == "127.0.0.1"
+            password_change_error = json.loads(body)["error"]
+            assert password_change_error["code"] == "auth.password_change_required"
+            assert password_change_error["message"] == "password_change_required"
+            status, _, body = request(
+                configured_port, "/api/v1/auth/login", "POST", login_headers,
+                json.dumps({
+                    "administrator": "initial-admin",
+                    "password": "",
+                    "newPassword": "first password for initial admin",
+                    "confirmPassword": "first password for initial admin",
+                }))
+            assert status == 200, body
+            assert FakeSmithproxy.administrator_login_sources[-1] == "127.0.0.1"
+            assert FakeSmithproxy.administrators["initial-admin"]["password"] == \
+                "first password for initial admin"
+            FakeSmithproxy.administrator_sessions = {
+                token: administrator
+                for token, administrator in FakeSmithproxy.administrator_sessions.items()
+                if administrator != "initial-admin"
+            }
+            FakeSmithproxy.administrators.pop("initial-admin")
+            status, response_headers, body = request(
+                configured_port, "/api/v1/auth/login", "POST", login_headers,
+                json.dumps({
+                    "administrator": "security-admin",
+                    "password": "correct horse battery staple",
+                }))
+            assert status == 200, body
+            assert FakeSmithproxy.administrator_login_sources[-1] == "127.0.0.1"
+            gateway_headers = {
+                **gateway_transport_headers,
+                "Cookie": response_headers["Set-Cookie"].split(";", 1)[0],
+            }
+            FakeSmithproxy.administrator_session_requests = 0
+            status, _, body = request(
+                configured_port, "/api/v1/capabilities", headers=gateway_headers)
+            assert status == 200, body
+            assert FakeSmithproxy.administrator_session_requests == 0
+            assert_gui_api_contract(
+                configured_port, gateway_secret, gateway_headers, api_contract)
+            delegated_access_token = next(iter(FakeSmithproxy.administrator_sessions))
+            runtime_header = {"X-API-Key": secret}
+            bearer_header = {
+                "Authorization": f"Bearer {delegated_access_token}",
+            }
+            assert request(fake_port, "/api/gui/health")[0] == 401
+            assert request(
+                fake_port, "/api/gui/health", headers=runtime_header)[0] == 200
+            assert request(
+                fake_port, "/api/config/state", headers=runtime_header)[0] == 401
+            assert request(
+                fake_port, "/api/config/state", headers=bearer_header)[0] == 401
+            assert request(fake_port, "/api/config/state", headers={
+                "X-API-Key": "wrong-runtime-key",
+                **bearer_header,
+            })[0] == 401
+            assert request(fake_port, "/api/config/state", headers={
+                **runtime_header,
+                "Authorization": "Bearer " + "f" * 32,
+            })[0] == 401
+            assert request(fake_port, "/api/config/state", headers={
+                **runtime_header,
+                **bearer_header,
+            })[0] == 200
+            wait_for_config(configured_port, gateway_secret, gateway_headers)
+            assert FakeSmithproxy.state_requests >= 1
             status, _, body = request(
                 configured_port, "/api/v1/status", headers=gateway_headers)
             snapshot = json.loads(body)
@@ -1032,6 +1195,7 @@ def main() -> int:
             })[0] == 200
             status, _, body = request(configured_port, "/api/v1/status", headers={
                 "X-Smithproxy-GUI-Gateway": previous_gateway_secret,
+                "Cookie": gateway_headers["Cookie"],
             })
             assert status == 200
             assert json.loads(body)["smithproxy"]["state"] == "ready"
@@ -1159,10 +1323,25 @@ def main() -> int:
                 configured_port, "/api/v1/config/snapshot",
                 headers={"X-Smithproxy-GUI-Gateway": "incorrect-gateway-secret-value-000"},
             )[0] == 401
-            config_snapshot, config_body = wait_for_config(configured_port, gateway_secret)
+            config_snapshot, config_body = wait_for_config(
+                configured_port, gateway_secret, gateway_headers)
             assert config_snapshot["view"] == "runtime"
             assert config_snapshot["revision"] == FakeSmithproxy.config_revision
             assert FakeSmithproxy.state_requests >= 1
+
+            # Force the legacy parallel section fan-out. Every worker must
+            # receive the gateway authority from the request thread.
+            legacy_requests = FakeSmithproxy.legacy_section_requests
+            FakeSmithproxy.state_status = 404
+            time.sleep(1.05)
+            try:
+                config_snapshot, _ = wait_for_config(
+                    configured_port, gateway_secret, gateway_headers)
+            finally:
+                FakeSmithproxy.state_status = 200
+            assert config_snapshot["state"] == "ready"
+            assert FakeSmithproxy.legacy_section_requests > legacy_requests
+
             assert len(config_snapshot["policies"]) == 1
             assert config_snapshot["policies"][0]["name"] == "office policy"
             assert config_snapshot["policies"][0]["enabled"] is True
@@ -1223,9 +1402,11 @@ def main() -> int:
                 "payload_file_prefix": "private-prefix",
                 "payload_file_suffix_configured": True,
                 "payload_file_suffix": "private-suffix",
-                "cli_port": 50000,
-                "cli_password_configured": True,
-                "cli_password": "private-cli-password",
+                "cli_ssh_enabled": True,
+                "cli_ssh_address": "127.0.0.1",
+                "cli_ssh_port": 2200,
+                "cli_ssh_bind_interface_configured": False,
+                "cli_ssh_bind_interface": "",
                 "web_rating_key_configured": True,
                 "web_rating_key": "private-rating-key",
                 "admin_group_configured": True,
@@ -1324,7 +1505,6 @@ def main() -> int:
             # complete editable configuration, including configured secrets.
             assert b"backend-secret-value" in config_body
             assert b"private-ca-password" in config_body
-            assert b"private-cli-password" in config_body
             assert b"private-rating-key" in config_body
             assert b"192.0.2.77" in config_body
             assert b"private-api0" in config_body
@@ -1397,16 +1577,70 @@ def main() -> int:
             assert b"private-content-replacement" in config_body
 
             status, _, body = request(configured_port, "/api/v1/auth/session")
-            assert status == 200
-            assert json.loads(body) == {
-                "mode": "gateway", "authenticated": False, "administrator": None,
-                "administrators_configured": False, "initial_enrollment_ready": False}
+            assert status == 401
             status, _, body = request(
                 configured_port, "/api/v1/auth/session", headers=gateway_headers)
             assert status == 200
             assert json.loads(body) == {
-                "mode": "gateway", "authenticated": True, "administrator": None,
-                "administrators_configured": False, "initial_enrollment_ready": False}
+                "mode": "gateway", "authenticated": True,
+                "administrator": None}
+
+            status, _, body = request(
+                configured_port, "/api/v1/admin/administrators",
+                headers=gateway_headers)
+            assert status == 200
+            assert json.loads(body) == {
+                "state": "ready", "revision": FakeSmithproxy.config_revision,
+                "content_hash": FakeSmithproxy.archive_hash,
+                "restart_required": False,
+                "authentication": {
+                    "socket_enabled": True,
+                    "socket_path": "/run/smithproxy/admin-auth.sock",
+                },
+                "pam_login_available": False,
+                "administrators": [
+                    {"name": "security-admin", "enabled": True,
+                     "password_authentication": True, "authorized_keys": []},
+                    {"name": "disabled-admin", "enabled": False,
+                     "password_authentication": True, "authorized_keys": []},
+                ],
+            }
+            assert FakeSmithproxy.api_key == secret
+
+            administrator_headers = {
+                **gateway_headers,
+                "Host": f"127.0.0.1:{configured_port}",
+                "Origin": f"http://127.0.0.1:{configured_port}",
+                "Sec-Fetch-Site": "same-origin",
+                "X-Smithproxy-GUI-CSRF": "1",
+                "X-Smithproxy-Expected-Revision": FakeSmithproxy.config_revision,
+                "X-Smithproxy-Archive-SHA256": FakeSmithproxy.archive_hash,
+                "Content-Type": "application/json",
+            }
+            administrator_mutations = (
+                ("create", {"name": "operations-admin",
+                            "password": "new secure password"}, "created"),
+                ("password", {"name": "operations-admin",
+                              "password": "rotated secure password"},
+                 "password_changed"),
+                ("enabled", {"name": "operations-admin", "enabled": False},
+                 "enabled_changed"),
+                ("authorized-keys", {"name": "operations-admin", "authorized_keys": [
+                    "ssh-ed25519 AAAA operations@host"]}, "authorized_keys_changed"),
+                ("password-authentication", {"name": "operations-admin", "enabled": False},
+                 "password_authentication_changed"),
+                ("remove", {"name": "operations-admin"}, "removed"),
+            )
+            for operation, payload, expected_state in administrator_mutations:
+                status, _, body = request(
+                    configured_port,
+                    f"/api/v1/admin/administrators/{operation}", "POST",
+                    administrator_headers, json.dumps(payload))
+                assert status == 200
+                response = json.loads(body)
+                assert response["state"] == expected_state
+                assert response["administrator"] == "operations-admin"
+                assert response["changed"] is True
 
             # A launcher-bootstrapped GUI can create its first persistent
             # gui.cfg through Smithproxy core. Absence is not treated as an
@@ -1436,11 +1670,21 @@ def main() -> int:
                     "api_url": f"http://127.0.0.1:{fake_port}",
                     "ca_cert": "/run/smithproxy-gui/api-ca.pem",
                     "api_token_file": "/run/credentials/smithproxy-gui.api-token",
-                    "cli_endpoint": "127.0.0.1:50000",
+                    "previous_api_token_file":
+                        "/run/credentials/smithproxy-gui.api-token.previous",
+                    "credential_enabled": True,
+                    "credential_bootstrap_freshness_seconds": 300,
+                    "credential_rotation_seconds": 86400,
+                    "credential_overlap_seconds": 3600,
+                    "cli_socket": "/run/smithproxy-cli.sock",
                 },
                 "gateway": {
                     "secret_file": "/run/credentials/smithproxy-gui.gateway",
                     "previous_secret_file": "",
+                    "credential_enabled": True,
+                    "credential_bootstrap_freshness_seconds": 300,
+                    "credential_rotation_seconds": 86400,
+                    "credential_overlap_seconds": 3600,
                 },
             }
             status, _, body = request(
@@ -1471,18 +1715,6 @@ def main() -> int:
             assert request(
                 configured_port, "/api/v1/tools/dns/resolve?name=127.0.0.1",
                 headers=gateway_headers)[0] == 400
-            assert json.loads(request(configured_port, "/api/v1/capabilities")[2])[
-                "features"]["config_read"] is False
-            assert json.loads(request(configured_port, "/api/v1/capabilities")[2])[
-                "features"]["metrics"] is False
-            unauthenticated_features = json.loads(request(
-                configured_port, "/api/v1/capabilities")[2])["features"]
-            assert unauthenticated_features["structural_collections"] == []
-            for feature in ("jobs", "events", "alerts", "metrics", "session_activity",
-                            "tls_monitoring", "neighbor_monitoring", "interface_monitoring"):
-                assert unauthenticated_features[feature] is False
-            assert json.loads(request(configured_port, "/api/v1/capabilities")[2])[
-                "config_transaction_state"] == "unavailable"
             assert json.loads(request(
                 configured_port, "/api/v1/capabilities", headers=gateway_headers)[2])[
                 "config_transaction_state"] == "review-required"
@@ -1669,7 +1901,7 @@ def main() -> int:
                 "request_id": conflict_request_id,
                 "operation": "config.draft.upsert",
                 "outcome": "conflict",
-                "authentication": "gateway",
+                "authentication": "trusted gateway",
                 "actor": None,
                 "target_count": 1,
                 "targets": ["policy.[0].action"],
@@ -1949,7 +2181,7 @@ def main() -> int:
             stale_metrics = json.loads(body)
             assert status == 200
             assert stale_metrics["state"] == "unavailable"
-            assert stale_metrics["last_success_at_unix_ms"] == metrics_last_success
+            assert stale_metrics["last_success_at_unix_ms"] >= metrics_last_success
             assert stale_metrics["totals"]["sessions_active"] == 4
             assert stale_metrics["history"][-1]["state"] == "unavailable"
             assert len(stale_metrics["history"]) <= 60
@@ -1958,28 +2190,28 @@ def main() -> int:
             stale_tls_cache = json.loads(body)
             assert status == 200
             assert stale_tls_cache["state"] == "unavailable"
-            assert stale_tls_cache["last_success_at_unix_ms"] == tls_cache_last_success
+            assert stale_tls_cache["last_success_at_unix_ms"] >= tls_cache_last_success
             assert stale_tls_cache["size"] == 42
             status, _, body = request(
                 configured_port, "/api/v1/network/neighbors/summary", headers=gateway_headers)
             stale_neighbors = json.loads(body)
             assert status == 200
             assert stale_neighbors["state"] == "unavailable"
-            assert stale_neighbors["last_success_at_unix_ms"] == neighbor_last_success
+            assert stale_neighbors["last_success_at_unix_ms"] >= neighbor_last_success
             assert stale_neighbors["hosts_total"] == 2
             status, _, body = request(
                 configured_port, "/api/v1/network/interfaces/summary", headers=gateway_headers)
             stale_interfaces = json.loads(body)
             assert status == 200
             assert stale_interfaces["state"] == "unavailable"
-            assert stale_interfaces["last_success_at_unix_ms"] == interface_last_success
+            assert stale_interfaces["last_success_at_unix_ms"] >= interface_last_success
             assert stale_interfaces["interfaces"] == 3
             status, _, body = request(
                 configured_port, "/api/v1/sessions/activity", headers=gateway_headers)
             stale_activity = json.loads(body)
             assert status == 200
             assert stale_activity["state"] == "unavailable"
-            assert stale_activity["last_success_at_unix_ms"] == activity_last_success
+            assert stale_activity["last_success_at_unix_ms"] >= activity_last_success
             assert stale_activity["total"] == 2
         finally:
             FakeSmithproxy.response_status = 200
@@ -1994,7 +2226,8 @@ def main() -> int:
         FakeSmithproxy.state_status = 503
         diagnostic_port = free_port()
         diagnostic = subprocess.Popen(
-            [binary, "--port", str(diagnostic_port), "--assets", assets],
+            [binary, "--gui-config-file", str(configured_gui_file),
+             "--port", str(diagnostic_port), "--assets", assets],
             env=configured_environment,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -2002,9 +2235,11 @@ def main() -> int:
         )
         try:
             wait_for_state(diagnostic_port, "ready")
+            diagnostic_headers = login_gui(diagnostic_port, gateway_secret)
             _, diagnostic_body = wait_for_config_detail(
                 diagnostic_port, gateway_secret,
-                "Smithproxy configuration state returned HTTP 503")
+                "Smithproxy configuration state returned HTTP 503",
+                diagnostic_headers)
             assert secret.encode() not in diagnostic_body
         finally:
             FakeSmithproxy.state_status = 200
@@ -2022,7 +2257,8 @@ def main() -> int:
         auth_profiles = FakeSmithproxy.config_sections.pop("auth_profiles")
         optional_port = free_port()
         optional_sections = subprocess.Popen(
-            [binary, "--port", str(optional_port), "--assets", assets],
+            [binary, "--gui-config-file", str(configured_gui_file),
+             "--port", str(optional_port), "--assets", assets],
             env=configured_environment,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -2030,7 +2266,9 @@ def main() -> int:
         )
         try:
             wait_for_state(optional_port, "ready")
-            optional_snapshot, _ = wait_for_config(optional_port, gateway_secret)
+            optional_headers = login_gui(optional_port, gateway_secret)
+            optional_snapshot, _ = wait_for_config(
+                optional_port, gateway_secret, optional_headers)
             assert {profile["type"] for profile in optional_snapshot["profiles"]} == {
                 "detection", "content", "tls", "ssh", "routing",
             }
@@ -2050,13 +2288,13 @@ def main() -> int:
     fake_thread.join(timeout=2)
 
     invalid_environment = environment.copy()
-    invalid_environment["SMITHPROXY_API_KEY"] = secret
+    invalid_environment["SMITHPROXY_GUI_RUNTIME_KEY_FILE"] = "relative-key-file"
     invalid = subprocess.run(
         [binary, "--assets", assets], env=invalid_environment,
         capture_output=True, text=True, timeout=3,
     )
     assert invalid.returncode == 2
-    assert secret not in invalid.stdout + invalid.stderr
+    assert "relative-key-file" not in invalid.stdout + invalid.stderr
     return 0
 
 

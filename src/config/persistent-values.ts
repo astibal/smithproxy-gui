@@ -29,8 +29,9 @@ export function persistentConfigurationValues(snapshot: ConfigSnapshot): Readonl
   }
   snapshot.settings?.interfaceRoles.forEach((rule, index) => {
     const base = `settings.interfaces.[${index}]`;
-    set(`${base}.match.if_name`, rule.interfaceName);
-    set(`${base}.match.if_address`, rule.interfaceAddress);
+    set(`${base}.description`, rule.description);
+    set(`${base}.match_type`, rule.matchType);
+    set(`${base}.match`, rule.match);
     set(`${base}.role`, rule.role);
   });
   snapshot.addresses.forEach((item, index) => {
@@ -204,7 +205,10 @@ export function persistentConfigurationValues(snapshot: ConfigSnapshot): Readonl
       ['messages_dir', settings.auxiliary.messagesDirectory],
       ['write_payload_file_prefix', settings.auxiliary.payloadFilePrefix],
       ['write_payload_file_suffix', settings.auxiliary.payloadFileSuffix],
-      ['cli.port', settings.auxiliary.cliPort], ['cli.enable_password', settings.auxiliary.cliPassword],
+      ['cli.ssh.enabled', settings.auxiliary.cliSshEnabled],
+      ['cli.ssh.address', settings.auxiliary.cliSshAddress],
+      ['cli.ssh.port', settings.auxiliary.cliSshPort],
+      ['cli.ssh.bind_interface', settings.auxiliary.cliSshBindInterface],
       ['web_rating.wot_key', settings.auxiliary.webRatingKey], ['admin.group', settings.auxiliary.adminGroup],
       ['tpool_log', settings.auxiliary.threadPoolLogging],
       ['socks.async_dns', settings.auxiliary.socksAsyncDns],

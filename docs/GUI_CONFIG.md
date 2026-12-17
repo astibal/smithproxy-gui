@@ -6,7 +6,7 @@ resource, exposes a read-only runtime copy for the GUI backend, and starts it
 with:
 
 ```text
-smithproxy-gui --config /run/smithproxy-gui/gui.cfg
+smithproxy-gui --gui-config-file /run/smithproxy-gui/gui.cfg
 ```
 
 The GUI never modifies this file or the archive directly. An administrator
@@ -16,19 +16,19 @@ new archive atomically.
 The **System → Access & integrations → GUI service** editor reads this resource
 through the authenticated Smithproxy archive API. Publishing from that editor
 uses the running revision and current archive SHA-256 as atomic preconditions;
-administrator verifier changes are activated in the running GUI immediately;
-other boot settings take effect only after a controlled service restart.
+boot settings take effect only after a controlled service restart. Administrator
+identities are not part of this resource; they are managed through Smithproxy's
+typed administrator API and persisted by Core in `admin.cfg`.
 The Smithproxy connection and trusted browser-gateway groups are independently
 optional and can be explicitly enabled or removed. Opening the editor preserves
 an absent group instead of silently materializing deployment credentials.
 When `gui.cfg` does not exist yet, a core-bootstrapped loopback GUI can create the
-first resource through this same core API. The initial document contains no
-administrator verifier; the first privilege-15 CLI enrollment is enabled only
-after the resource is published and can be read back authoritatively.
+first resource through this same core API. The document contains no
+administrator state; Core owns the authoritative `admin.cfg` inventory.
 
 ```libconfig
 gui = {
-  schema_version = 3;
+  schema_version = 6;
 
   backend = {
     bind_address = "127.0.0.1";
@@ -45,34 +45,30 @@ gui = {
     api_url = "https://127.0.0.1:55555";
     ca_cert = "/run/smithproxy-gui/api-ca.pem";
     api_token_file = "/run/credentials/smithproxy-gui.api-token";
-    cli_endpoint = "127.0.0.1:50000";
+    previous_api_token_file = "/run/credentials/smithproxy-gui.api-token.previous";
+    credential_enabled = true;
+    credential_bootstrap_freshness_seconds = 300L;
+    credential_rotation_seconds = 86400L;
+    credential_overlap_seconds = 3600L;
+    cli_socket = "/run/smithproxy-cli.sock";
   };
 
   gateway = {
     secret_file = "/run/credentials/smithproxy-gui.gateway";
     # Optional bounded overlap while a trusted gateway rotates its credential.
     previous_secret_file = "/run/credentials/smithproxy-gui.gateway.previous";
+    credential_enabled = true;
+    credential_bootstrap_freshness_seconds = 300L;
+    credential_rotation_seconds = 86400L;
+    credential_overlap_seconds = 3600L;
   };
 
-  # Passwords are never stored. Each entry contains only a bounded scrypt
-  # verifier created after a one-time CLI enrollment token is accepted.
-  administrators = (
-    {
-      name = "security-admin";
-      algorithm = "scrypt";
-      salt = "0123456789abcdef0123456789abcdef";
-      verifier = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-      cost = 32768L;
-      block_size = 8;
-      parallelism = 1;
-    }
-  );
 };
 ```
 
-Version 1 remains readable for installations without persistent administrators;
-the administrator list requires version 2 and the optional frontend asset override
-requires version 3. Unknown settings and unsupported
+Versions 1 through 4 remain readable for existing bootstrap resources; the optional
+frontend asset override requires version 3 and the administrator-authentication
+socket policy requires version 5. Unknown settings and unsupported
 schema versions are rejected. This prevents
 an older GUI from publishing a replacement that silently drops fields owned by
 a newer GUI schema. A legacy file without `schema_version` is read as version 1;
@@ -100,37 +96,30 @@ The API-token file and both trusted-gateway credential files must also be
 distinct. They authenticate different trust boundaries and are rejected when a
 single configured path attempts to collapse those identities.
 
-Command-line options remain explicit deployment overrides. Existing environment
-variables and an external service launcher remain available for compatibility;
-their secret values are removed from the process environment immediately after
-bootstrap. The native owner is Smithproxy core: it materializes `gui.cfg`, issues
+Bootstrap precedence is `command line > allowlisted environment locations >
+gui.cfg > built-in defaults`. Environment variables may relocate deployment
+coordinates, credential files, or the external CLI socket; they cannot enable a
+credential mechanism or replace persistent security policy. Legacy inline
+secret variables are consumed and ignored. The native owner is Smithproxy core:
+it materializes `gui.cfg`, issues
 the boot credential, and starts the GUI. The GUI is never a sibling service that
 independently owns persistent startup state.
 
-Administrator passwords and enrollment tokens are never represented here. The
-CLI creates a single-use token valid for ten minutes. After Smithproxy consumes
-it atomically, the GUI derives and publishes only the salted scrypt verifier
-through the core archive API. Successful authentication produces an eight-hour
-HttpOnly, Secure, SameSite=Strict runtime session; it never turns the password or
-enrollment token into a persistent API key. A logged-in standalone administrator
-may consume another named CLI enrollment token from the GUI service card to add
-a peer or rotate an existing peer's password. The token's administrator identity
-selects create or rotation; arbitrary browser-supplied names are never trusted.
-This publishes and activates the new verifier immediately, then revokes every
-older session for that identity. A self-rotation receives one replacement
-browser session; a peer rotation leaves the acting administrator's session
-unchanged. Restart only reconciles the already-active verifier with persistent
-startup state.
+Administrator passwords are never represented here. The GUI never derives,
+serializes, or publishes a verifier. Successful authentication produces an
+eight-hour HttpOnly, Secure, SameSite=Strict runtime session; it never turns the
+password into a persistent API key. A logged-in standalone administrator may add
+a peer or rotate an existing peer's password through Core's typed administrator
+API. Core publishes and activates the new verifier immediately, then revokes
+older sessions for that identity. Restart only reconciles the already-active
+verifier with persistent `admin.cfg` state.
 The service card also supports a confirmed removal of a peer administrator.
 The active account and the final remaining account cannot be removed; this
 prevents both immediate self-lockout and an administrator-free next boot.
 Successful removal immediately revokes that identity's runtime sessions and
 blocks new logins for the rest of the current boot. A controlled restart then
-loads the reduced persistent administrator set from `gui.cfg`.
+loads the reduced persistent administrator set from `admin.cfg`.
 
-Before consuming an enrollment token, the GUI verifies that `gui.cfg`, the
-archive inventory, and the running configuration revision are all available.
-A failed readiness check therefore leaves the one-time token usable. Failures
-after consumption require a new token; making consumption and publication one
-cross-process atomic operation requires a future reserve/commit capability in
-the Smithproxy core API.
+Administrator mutations require the typed inventory, its `admin.cfg` content
+hash, and the running configuration revision. The GUI performs no independent
+archive publication step.

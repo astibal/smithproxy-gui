@@ -49,7 +49,7 @@ cmake --build build --target smithproxy-gui
 ```
 
 Při nativním nasazení zpřístupní Smithproxy core aktivní `gui.cfg` pouze pro
-čtení a spustí backend s `--config`. V CFtaru jsou jen stabilní parametry služby
+čtení a spustí backend s `--gui-config-file`. V CFtaru jsou jen stabilní parametry služby
 a cesty k chráněným runtime credentials; nikdy samotný živý API klíč nebo
 gateway secret. Jediným zapisovatelem CFtaru zůstává Smithproxy core, i když
 administrátor odešle typovanou změnu `gui.cfg` z GUI přes CFG/archive API.
@@ -71,22 +71,23 @@ ctest --test-dir build --output-on-failure
 ./build/smithproxy-gui --help
 ```
 
-Následující proměnné zůstávají kompatibilním bootstrapem pro starší deploymenty
-bez `gui.cfg`:
+Launcher může předat adresu Core a CA certifikát bez kopírování runtime klíče
+do prostředí:
 
 ```text
 SMITHPROXY_API_URL=https://127.0.0.1:55555
-SMITHPROXY_API_KEY=...
 SMITHPROXY_CA_CERT=/path/to/ca-cert.pem
-SMITHPROXY_CLI=127.0.0.1:55000
+SMITHPROXY_CLI_SOCKET=/run/smithproxy-cli.sock
 ```
 
-Tři Smithproxy proměnné se nastavují společně a tajné hodnoty se po bootstrapu
-okamžitě odstraní z prostředí. Klíč se nepředává přes argumenty, neposílá se
-do prohlížeče, GUI jej nepersistuje a neloguje se. Pro nasazení za Saslik gateway použij například
+URL a CA se nastavují společně. Backend pak průběžně čte aktuální a předchozí
+credential z `/run/smithproxy/gui-api.key` a
+`/run/smithproxy/gui-api.previous.key`. `SMITHPROXY_API_KEY` zůstává pouze jako
+kompatibilní vstup pro starší launchery. Klíč se nepředává přes argumenty,
+neposílá se do prohlížeče, GUI jej nepersistuje a neloguje se. Pro nasazení za Saslik gateway použij například
 `--base-path /ws001/smithproxy-gui/`.
 
-Volitelná proměnná `SMITHPROXY_CLI` zpřístupní omezený WebSocket bridge k
+Volitelná proměnná `SMITHPROXY_CLI_SOCKET` zpřístupní omezený WebSocket bridge k
 existujícímu libcli2 brokeru. GUI core nespouští systémový shell ani samo
 neinterpretuje CLI příkazy.
 

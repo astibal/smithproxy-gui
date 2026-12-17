@@ -24,8 +24,9 @@ export interface PolicySummary {
 
 export interface InterfaceRoleRule {
   id: string;
-  interfaceName: string;
-  interfaceAddress: string;
+  description: string;
+  matchType: '' | 'if_name' | 'if_address';
+  match: string;
   role: string;
 }
 
@@ -201,7 +202,7 @@ export interface ProfileObject {
 }
 
 export interface SystemSettings {
-  presentGroups: ReadonlyArray<'cli' | 'web_rating' | 'admin' | 'tuning' | 'socks' |
+  presentGroups: ReadonlyArray<'cli' | 'cli.ssh' | 'web_rating' | 'admin' | 'tuning' | 'socks' |
     'http_connect' | 'http_api' | 'webhook'>;
   interfaceRoles: ReadonlyArray<InterfaceRoleRule>;
   acceptTproxy: boolean;
@@ -255,9 +256,11 @@ export interface SystemSettings {
     payloadFilePrefix: string;
     payloadFileSuffixConfigured: boolean;
     payloadFileSuffix: string;
-    cliPort: number;
-    cliPasswordConfigured: boolean;
-    cliPassword: string;
+    cliSshEnabled: boolean;
+    cliSshAddress: string;
+    cliSshPort: number;
+    cliSshBindInterfaceConfigured: boolean;
+    cliSshBindInterface: string;
     webRatingKeyConfigured: boolean;
     webRatingKey: string;
     adminGroupConfigured: boolean;

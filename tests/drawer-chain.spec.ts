@@ -104,8 +104,6 @@ type MockState = {
   gatewayMode?: 'gateway' | 'standalone';
   gatewayAuthenticated?: boolean;
   gatewayAdministrator?: string | null;
-  administratorsConfigured?: boolean;
-  initialEnrollmentReady?: boolean;
   forceManagementCapabilities?: boolean;
   consoleReady?: boolean;
   inconsistentPrivilegedCapabilities?: boolean;
@@ -136,6 +134,7 @@ type MockState = {
   scriptProfilesPresent?: boolean;
   absentCollections?: ReadonlyArray<string>;
   absentSettingsGroups?: ReadonlyArray<string>;
+  emptyNetworkingPortLists?: boolean;
   contentRulesPresent?: boolean;
   captureEditable?: boolean;
   unsavedConfig?: boolean;
@@ -330,8 +329,6 @@ async function mockSystemApi(
       mode: state.gatewayMode ?? 'gateway',
       authenticated: state.gatewayAuthenticated ?? true,
       administrator: state.gatewayAdministrator ?? null,
-      administrators_configured: state.administratorsConfigured ?? false,
-      initial_enrollment_ready: state.initialEnrollmentReady ?? false,
     }});
   });
   await page.route('**/api/v1/tools/dns/resolve?*', async route => {
@@ -1040,7 +1037,8 @@ async function mockSystemApi(
       ],
       settings: {
         interface_roles: [{
-          id: 'interface-role-0', if_name: 'lan*', if_address: '10.0.0.0/8', role: 'Inside',
+          id: 'interface-role-0', description: 'LAN', match_type: 'if_name',
+          match: 'lan*', role: 'Inside',
         }],
         present_groups: [
           'cli', 'web_rating', 'admin', 'tuning', 'socks', 'http_connect', 'http_api', 'webhook',
@@ -1077,7 +1075,8 @@ async function mockSystemApi(
           messages_directory_configured: true, messages_directory: '/etc/smithproxy/messages',
           payload_file_prefix_configured: false, payload_file_prefix: '',
           payload_file_suffix_configured: false, payload_file_suffix: '',
-          cli_port: 50000, cli_password_configured: false, cli_password: '',
+          cli_ssh_enabled: true, cli_ssh_address: '127.0.0.1', cli_ssh_port: 2200,
+          cli_ssh_bind_interface_configured: false, cli_ssh_bind_interface: '',
           web_rating_key_configured: false, web_rating_key: '',
           admin_group_configured: true, admin_group: 'smithproxy-admin',
           tuning: {
@@ -1118,8 +1117,12 @@ async function mockSystemApi(
         placement: 'before', interfaces: ['-'],
         tenant_index: 3, tenant_ranges: ['10.0.0.0/8'],
         tcp_all: true, udp_all: false, ipv6_udp: true,
-        tcp_ports: [80], tls_ports: [443], udp_ports: [53], dtls_ports: [4433],
-        drop_udp_ports: [443], redirect_tcp_port: 51080, redirect_tls_port: 51443,
+        tcp_ports: state.emptyNetworkingPortLists ? [] : [80],
+        tls_ports: state.emptyNetworkingPortLists ? [] : [443],
+        udp_ports: state.emptyNetworkingPortLists ? [] : [53],
+        dtls_ports: state.emptyNetworkingPortLists ? [] : [4433],
+        drop_udp_ports: state.emptyNetworkingPortLists ? [] : [443],
+        redirect_tcp_port: 51080, redirect_tls_port: 51443,
         redirect_dns_port: 51053, redirect_exempt_uids: [0], redirect_exempt_lan: false,
         bypass: [{id: 'network-bypass-0', source: '10.0.0.0/8',
           destination: '192.0.2.10', port: 443}],
@@ -1313,7 +1316,7 @@ test('opens management settings at the selected protected configuration group', 
   await mockSystemApi(page, {smithproxy: 'ready'}, true, false);
   await page.goto('/');
   await page.getByRole('button', {name: 'System', exact: true}).click();
-  await page.getByRole('button', {name: 'Access & integrations', exact: true}).click();
+  await page.getByRole('button', {name: 'Administrators', exact: true}).click();
 
   await page.getByRole('button', {name: 'Open access settings'}).click();
   let editor = page.getByRole('dialog', {name: 'Edit System settings'});
@@ -1323,6 +1326,7 @@ test('opens management settings at the selected protected configuration group', 
   await expect(editor.getByLabel('API listener')).toBeDisabled();
   await editor.getByRole('button', {name: 'Close System settings'}).click();
 
+  await page.getByRole('button', {name: 'Integrations', exact: true}).click();
   await page.getByRole('button', {name: 'Open webhook settings'}).click();
   editor = page.getByRole('dialog', {name: 'Edit System settings'});
   await expect(editor.getByText('Protected configuration view')).toBeVisible();
@@ -1342,7 +1346,7 @@ test('opens each system status card at its protected configuration group', async
     ['Open worker settings', 'Worker capacity', 'Plaintext workers'],
     ['Open listener settings', 'Listener endpoints', 'Plaintext port'],
     ['Open logging settings', 'Logging and payloads', 'Log level'],
-    ['Open administration settings', 'Local administration', 'CLI port'],
+    ['Open administration settings', 'Local administration', 'SSH port'],
     ['Open resolver settings', 'Name resolution', 'Nameservers'],
     ['Open certificate settings', 'Certificate resources', 'Certificates path'],
     ['Open resource settings', 'Supporting resources', 'Message assets'],
@@ -1735,14 +1739,16 @@ test('saves an existing interface-role rule without replacing the ordered list',
   await trafficCard.getByRole('button', {name: 'Open traffic settings'}).click();
 
   const editor = page.getByRole('dialog', {name: 'Edit System settings'});
-  await editor.getByLabel('Interface name').fill('lan0');
-  await editor.getByLabel('Interface address').fill('192.0.2.0/24');
+  await editor.getByLabel('Description').first().fill('Office LAN');
+  await editor.getByLabel('Match type').first().selectOption('if_address');
+  await editor.getByLabel('Match', {exact: true}).first().fill('192.0.2.0/24');
   await editor.getByLabel('Assigned role').fill('Office');
   await editor.getByRole('button', {name: 'Save to draft'}).click();
 
   await expect.poll(() => state.draftMutationBatches).toEqual([[
-    {path: 'settings.interfaces.[0].match.if_name', value: 'lan0'},
-    {path: 'settings.interfaces.[0].match.if_address', value: '192.0.2.0/24'},
+    {path: 'settings.interfaces.[0].description', value: 'Office LAN'},
+    {path: 'settings.interfaces.[0].match_type', value: 'if_address'},
+    {path: 'settings.interfaces.[0].match', value: '192.0.2.0/24'},
     {path: 'settings.interfaces.[0].role', value: 'Office'},
   ]]);
 });
@@ -1762,7 +1768,9 @@ test('creates and reorders interface-role rules through structural drafts', asyn
   await trafficCard.getByRole('button', {name: 'Open traffic settings'}).click();
 
   const editor = page.getByRole('dialog', {name: 'Edit System settings'});
-  await editor.getByLabel('New interface name').fill('dmz0');
+  await editor.getByLabel('Description').last().fill('DMZ link');
+  await editor.getByLabel('Match type').last().selectOption('if_name');
+  await editor.getByLabel('Match', {exact: true}).last().fill('dmz0');
   await editor.getByLabel('New assigned role').fill('DMZ');
   await editor.getByRole('button', {name: 'Add interface role'}).click();
 
@@ -1770,7 +1778,7 @@ test('creates and reorders interface-role rules through structural drafts', asyn
   const create = state.structuralMutationRequests![0]!.operation;
   expect(create).toMatchObject({
     op: 'create', collection: 'settings.interfaces', position: {last: true},
-    fields: {'match.if_name': 'dmz0', 'match.if_address': '', role: 'DMZ'},
+    fields: {description: 'DMZ link', match_type: 'if_name', match: 'dmz0', role: 'DMZ'},
   });
   await expect(editor.getByText('Pending create')).toBeVisible();
   await editor.getByRole('button', {name: 'Move DMZ role up'}).click();
@@ -1785,7 +1793,8 @@ test('creates and reorders interface-role rules through structural drafts', asyn
 test('requires confirmation before deleting an interface-role rule', async ({page}) => {
   const state: MockState = {
     smithproxy: 'ready', commitReady: true, structuralCollections: ['settings.interfaces'],
-    structuralMutationRequests: [], configRevision: `sha256:${'1'.repeat(64)}`,
+    structuralMutationRequests: [], draftMutationBatches: [],
+    configRevision: `sha256:${'1'.repeat(64)}`,
   };
   await mockSystemApi(page, state, true);
   await page.goto('/');
@@ -1807,6 +1816,16 @@ test('requires confirmation before deleting an interface-role rule', async ({pag
   expect(state.structuralMutationRequests![0]!.operation).toMatchObject({
     op: 'delete', collection: 'settings.interfaces', entity_id: 'interface-role-0',
   });
+  await expect(editor.getByRole('button', {name: 'Delete Inside interface role'})).toHaveCount(0);
+
+  await editor.getByLabel('Plaintext port').fill('51081');
+  await editor.getByRole('button', {name: 'Save to draft'}).click();
+  await expect.poll(() => state.draftMutationBatches?.length).toBe(1);
+  expect(state.draftMutationBatches![0]).toContainEqual({
+    path: 'settings.plaintext_port', value: 51081,
+  });
+  expect(state.draftMutationBatches![0]!.some(change =>
+    change.path.startsWith('settings.interfaces.[0].'))).toBe(false);
 });
 
 test('renames referenced configuration entities atomically across pending references', async ({page}) => {
@@ -5780,7 +5799,7 @@ test('reports a verified Saslik gateway handoff without exposing credentials', a
   await expect(statusbar).not.toContainText('Gateway:');
   await page.getByRole('button', {name: 'System', exact: true}).click();
   await page.getByRole('group', {name: 'System categories'})
-    .getByRole('button', {name: 'Access & integrations'}).click();
+    .getByRole('button', {name: 'Operations'}).click();
   await page.getByRole('heading', {name: 'Management diagnostics'}).click();
   const gatewayCard = page.getByRole('article').filter({
     has: page.getByRole('heading', {name: 'Saslik gateway'}),
@@ -5813,7 +5832,9 @@ test('fails closed and diagnoses a rejected Saslik gateway handoff', async ({pag
   const statusbar = page.getByRole('contentinfo', {name: 'System status'});
   await expect(statusbar).toContainText('Configuration access: Rejected');
   await statusbar.getByRole('button', {name: /Configuration access: Rejected/u}).click();
-  await expect(page.getByRole('button', {name: 'Access & integrations'})).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('group', {name: 'System categories'})
+    .getByRole('button', {name: 'Operations', exact: true}))
+    .toHaveAttribute('aria-current', 'page');
   await expect(page.locator('details.management-diagnostics')).toHaveAttribute('open', '');
   const gatewayCard = page.getByRole('article').filter({
     has: page.getByRole('heading', {name: 'Saslik gateway'}),
@@ -5917,6 +5938,66 @@ test('ignores late configuration and draft snapshots after gateway revocation', 
   ]));
 });
 
+test('discards late archive, GUI, and administrator configuration after access revocation', async ({page}) => {
+  const revision = `sha256:${'2'.repeat(64)}`;
+  const archiveHash = `sha256:${'a'.repeat(64)}`;
+  const state: MockState = {
+    smithproxy: 'ready', gatewayMode: 'gateway', gatewayAuthenticated: true,
+    configSaveReady: true, configRevision: revision, savedConfigRevision: revision,
+  };
+  let archiveRequests = 0;
+  let guiRequests = 0;
+  let administratorRequests = 0;
+  await mockSystemApi(page, state, true);
+  await page.route('**/api/v1/config/archive', async route => {
+    archiveRequests += 1;
+    await new Promise(resolve => setTimeout(resolve, 800));
+    await route.fulfill({json: {
+      state: 'ready', content_hash: archiveHash,
+      resources: [{path: 'late-secret.cfg', size: 64, executable: false}],
+    }});
+  });
+  await page.route('**/api/v1/config/gui', async route => {
+    guiRequests += 1;
+    await new Promise(resolve => setTimeout(resolve, 800));
+    await route.fulfill({json: {
+      state: 'ready', schema_version: 1, restart_required: true,
+      backend: {bind_address: '127.0.0.1', port: 18082, base_path: '/late-gui'},
+      smithproxy: null, gateway: null,
+    }});
+  });
+  await page.route('**/api/v1/admin/administrators', async route => {
+    administratorRequests += 1;
+    await new Promise(resolve => setTimeout(resolve, 800));
+    await route.fulfill({json: {
+      state: 'ready', revision, content_hash: archiveHash,
+      restart_required: false,
+      authentication: {socket_enabled: true, socket_path: '/run/smithproxy/admin-auth.sock'},
+      administrators: [{name: 'late-administrator', enabled: true,
+        password_authentication: true, authorized_keys: []}],
+    }});
+  });
+  await page.goto('/');
+  await page.getByRole('button', {name: 'System', exact: true}).click();
+  await page.getByRole('button', {name: 'Administrators', exact: true}).click();
+  await expect.poll(() => archiveRequests).toBeGreaterThan(0);
+  await expect.poll(() => guiRequests).toBeGreaterThan(0);
+  await expect.poll(() => administratorRequests).toBeGreaterThan(0);
+
+  state.gatewayAuthenticated = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  const statusbar = page.getByRole('contentinfo', {name: 'System status'});
+  await expect(statusbar).toContainText('Configuration access: Rejected');
+  await page.waitForTimeout(900);
+
+  await expect(page.getByText('late-secret.cfg', {exact: true})).toHaveCount(0);
+  await expect(page.getByText('/late-gui', {exact: true})).toHaveCount(0);
+  await expect(page.getByText('late-administrator', {exact: true})).toHaveCount(0);
+  await expect(page.getByText(
+    'Administrator inventory is unavailable until configuration access is verified.',
+  )).toBeVisible();
+});
+
 test('does not fabricate configuration without configuration API access', async ({page}) => {
   const state: MockState = {smithproxy: 'ready'};
   const protectedRequests: string[] = [];
@@ -5982,25 +6063,30 @@ test('offers compact configuration shortcuts on the operational dashboard', asyn
   await expect(inventory).toContainText('Running config saved · No draft changes');
   const shortcuts = inventory.getByRole('group', {name: 'Configuration shortcuts'});
   await expect(shortcuts.getByRole('button')).toHaveCount(5);
+  await expect(shortcuts.getByRole('button', {name: /Policies/u})).toContainText('1');
+  await expect(shortcuts.getByRole('button', {name: /Objects/u})).toContainText('4');
+  await expect(shortcuts.getByRole('button', {name: /Profiles/u})).toContainText('8');
+  await expect(shortcuts.getByRole('button', {name: /Trust/u})).toContainText('1');
+  await expect(shortcuts.getByRole('button', {name: /Signatures/u})).toContainText('2');
   await expect(inventory.getByText('Total', {exact: true})).toHaveCount(0);
   await expectNoWcagViolations(page);
 
-  await shortcuts.getByRole('button', {name: 'Open objects'}).click();
+  await shortcuts.getByRole('button', {name: /Objects/u}).click();
   await expect(page.getByRole('heading', {level: 1, name: 'All objects'})).toBeVisible();
   await expect(page.getByRole('group', {name: 'Address objects'})).toContainText('office');
 
   await page.getByRole('button', {name: 'Dashboard', exact: true}).click();
-  await shortcuts.getByRole('button', {name: 'Profiles', exact: true}).click();
+  await shortcuts.getByRole('button', {name: /Profiles/u}).click();
   await expect(page.getByRole('heading', {level: 1, name: 'Profiles and routing'})).toBeVisible();
   await expect(page.getByRole('group', {name: 'Profiles and routing'})).toContainText('inspect');
   await expect(page.getByRole('group', {name: 'Address objects'})).toHaveCount(0);
 
   await page.getByRole('button', {name: 'Dashboard', exact: true}).click();
-  await shortcuts.getByRole('button', {name: 'Trust', exact: true}).click();
+  await shortcuts.getByRole('button', {name: /Trust/u}).click();
   await expect(page.getByRole('heading', {level: 1, name: 'Trust'})).toBeVisible();
   await expect(page.getByRole('group', {name: 'Trust', exact: true})).toBeVisible();
   await page.getByRole('button', {name: 'Dashboard', exact: true}).click();
-  await shortcuts.getByRole('button', {name: 'Signatures', exact: true}).click();
+  await shortcuts.getByRole('button', {name: /Signatures/u}).click();
   await expect(page.getByRole('heading', {level: 1, name: 'All signatures'})).toBeVisible();
 });
 
@@ -6688,7 +6774,7 @@ test('rejects an incoherent privileged capability graph before protected request
   await expect(statusbar).toContainText('Events: Unavailable');
   await page.getByRole('button', {name: 'System', exact: true}).click();
   await page.getByRole('group', {name: 'System categories'})
-    .getByRole('button', {name: 'Access & integrations'}).click();
+    .getByRole('button', {name: 'Operations'}).click();
   await page.getByRole('heading', {name: 'Management diagnostics'}).click();
   const capabilityCard = page.getByRole('article').filter({
     has: page.getByRole('heading', {name: 'Capability bootstrap'}),
@@ -6729,7 +6815,7 @@ test('polls only monitoring surfaces advertised for the current session', async 
 
   await page.getByRole('button', {name: 'System', exact: true}).click();
   await page.getByRole('group', {name: 'System categories'})
-    .getByRole('button', {name: 'Access & integrations'}).click();
+    .getByRole('button', {name: 'Operations'}).click();
   await page.getByRole('heading', {name: 'Management diagnostics'}).click();
   const eventTransport = page.getByRole('region', {name: 'Operational event delivery'});
   await expect(eventTransport).toContainText('Unavailable');
@@ -6823,7 +6909,7 @@ test('loads independent monitoring surfaces concurrently', async ({page}) => {
     .toContainText('Fresh');
 
   await page.getByRole('button', {name: 'System', exact: true}).click();
-  await page.getByRole('button', {name: 'Access & integrations', exact: true}).click();
+  await page.getByRole('button', {name: 'Operations', exact: true}).click();
   await page.getByRole('heading', {name: 'Management diagnostics'}).click();
   const eventTransport = page.getByRole('region', {name: 'Operational event delivery'});
   await expect(eventTransport).toContainText('Live');
@@ -6880,7 +6966,7 @@ test('diagnoses an invalid event stream and recovers only after an explicit retr
   const statusbar = page.getByRole('contentinfo', {name: 'System status'});
   await expect(statusbar).toContainText('Events: Invalid');
   await page.getByRole('button', {name: 'System', exact: true}).click();
-  await page.getByRole('button', {name: 'Access & integrations', exact: true}).click();
+  await page.getByRole('button', {name: 'Operations', exact: true}).click();
   await page.getByRole('heading', {name: 'Management diagnostics'}).click();
   const transport = page.getByRole('region', {name: 'Operational event delivery'});
   await expect(transport).toContainText('Invalid');
@@ -6970,7 +7056,7 @@ test('filters structured job failures without exposing job identifiers', async (
   await expect(page.locator('.statusbar')).toContainText('Operations: 1 failed');
   await expect(page.locator('.system-nav-item .nav-badge')).toHaveText('1');
   await page.getByRole('button', {name: 'Open details for Configuration refresh did not converge'}).click();
-  await expect(page.getByRole('heading', {name: 'Access & integrations'})).toBeVisible();
+  await expect(page.getByRole('heading', {level: 2, name: 'Operations', exact: true})).toBeVisible();
 
   await page.getByRole('button', {name: 'Logs', exact: true}).click();
   const events = page.getByRole('list', {name: 'Operational events'});
@@ -7018,8 +7104,8 @@ test('keeps an unsaved running configuration visible on mobile', async ({page}) 
   await expect(page.getByRole('region', {name: 'Configuration workspace'}))
     .toContainText('Running config unsaved');
   await page.getByRole('button', {name: 'System', exact: true}).click();
-  await page.getByRole('button', {name: 'Access & integrations', exact: true}).click();
-  await expect(page.getByRole('heading', {level: 2, name: 'Access & integrations'})).toBeVisible();
+  await page.getByRole('button', {name: 'Operations', exact: true}).click();
+  await expect(page.getByRole('heading', {level: 2, name: 'Operations'})).toBeVisible();
   await unsaved.click();
 
   await expect(page.getByRole('heading', {level: 2, name: 'Startup configuration & backups'})).toBeVisible();
@@ -7039,8 +7125,12 @@ test('surfaces unmapped configuration sections without exposing their values', a
     unmappedConfigPaths: ['settings.future_control'],
   }, true);
   await page.goto('/');
-  await page.getByRole('button', {name: 'System', exact: true}).click();
-  await page.getByRole('button', {name: 'Startup & backups', exact: true}).click();
+
+  const coverage = page.getByRole('button', {name: 'Configuration coverage: 2 unsupported'});
+  await expect(coverage).toBeVisible();
+  await coverage.click();
+  await expect(page.getByRole('button', {name: 'Startup & backups', exact: true}))
+    .toHaveAttribute('aria-current', 'page');
 
   const warning = page.getByRole('alert').filter({
     has: page.getByRole('heading', {name: 'Some configuration is not supported'}),
@@ -7084,6 +7174,42 @@ test('persists the exact running revision with one explicit save action', async 
   }]);
 });
 
+test('reloads the running revision after a concurrent startup save conflict', async ({page}) => {
+  const initialRevision = `sha256:${'2'.repeat(64)}`;
+  const currentRevision = `sha256:${'3'.repeat(64)}`;
+  let saveRequests = 0;
+  const state: MockState = {
+    smithproxy: 'ready', configSaveReady: true, unsavedConfig: true,
+    configRevision: initialRevision, savedConfigRevision: `sha256:${'1'.repeat(64)}`,
+  };
+  await mockSystemApi(page, state, true);
+  await page.route('**/api/v1/config/save', async route => {
+    saveRequests += 1;
+    expect(route.request().postDataJSON()).toEqual({expected_revision: initialRevision});
+    state.configRevision = currentRevision;
+    state.savedConfigRevision = `sha256:${'1'.repeat(64)}`;
+    await route.fulfill({status: 409, json: {error: {code: 'revision_conflict'}}});
+  });
+
+  await page.goto('/');
+  const configFetchesBeforeSave = state.configFetches ?? 0;
+  await page.getByRole('button', {name: 'Save startup'}).click();
+  await expect(page.getByRole('alert').filter({hasText: 'Save failed'}))
+    .toHaveAttribute('title', /Running configuration changed concurrently/u);
+  await expect.poll(() => state.configFetches ?? 0).toBeGreaterThan(configFetchesBeforeSave);
+  expect(saveRequests).toBe(1);
+
+  await page.getByRole('button', {name: 'System', exact: true}).click();
+  await page.getByRole('button', {name: 'Startup & backups', exact: true}).click();
+  const running = page.getByRole('article').filter({
+    has: page.getByRole('heading', {name: 'Running configuration'}),
+  });
+  await expect(running.getByRole('alert')).toContainText(
+    'Current state was reloaded; review it before saving startup configuration',
+  );
+  await expect(running.getByTitle(currentRevision)).toHaveText('sha256:33333333…');
+});
+
 test('edits gui.cfg through the core archive API without exposing boot credentials', async ({page}) => {
   const revision = `sha256:${'2'.repeat(64)}`;
   const archiveHash = `sha256:${'a'.repeat(64)}`;
@@ -7102,10 +7228,13 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
     const confirmed = guiConfigurationReads > 1;
     await route.fulfill({json: {
       state: 'ready', schema_version: confirmed ? 3 : 1,
-      restart_required: true, administrators: [],
+      restart_required: confirmed,
       active_backend: {bind_address: '127.0.0.1', port: 18082, base_path: '/smithproxy-gui'},
       active_runtime: {
+        smithproxy_api_credential_configured: true,
         smithproxy_api_credential_loaded: true,
+        previous_smithproxy_api_credential_loaded: true,
+        browser_gateway_credential_configured: true,
         browser_gateway_credential_loaded: true,
         previous_browser_gateway_credential_loaded: false,
         cli_broker_configured: true,
@@ -7117,7 +7246,7 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
       frontend: confirmed ? {asset_root: '/srv/smithproxy-gui/canonical-assets'} : null,
       smithproxy: {
         api_url: 'https://127.0.0.1:55555', ca_cert: '/run/gui/api-ca.pem',
-        api_token_file: '/run/credentials/gui.api-token', cli_endpoint: '127.0.0.1:50000',
+        api_token_file: '/run/credentials/gui.api-token', cli_socket: '/run/smithproxy-cli.sock',
       },
       gateway: {secret_file: '/run/credentials/gui.gateway', previous_secret_file: ''},
     }});
@@ -7132,21 +7261,29 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
   });
   await page.goto('/');
   await page.getByRole('button', {name: 'System', exact: true}).click();
-  await page.getByRole('button', {name: 'Access & integrations', exact: true}).click();
+  await page.getByRole('button', {name: 'GUI service', exact: true}).click();
   const gui = page.getByRole('article').filter({
     has: page.getByRole('heading', {name: 'GUI service'}),
   });
   await expect(gui).toContainText('Boot settings published with the Smithproxy configuration archive');
   await expect(gui).toContainText('/run/credentials/gui.api-token');
-  await expect(gui.getByText('API credential this boot', {exact: true})
+  await expect(gui).toContainText('/run/gui/api-ca.pem');
+  await expect(gui.getByText('Saved previous gateway credential', {exact: true})
+    .locator('xpath=following-sibling::dd[1]')).toHaveText('Not configured');
+  await expect(gui.getByText('Current API credential', {exact: true})
     .locator('xpath=following-sibling::dd[1]')).toContainText('Loaded');
+  await expect(gui.getByText('Previous API credential', {exact: true})
+    .locator('xpath=following-sibling::dd[1]')).toContainText('Loaded for rotation overlap');
   await expect(gui.getByText('Gateway credential this boot', {exact: true})
     .locator('xpath=following-sibling::dd[1]')).toContainText('Loaded');
   await expect(gui).toContainText('Running listener');
   await expect(gui).toContainText('Saved startup listener');
   await expect(gui).toContainText('active');
+  await expect(gui).toContainText('Configuration schema');
+  await expect(gui).toContainText('Active');
   await expect(gui).not.toContainText('boot-token-value');
   await gui.getByRole('button', {name: 'Edit GUI startup settings'}).click();
+  await expect(gui).toContainText('Smithproxy Core owns credential generation and rotation.');
   await gui.getByLabel('Override the packaged frontend asset directory').check();
   await gui.getByLabel('Frontend asset root').fill('/srv/smithproxy-gui/assets');
   await gui.getByLabel('Require a trusted frontend gateway for browser access').uncheck();
@@ -7169,8 +7306,9 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
   await gui.getByLabel('Public frontend base path').fill('/security');
   await gui.getByLabel('Smithproxy API URL').fill('https://127.0.0.1:56555');
   await gui.getByLabel('Smithproxy API CA certificate').fill('/run/gui/next-api-ca.pem');
-  await gui.getByLabel('Boot-time API token file').fill('/run/credentials/gui.next-api-token');
-  await gui.getByLabel('CLI broker endpoint').fill('[::1]:51000');
+  await gui.getByLabel('Current GUI API credential file')
+    .fill('/run/credentials/gui.next-api-token');
+  await gui.getByLabel('CLI broker Unix socket').fill('/run/smithproxy-cli-next.sock');
   await gui.getByRole('button', {name: 'Publish GUI startup settings'}).click();
   await expect.poll(() => published).toContain('"port":19082');
   expect(published).toContain('"bind_address":"0.0.0.0"');
@@ -7178,148 +7316,479 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
   expect(published).toContain('"api_url":"https://127.0.0.1:56555"');
   expect(published).toContain('"ca_cert":"/run/gui/next-api-ca.pem"');
   expect(published).toContain('"api_token_file":"/run/credentials/gui.next-api-token"');
-  expect(published).toContain('"cli_endpoint":"[::1]:51000"');
+  expect(published).toContain('"cli_socket":"/run/smithproxy-cli-next.sock"');
   expect(published).toContain('"frontend":{"asset_root":"/srv/smithproxy-gui/assets"}');
   expect(published).toContain('"gateway":{"secret_file":"/run/credentials/gui.gateway.next",' +
-    '"previous_secret_file":"/run/credentials/gui.gateway.current"}');
+    '"previous_secret_file":"/run/credentials/gui.gateway.current"');
   expect(published).not.toContain('boot-token-value');
   await expect.poll(() => guiConfigurationReads).toBeGreaterThanOrEqual(2);
   await expect(gui).toContainText('127.0.0.1:19083/smithproxy-gui');
   await expect(gui).toContainText('/srv/smithproxy-gui/canonical-assets');
-  await expect(gui).toContainText('restart pending');
-  await expect(gui).toContainText('administrator changes activate immediately');
+  await expect(gui).toContainText('Restart pending');
+  await expect(gui).toContainText('differs from running');
 });
 
-test('creates the first gui.cfg before enabling administrator enrollment', async ({page}) => {
-  const revision = `sha256:${'2'.repeat(64)}`;
-  const archiveHash = `sha256:${'a'.repeat(64)}`;
-  let published = false;
-  await mockSystemApi(page, {
+test('reloads authoritative GUI configuration after a concurrent publication conflict', async ({page}) => {
+  const initialRevision = `sha256:${'2'.repeat(64)}`;
+  const currentRevision = `sha256:${'3'.repeat(64)}`;
+  const initialArchiveHash = `sha256:${'a'.repeat(64)}`;
+  const currentArchiveHash = `sha256:${'b'.repeat(64)}`;
+  let concurrent = false;
+  let archiveReads = 0;
+  let guiConfigurationReads = 0;
+  let publicationRequests = 0;
+  const state: MockState = {
     smithproxy: 'ready', configSaveReady: true,
-    configRevision: revision, savedConfigRevision: revision,
-    gatewayMode: 'standalone', gatewayAuthenticated: true,
-    gatewayAdministrator: 'bootstrap-admin', administratorsConfigured: false,
-  }, true);
-  await page.route('**/api/v1/config/archive', async route => route.fulfill({json: {
-    state: 'ready', content_hash: archiveHash, resources: [],
-  }}));
-  await page.route('**/api/v1/config/gui', async route => route.fulfill({json: published ? {
-    state: 'ready', schema_version: 1, restart_required: true, administrators: [],
-    active_backend: {bind_address: '127.0.0.1', port: 18082, base_path: '/'},
-    backend: {bind_address: '127.0.0.1', port: 18082, base_path: '/smithproxy-gui'},
-    frontend: null,
-    smithproxy: {
-      api_url: 'https://127.0.0.1:55555', ca_cert: '/run/smithproxy-gui/api-ca.pem',
-      api_token_file: '/run/credentials/smithproxy-gui.api-token',
-      cli_endpoint: '127.0.0.1:50000',
-    },
-    gateway: null,
-  } : {
-    state: 'absent', restart_required: true, administrators: [],
-    active_backend: {bind_address: '127.0.0.1', port: 18082, base_path: '/'},
-  }}));
-  await page.route('**/api/v1/config/gui/publish', async route => {
-    expect(route.request().headers()['x-smithproxy-expected-revision']).toBe(revision);
-    expect(route.request().headers()['x-smithproxy-archive-sha256']).toBe(archiveHash);
-    published = true;
+    configRevision: initialRevision, savedConfigRevision: initialRevision,
+  };
+  await mockSystemApi(page, state, true);
+  await page.route('**/api/v1/config/archive', async route => {
+    archiveReads += 1;
     await route.fulfill({json: {
-      state: 'written', content_hash: `sha256:${'b'.repeat(64)}`, restart_required: true,
+      state: 'ready', content_hash: concurrent ? currentArchiveHash : initialArchiveHash,
+      resources: [{path: 'gui.cfg', size: 512, executable: false}],
     }});
   });
+  await page.route('**/api/v1/config/gui', async route => {
+    guiConfigurationReads += 1;
+    await route.fulfill({json: {
+      state: 'ready', schema_version: 3, restart_required: concurrent,
+      active_backend: {bind_address: '127.0.0.1', port: 18082, base_path: '/smithproxy-gui'},
+      backend: {
+        bind_address: '127.0.0.1', port: concurrent ? 19083 : 18082,
+        base_path: '/smithproxy-gui',
+      },
+      frontend: null,
+      smithproxy: {
+        api_url: 'https://127.0.0.1:55555', ca_cert: '/run/gui/api-ca.pem',
+        api_token_file: '/run/credentials/gui.api-token', cli_socket: '/run/smithproxy-cli.sock',
+      },
+      gateway: null,
+    }});
+  });
+  await page.route('**/api/v1/config/gui/publish', async route => {
+    publicationRequests += 1;
+    expect(route.request().headers()['x-smithproxy-expected-revision']).toBe(initialRevision);
+    expect(route.request().headers()['x-smithproxy-archive-sha256']).toBe(initialArchiveHash);
+    concurrent = true;
+    state.configRevision = currentRevision;
+    state.savedConfigRevision = currentRevision;
+    await route.fulfill({status: 409, json: {error: {code: 'revision_conflict'}}});
+  });
+
   await page.goto('/');
   await page.getByRole('button', {name: 'System', exact: true}).click();
-  await page.getByRole('button', {name: 'Access & integrations', exact: true}).click();
+  await page.getByRole('button', {name: 'GUI service', exact: true}).click();
   const gui = page.getByRole('article').filter({
     has: page.getByRole('heading', {name: 'GUI service'}),
   });
-  await expect(gui.getByRole('button', {name: 'Add or rotate administrator'})).toBeDisabled();
-  await expect(gui.getByRole('button', {name: 'Add or rotate administrator'}))
-    .toHaveAttribute('title', /Create GUI startup settings before enrolling/i);
-  await gui.getByRole('button', {name: 'Configure GUI service'}).click();
-  await gui.getByRole('button', {name: 'Create GUI startup settings'}).click();
-  await expect.poll(() => published).toBe(true);
-  await expect(gui).toContainText('Configured');
-  await expect(gui.getByRole('button', {name: 'Add or rotate administrator'})).toBeEnabled();
+  await gui.getByRole('button', {name: 'Edit GUI startup settings'}).click();
+  await gui.getByLabel('Backend port').fill('20000');
+  const configFetchesBeforePublication = state.configFetches ?? 0;
+  await gui.getByRole('button', {name: 'Publish GUI startup settings'}).click();
+
+  await expect(gui.getByRole('alert')).toContainText(
+    'GUI startup configuration changed concurrently. Current state was reloaded',
+  );
+  await expect(gui.getByLabel('Backend port')).toHaveValue('20000');
+  await expect.poll(() => archiveReads).toBeGreaterThanOrEqual(2);
+  await expect.poll(() => guiConfigurationReads).toBeGreaterThanOrEqual(2);
+  await expect.poll(() => state.configFetches ?? 0).toBeGreaterThan(configFetchesBeforePublication);
+  expect(publicationRequests).toBe(1);
+
+  await gui.getByRole('button', {name: 'Cancel'}).click();
+  await expect(gui).toContainText('127.0.0.1:19083/smithproxy-gui');
+  await expect(gui).toContainText('Restart pending');
 });
 
-test('blocks initial enrollment until the core publication preflight is ready', async ({page}) => {
+test('keeps pending GUI startup activation visible in the global workflow', async ({page}) => {
+  const revision = `sha256:${'2'.repeat(64)}`;
+  await mockSystemApi(page, {
+    smithproxy: 'ready', configSaveReady: true,
+    configRevision: revision, savedConfigRevision: revision,
+  }, true);
+  await page.route('**/api/v1/config/gui', async route => route.fulfill({json: {
+    state: 'ready', schema_version: 3, restart_required: true,
+    active_backend: {bind_address: '127.0.0.1', port: 18082, base_path: '/smithproxy-gui'},
+    active_runtime: {
+      smithproxy_api_credential_configured: true,
+      smithproxy_api_credential_loaded: true,
+      previous_smithproxy_api_credential_loaded: false,
+      browser_gateway_credential_configured: false,
+      browser_gateway_credential_loaded: false,
+      previous_browser_gateway_credential_loaded: false,
+      cli_broker_configured: true,
+    },
+    backend: {bind_address: '127.0.0.1', port: 19083, base_path: '/smithproxy-gui'},
+    frontend: null,
+    smithproxy: {
+      api_url: 'https://127.0.0.1:55555', ca_cert: '/run/gui/api-ca.pem',
+      api_token_file: '/run/credentials/gui.api-token', cli_socket: '/run/smithproxy-cli.sock',
+    },
+    gateway: null,
+  }}));
+
+  await page.goto('/');
+  const activation = page.getByRole('button', {name: 'GUI restart pending'});
+  await expect(activation).toBeVisible();
+  await activation.click();
+  await expect(page.getByRole('heading', {name: 'System'})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'GUI service'}))
+    .toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('article').filter({
+    has: page.getByRole('heading', {name: 'GUI service'}),
+  })).toContainText('Restart pending');
+});
+
+test('submits system-account passwords for Core authentication', async ({page}) => {
   const state: MockState = {
     smithproxy: 'ready', gatewayMode: 'standalone', gatewayAuthenticated: false,
-    administratorsConfigured: false, initialEnrollmentReady: false,
   };
+  let loginRequest: {administrator: string; password: string} | undefined;
+  await page.route('**/api/v1/auth/login', async route => {
+    loginRequest = route.request().postDataJSON() as typeof loginRequest;
+    state.gatewayAuthenticated = true;
+    state.gatewayAdministrator = loginRequest?.administrator;
+    await route.fulfill({json: {administrator: loginRequest?.administrator}});
+  });
   await mockSystemApi(page, state);
   await page.goto('/');
 
-  await expect(page.getByRole('heading', {name: 'Administrator enrollment is not ready'}))
-    .toBeVisible();
-  await expect(page.getByLabel('Enrollment token')).toHaveCount(0);
-  await expect(page.getByText('Do not issue a one-time enrollment token yet.')).toBeVisible();
+  await page.getByLabel('Administrator').fill('pam-admin');
+  const signIn = page.getByRole('button', {name: 'Sign in'});
+  await expect(signIn).toBeEnabled();
+  await page.getByLabel('Password').fill('short-pam');
+  await expect(signIn).toBeEnabled();
+  await signIn.click();
 
-  state.initialEnrollmentReady = true;
-  await page.getByRole('button', {name: 'Retry readiness'}).click();
-  await expect(page.getByRole('heading', {name: 'Administrator enrollment'})).toBeVisible();
-  await expect(page.getByText('execute gui enrollment issue <administrator>')).toBeVisible();
-  await expect(page.getByLabel('Enrollment token')).toBeVisible();
+  await expect.poll(() => loginRequest).toEqual({
+    administrator: 'pam-admin', password: 'short-pam',
+  });
 });
 
-test('adds a standalone administrator with a single-use core enrollment capability', async ({page}) => {
+test('sets and confirms the required initial password before login', async ({page}) => {
+  const state: MockState = {
+    smithproxy: 'ready', gatewayMode: 'standalone', gatewayAuthenticated: false,
+  };
+  const loginRequests: Array<Record<string, string>> = [];
+  await page.route('**/api/v1/auth/login', async route => {
+    const request = route.request().postDataJSON() as Record<string, string>;
+    loginRequests.push(request);
+    if (loginRequests.length === 1) {
+      await route.fulfill({
+        status: 409,
+        json: {error: {code: 'auth.password_change_required'}},
+      });
+      return;
+    }
+    state.gatewayAuthenticated = true;
+    state.gatewayAdministrator = request.administrator;
+    await route.fulfill({json: {administrator: request.administrator}});
+  });
+  await mockSystemApi(page, state);
+  await page.goto('/');
+
+  await page.getByLabel('Administrator').fill('admin');
+  await page.getByRole('button', {name: 'Sign in'}).click();
+  await expect(page.getByText('Set an initial password before signing in.')).toBeVisible();
+
+  const submit = page.getByRole('button', {name: 'Set password and sign in'});
+  await page.getByLabel('New password', {exact: true}).fill('first-password');
+  await expect(submit).toBeDisabled();
+  await page.getByLabel('Confirm new password').fill('first-password');
+  await expect(submit).toBeEnabled();
+  await submit.click();
+
+  await expect.poll(() => loginRequests).toEqual([
+    {administrator: 'admin', password: ''},
+    {
+      administrator: 'admin', password: '',
+      newPassword: 'first-password', confirmPassword: 'first-password',
+    },
+  ]);
+});
+
+test('manages Core-owned administrators independently from GUI service settings', async ({page}) => {
   const revision = `sha256:${'2'.repeat(64)}`;
   const archiveHash = `sha256:${'a'.repeat(64)}`;
-  const token = 'e'.repeat(64);
-  let administrators = ['security-admin'];
-  let enrollmentRequest: Record<string, unknown> | undefined;
-  await mockSystemApi(page, {
+  let administrators = [
+    {name: 'security-admin', enabled: true, password_authentication: true,
+      authorized_keys: [] as string[]},
+    {name: 'operations-admin', enabled: true, password_authentication: true,
+      authorized_keys: [] as string[]},
+  ];
+  const mutations: Array<{path: string; body: unknown}> = [];
+  const state: MockState = {
     smithproxy: 'ready', configSaveReady: true,
     configRevision: revision, savedConfigRevision: revision,
     gatewayMode: 'standalone', gatewayAuthenticated: true,
-    gatewayAdministrator: 'security-admin', administratorsConfigured: true,
-  }, true);
-  await page.route('**/api/v1/config/archive', async route => route.fulfill({json: {
-    state: 'ready', content_hash: archiveHash,
-    resources: [{path: 'gui.cfg', size: 768, executable: false}],
-  }}));
+    gatewayAdministrator: 'security-admin',
+  };
+  await mockSystemApi(page, state, true);
+  await page.route('**/api/v1/auth/logout', async route => {
+    state.gatewayAuthenticated = false;
+    state.gatewayAdministrator = undefined;
+    await route.fulfill({json: {state: 'logged-out'}});
+  });
   await page.route('**/api/v1/config/gui', async route => route.fulfill({json: {
-    state: 'ready', schema_version: 2, restart_required: true, administrators,
+    state: 'ready', schema_version: 1, restart_required: true,
     backend: {bind_address: '127.0.0.1', port: 18082, base_path: '/'},
     smithproxy: null, gateway: null,
   }}));
-  await page.route('**/api/v1/auth/enroll', async route => {
-    enrollmentRequest = route.request().postDataJSON() as Record<string, unknown>;
-    administrators = [...administrators, 'operations-admin'];
-    await route.fulfill({json: {administrator: 'operations-admin', operation: 'created'}});
-  });
-  await page.route('**/api/v1/config/gui/administrators/remove', async route => {
-    const request = route.request().postDataJSON() as {administrator?: string};
-    expect(request).toEqual({administrator: 'operations-admin'});
-    administrators = administrators.filter(item => item !== 'operations-admin');
-    await route.fulfill({json: {administrator: 'operations-admin', operation: 'removed'}});
+  await page.route('**/api/v1/admin/administrators', async route => route.fulfill({json: {
+    state: 'ready', revision, content_hash: archiveHash,
+    restart_required: false,
+    authentication: {socket_enabled: true, socket_path: '/run/smithproxy/admin-auth.sock'},
+    administrators,
+  }}));
+  await page.route('**/api/v1/admin/administrators/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    const body = route.request().postDataJSON() as {
+      name: string; enabled?: boolean; authorized_keys?: string[];
+    };
+    mutations.push({path, body});
+    expect(route.request().headers()['x-smithproxy-expected-revision']).toBe(revision);
+    expect(route.request().headers()['x-smithproxy-archive-sha256']).toBe(archiveHash);
+    if (path.endsWith('/enabled')) {
+      administrators = administrators.map(item => item.name === body.name
+        ? {...item, enabled: body.enabled ?? item.enabled} : item);
+      await route.fulfill({json: {
+        state: 'enabled_changed', administrator: body.name, changed: true,
+        revision, content_hash: archiveHash, restart_required: false,
+      }});
+      return;
+    }
+    if (path.endsWith('/authorized-keys')) {
+      administrators = administrators.map(item => item.name === body.name
+        ? {...item, authorized_keys: body.authorized_keys ?? item.authorized_keys} : item);
+      await route.fulfill({json: {
+        state: 'authorized_keys_changed', administrator: body.name, changed: true,
+        revision, content_hash: archiveHash, restart_required: false,
+      }});
+      return;
+    }
+    if (path.endsWith('/password-authentication')) {
+      administrators = administrators.map(item => item.name === body.name
+        ? {...item, password_authentication: body.enabled ?? item.password_authentication} : item);
+      await route.fulfill({json: {
+        state: 'password_authentication_changed', administrator: body.name, changed: true,
+        revision, content_hash: archiveHash, restart_required: false,
+      }});
+      return;
+    }
+    if (path.endsWith('/remove')) {
+      administrators = administrators.filter(item => item.name !== body.name);
+      await route.fulfill({json: {
+        state: 'removed', administrator: body.name, changed: true,
+        revision, content_hash: archiveHash, restart_required: false,
+      }});
+      return;
+    }
+    if (path.endsWith('/password')) {
+      await route.fulfill({json: {
+        state: 'password_changed', administrator: body.name, changed: true,
+        revision, content_hash: archiveHash, restart_required: false,
+      }});
+      return;
+    }
+    await route.fulfill({status: 404, body: '{}'});
   });
 
   await page.goto('/');
   await page.getByRole('button', {name: 'System', exact: true}).click();
-  await page.getByRole('button', {name: 'Access & integrations', exact: true}).click();
-  const gui = page.getByRole('article').filter({
-    has: page.getByRole('heading', {name: 'GUI service'}),
+  await page.getByRole('button', {name: 'Administrators', exact: true}).click();
+  const card = page.getByRole('article').filter({
+    has: page.getByRole('heading', {name: 'Administrators'}),
   });
-  await expect(gui).toContainText('security-admin');
-  await gui.getByRole('button', {name: 'Add or rotate administrator'}).click();
-  await gui.getByLabel('Single-use CLI enrollment token').fill(token);
-  await gui.getByLabel('New administrator password').fill('another strong administrator password');
-  await gui.getByLabel('Confirm password').fill('another strong administrator password');
-  await gui.locator('form').getByRole('button', {name: 'Add or rotate administrator'}).click();
+  await expect(card).toContainText('Core-owned management identities from admin.cfg');
+  await expect(card).toContainText(
+    'Adding an administrator is authorized by your current signed-in session.',
+  );
+  await expect(card.getByRole('button', {name: 'Add administrator'})).toBeVisible();
+  await card.getByRole('button', {name: 'Add administrator'}).click();
+  await expect(card.getByText(/Use 1 to 64 letters, digits/)).toBeVisible();
+  await expect(card.getByText(/Passwords require 14 to 1024 characters/)).toBeVisible();
+  await card.getByRole('button', {name: 'Cancel'}).click();
+  await expect(card).toContainText('security-admin');
+  await expect(card.getByRole('button', {name: 'Disable security-admin'})).toBeDisabled();
+  await expect(card.getByRole('button', {name: 'Remove security-admin'})).toBeDisabled();
+  await expect(card).toContainText('current session · protected from lockout');
+  await card.getByRole('button', {name: 'Edit SSH keys for operations-admin'}).click();
+  await card.getByLabel('SSH authorized keys').fill(
+    'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMSbCxvjqfJdrGJXrJ7rAF/rLnd6PhPkzxGfYOwPp2D/ operations@host',
+  );
+  await card.getByRole('button', {name: 'Save SSH keys'}).click();
+  await expect.poll(() => mutations.at(-1)).toEqual({
+    path: '/api/v1/admin/administrators/authorized-keys',
+    body: {name: 'operations-admin', authorized_keys: [
+      'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMSbCxvjqfJdrGJXrJ7rAF/rLnd6PhPkzxGfYOwPp2D/ operations@host',
+    ]},
+  });
+  await card.getByRole('button', {name: 'Disable password login for operations-admin'}).click();
+  await card.getByRole('button', {name: 'Confirm disable password login for operations-admin'}).click();
+  await expect.poll(() => mutations.at(-1)).toEqual({
+    path: '/api/v1/admin/administrators/password-authentication',
+    body: {name: 'operations-admin', enabled: false},
+  });
+  await expect(card).toContainText('key-only login');
+  await card.getByRole('button', {name: 'Disable operations-admin'}).click();
+  await card.getByRole('button', {name: 'Confirm disable operations-admin'}).click();
+  await expect.poll(() => mutations.at(-1)).toEqual({
+    path: '/api/v1/admin/administrators/enabled',
+    body: {name: 'operations-admin', enabled: false},
+  });
+  await expect(card).toContainText('disabled');
+  await card.getByRole('button', {name: 'Remove operations-admin'}).click();
+  await card.getByRole('button', {name: 'Confirm remove operations-admin'}).click();
+  await expect.poll(() => mutations.at(-1)).toEqual({
+    path: '/api/v1/admin/administrators/remove',
+    body: {name: 'operations-admin'},
+  });
+  await expect(card.getByRole('list', {name: 'Configured administrators'}))
+    .not.toContainText('operations-admin');
 
-  await expect.poll(() => enrollmentRequest).toEqual({
-    token, password: 'another strong administrator password',
+  await card.getByRole('button', {name: 'Change password for security-admin'}).click();
+  await card.getByLabel('New password').fill('replacement-security-password');
+  await card.getByLabel('Confirm password').fill('different-security-password');
+  await expect(card.getByRole('alert')).toContainText('Passwords do not match.');
+  await expect(card.getByRole('button', {name: 'Change password'})).toBeDisabled();
+  await card.getByLabel('Confirm password').fill('replacement-security-password');
+  await card.getByRole('button', {name: 'Change password'}).click();
+  await expect.poll(() => mutations.at(-1)).toEqual({
+    path: '/api/v1/admin/administrators/password',
+    body: {name: 'security-admin', password: 'replacement-security-password'},
   });
-  await expect(gui).toContainText('security-admin');
-  await expect(gui).toContainText('operations-admin');
-  await expect(gui.locator('.metrics-message.success')).toContainText('is available now');
-  await gui.getByRole('button', {name: 'Remove operations-admin'}).click();
-  await gui.getByRole('button', {name: 'Confirm remove operations-admin'}).click();
-  await expect(gui.locator('.administrator-list')).not.toContainText('operations-admin');
-  await expect(gui.locator('.metrics-message.success')).toContainText('was removed from gui.cfg');
-  await expect(gui.locator('.metrics-message.success')).toContainText('Existing sessions were revoked');
-  await expect(gui.getByRole('button', {name: /Remove security-admin/u})).toHaveCount(0);
+  await expect(page.getByRole('heading', {name: 'Administrator login'})).toBeVisible();
+  await expect(page.getByRole('status'))
+    .toContainText('Password changed. Sign in again with the new password.');
+});
+
+test('protects the final enabled administrator in gateway mode', async ({page}) => {
+  const revision = `sha256:${'2'.repeat(64)}`;
+  const archiveHash = `sha256:${'a'.repeat(64)}`;
+  const state: MockState = {
+    smithproxy: 'ready', gatewayMode: 'gateway', gatewayAuthenticated: true,
+  };
+  await mockSystemApi(page, state, true);
+  await page.route('**/api/v1/admin/administrators', async route => route.fulfill({json: {
+    state: 'ready', revision, content_hash: archiveHash,
+    restart_required: false,
+    authentication: {socket_enabled: true, socket_path: '/run/smithproxy/admin-auth.sock'},
+    administrators: [{name: 'security-admin', enabled: true,
+      password_authentication: true, authorized_keys: []}],
+  }}));
+
+  await page.goto('/');
+  await page.getByRole('button', {name: 'System', exact: true}).click();
+  await page.getByRole('button', {name: 'Administrators', exact: true}).click();
+
+  const card = page.getByRole('article').filter({
+    has: page.getByRole('heading', {name: 'Administrators'}),
+  });
+  await expect(card).toContainText('final enabled identity · protected from lockout');
+  await expect(card.getByRole('button', {name: 'Disable security-admin'})).toBeDisabled();
+  await expect(card.getByRole('button', {name: 'Disable security-admin'})).toHaveAttribute(
+    'title', 'Create or enable another administrator before changing the final enabled account.',
+  );
+  await expect(card.getByRole('button', {name: 'Remove security-admin'})).toBeDisabled();
+});
+
+test('keeps administrator management independent from configuration read access', async ({page}) => {
+  const revision = `sha256:${'2'.repeat(64)}`;
+  const archiveHash = `sha256:${'a'.repeat(64)}`;
+  const state: MockState = {
+    smithproxy: 'ready', gatewayMode: 'standalone', gatewayAuthenticated: true,
+    gatewayAdministrator: 'security-admin',
+  };
+  let createdAdministrator: {name: string; password: string} | undefined;
+  await mockSystemApi(page, state, false);
+  await page.route('**/api/v1/admin/administrators', async route => route.fulfill({json: {
+    state: 'ready', revision, content_hash: archiveHash,
+    restart_required: false,
+    authentication: {socket_enabled: true, socket_path: '/run/smithproxy/admin-auth.sock'},
+    administrators: [
+      {name: 'security-admin', enabled: true,
+        password_authentication: true, authorized_keys: []},
+      {name: 'operations-admin', enabled: true,
+        password_authentication: true, authorized_keys: []},
+    ],
+  }}));
+  await page.route('**/api/v1/admin/administrators/create', async route => {
+    createdAdministrator = route.request().postDataJSON() as typeof createdAdministrator;
+    await route.fulfill({json: {
+      state: 'created', administrator: createdAdministrator?.name, changed: true,
+      revision, content_hash: archiveHash, restart_required: false,
+    }});
+  });
+
+  await page.goto('/');
+  await page.getByRole('button', {name: 'System', exact: true}).click();
+  await page.getByRole('button', {name: 'Administrators', exact: true}).click();
+
+  const card = page.getByRole('article').filter({
+    has: page.getByRole('heading', {name: 'Administrators'}),
+  });
+  await expect(card).toContainText('operations-admin');
+  await expect(card.getByRole('button', {name: 'Add administrator'})).toBeEnabled();
+  await card.getByRole('button', {name: 'Add administrator'}).click();
+  await card.getByLabel('Administrator name').fill('audit-admin');
+  await card.getByLabel('Password', {exact: true}).fill('audit-password-1234');
+  await card.getByLabel('Confirm password').fill('audit-password-1234');
+  await card.getByRole('button', {name: 'Create administrator'}).click();
+  await expect.poll(() => createdAdministrator).toEqual({
+    name: 'audit-admin', password: 'audit-password-1234',
+  });
+});
+
+test('reloads administrator inventory after a concurrent mutation conflict', async ({page}) => {
+  const initialRevision = `sha256:${'2'.repeat(64)}`;
+  const currentRevision = `sha256:${'3'.repeat(64)}`;
+  const archiveHash = `sha256:${'a'.repeat(64)}`;
+  let inventoryReads = 0;
+  let mutationRequests = 0;
+  const state: MockState = {
+    smithproxy: 'ready', configSaveReady: true,
+    configRevision: initialRevision, savedConfigRevision: initialRevision,
+    gatewayMode: 'standalone', gatewayAuthenticated: true,
+    gatewayAdministrator: 'security-admin',
+  };
+  await mockSystemApi(page, state, true);
+  await page.route('**/api/v1/admin/administrators', async route => {
+    inventoryReads += 1;
+    const concurrent = inventoryReads > 1;
+    await route.fulfill({json: {
+      state: 'ready', revision: concurrent ? currentRevision : initialRevision,
+      content_hash: archiveHash, restart_required: false,
+      authentication: {socket_enabled: true, socket_path: '/run/smithproxy/admin-auth.sock'},
+      administrators: [
+        {name: 'security-admin', enabled: true,
+          password_authentication: true, authorized_keys: []},
+        {name: 'operations-admin', enabled: !concurrent,
+          password_authentication: true, authorized_keys: []},
+      ],
+    }});
+  });
+  await page.route('**/api/v1/admin/administrators/**', async route => {
+    mutationRequests += 1;
+    await route.fulfill({status: 409, json: {error: {code: 'revision_conflict'}}});
+  });
+
+  await page.goto('/');
+  await page.getByRole('button', {name: 'System', exact: true}).click();
+  await page.getByRole('button', {name: 'Administrators', exact: true}).click();
+  const card = page.getByRole('article').filter({
+    has: page.getByRole('heading', {name: 'Administrators'}),
+  });
+  await card.getByRole('button', {name: 'Disable operations-admin'}).click();
+  await card.getByRole('button', {name: 'Confirm disable operations-admin'}).click();
+
+  await expect(card.getByRole('alert')).toContainText(
+    'Administrator configuration changed concurrently. Current state was reloaded',
+  );
+  await expect(card.getByRole('listitem').filter({hasText: 'operations-admin'}))
+    .toContainText('Disabled');
+  await expect.poll(() => inventoryReads).toBe(2);
+  expect(mutationRequests).toBe(1);
 });
 
 test('exposes network, object, and system vertical slices', async ({page}) => {
@@ -7452,8 +7921,8 @@ test('exposes network, object, and system vertical slices', async ({page}) => {
   await expect(page.getByText('User identity unavailable.', {exact: true})).toBeVisible();
 
   await page.getByRole('button', {name: 'System', exact: true}).click();
-  await page.getByRole('button', {name: 'Access & integrations', exact: true}).click();
-  await expect(page.getByRole('heading', {name: 'Access & integrations'})).toBeVisible();
+  await page.getByRole('button', {name: 'Operations', exact: true}).click();
+  await expect(page.getByRole('heading', {level: 2, name: 'Operations', exact: true})).toBeVisible();
   await expect(page.getByRole('button', {name: 'Download diagnostics'})).toBeHidden();
   await page.getByRole('heading', {name: 'Management diagnostics'}).click();
   await expect(page.getByRole('button', {name: 'Download diagnostics'})).toBeVisible();
@@ -7518,9 +7987,11 @@ test('exposes network, object, and system vertical slices', async ({page}) => {
   const capturePosture = page.getByRole('article').filter({has: page.getByRole('heading', {name: 'Capture posture'})});
   await expect(capturePosture).toBeVisible();
   await expect(capturePosture.getByText('pcap_single / 1024 MiB')).toBeVisible();
-  await page.getByRole('button', {name: 'Access & integrations', exact: true}).click();
-  await expect(page.getByText('Management access, webhook integrations, background operations, and diagnostics')).toBeVisible();
+  await page.getByRole('button', {name: 'Administrators', exact: true}).click();
+  await expect(page.getByText('Manage identities and authenticated access to Smithproxy')).toBeVisible();
   await expect(page.getByRole('heading', {name: 'Management access'})).toBeVisible();
+  await page.getByRole('button', {name: 'Integrations', exact: true}).click();
+  await expect(page.getByText('Configure external management and enrichment services')).toBeVisible();
   await expect(page.getByRole('heading', {name: 'Webhook posture'})).toBeVisible();
   await page.getByRole('button', {name: 'Startup & backups', exact: true}).click();
   await expect(page.getByText('Save, download, validate, and restore the startup configuration')).toBeVisible();
@@ -7621,7 +8092,7 @@ test('organizes operational surfaces into focused administrator views', async ({
   await expect(appearance).toContainText('controlled by the host management interface');
   await expect(appearance.getByRole('term')).toHaveCount(0);
   await expect(page.getByRole('heading', {name: 'Background operations'})).toHaveCount(0);
-  await page.getByRole('button', {name: 'Access & integrations', exact: true}).click();
+  await page.getByRole('button', {name: 'Operations', exact: true}).click();
   await expect(page.getByRole('heading', {name: 'Background operations'})).toBeVisible();
   const diagnostics = page.locator('details.management-diagnostics');
   await expect(page.getByRole('heading', {name: 'Augment overlays'})).toHaveCount(0);
@@ -7693,7 +8164,7 @@ test('projects pending listener settings into Network and opens their real edito
   await expect(editor.getByLabel('Require SOCKS authentication')).toHaveValue('true');
 });
 
-test('edits the complete Networkd policy while identifying restart-scoped fields', async ({page}) => {
+test('edits the complete Networkd configuration through one controlled draft', async ({page}) => {
   const state: MockState = {
     smithproxy: 'ready', commitReady: true, draftMutationBatches: [],
   };
@@ -7704,25 +8175,35 @@ test('edits the complete Networkd policy while identifying restart-scoped fields
 
   const summary = page.getByRole('region', {name: 'Network interception'});
   await expect(summary).toContainText('smithproxy_networkd');
+  await expect(summary.getByRole('row', {name: /Plain TCP ports/u})).toContainText('All');
+  await expect(summary.getByRole('row', {name: /^TLS ports/u})).toContainText('443');
+  await expect(summary.getByRole('row', {name: /Tenant ranges/u})).toContainText('10.0.0.0/8');
+  await expect(summary.getByRole('table', {name: 'Effective interception bypass rules'}))
+    .toContainText('10.0.0.0/8');
   await expect(summary.getByRole('row', {name: /Current interface match/u})).toContainText('lan0');
   await expect(summary.getByRole('row', {name: /Current interface match/u})).not.toContainText('wan0');
   await summary.getByRole('button', {name: 'Edit interception'}).click();
   const editor = page.getByRole('dialog', {name: 'Edit Network interception'});
-  await expect(editor.getByText(/activate only after a controlled restart/i)).toBeVisible();
-  await editor.getByLabel('Table name').fill('smithproxy_lab3');
-  await editor.getByLabel('Control socket override').fill('');
-  await expect(editor.getByText(/restore Networkd's tenant-derived default/i)).toBeVisible();
-  await editor.getByLabel('Tenant index').fill('4');
-  const tenantRanges = editor.getByRole('group', {name: 'Tenant ranges'});
-  await tenantRanges.getByRole('textbox').fill('10.4.0.0/99');
+  await expect(editor.locator('.scope-note').filter({hasText: 'controlled Networkd restart'})).toBeVisible();
+  await editor.getByLabel('Table name').fill('edge-networkd');
   await editor.getByRole('button', {name: 'Save to draft'}).click();
-
-  await expect(editor.getByText('Tenant range 1 must be an IPv4 or IPv6 network with a prefix length.')).toBeVisible();
-  await expect(tenantRanges.getByRole('textbox')).toBeFocused();
+  await expect(editor.getByText(/letters, numbers, or underscores/u)).toBeVisible();
   await expect.poll(() => state.draftMutationBatches).toHaveLength(0);
-  await tenantRanges.getByRole('textbox').fill('10.4.0.0/16');
+  await editor.getByLabel('Table name').fill('edge_networkd');
+  await editor.getByLabel('Control socket override').fill('relative.sock');
+  await editor.getByRole('button', {name: 'Save to draft'}).click();
+  await expect(editor.getByText(/must be empty or an absolute path/u)).toBeVisible();
+  await expect.poll(() => state.draftMutationBatches).toHaveLength(0);
+  await editor.getByLabel('Control socket override').fill('/run/smithproxy-networkd/edge.sock');
+  await editor.getByLabel('Tenant index').fill('7');
+  const tenantRanges = editor.getByRole('group', {name: 'Tenant ranges'});
+  await tenantRanges.getByRole('textbox').first().fill('not-a-network');
+  await editor.getByRole('button', {name: 'Save to draft'}).click();
+  await expect(editor.getByText(/must be an IPv4 or IPv6 network in CIDR notation/u)).toBeVisible();
+  await expect.poll(() => state.draftMutationBatches).toHaveLength(0);
+  await tenantRanges.getByRole('textbox').first().fill('10.7.0.0/16');
   await tenantRanges.getByRole('button', {name: 'Add tenant range'}).click();
-  await tenantRanges.getByRole('textbox').nth(1).fill('2001:db8:4::/48');
+  await tenantRanges.getByRole('textbox').nth(1).fill('2001:db8:7::/48');
   await editor.getByRole('button', {name: 'Default routes (+)', exact: true}).click();
   const interfaces = editor.getByRole('group', {name: 'Interface selectors'});
   await expect(interfaces.getByRole('textbox')).toHaveValue('+');
@@ -7759,16 +8240,78 @@ test('edits the complete Networkd policy while identifying restart-scoped fields
 
   await expect.poll(() => state.draftMutationBatches).toHaveLength(1);
   expect(state.draftMutationBatches![0]).toEqual(expect.arrayContaining([
-    {path: 'networking.table', value: 'smithproxy_lab3'},
-    {path: 'networking.control_socket', value: ''},
+    {path: 'networking.table', value: 'edge_networkd'},
+    {path: 'networking.control_socket', value: '/run/smithproxy-networkd/edge.sock'},
+    {path: 'networking.tenant_index', value: 7},
+    {path: 'networking.tenant_ranges', value: ['10.7.0.0/16', '2001:db8:7::/48']},
     {path: 'networking.placement', value: 'after'},
     {path: 'networking.interfaces', value: ['lan0', 'wan0']},
-    {path: 'networking.tenant_index', value: 4},
-    {path: 'networking.tenant_ranges', value: ['10.4.0.0/16', '2001:db8:4::/48']},
     {path: 'networking.tcp_ports', value: [80, 8080]},
     {path: 'networking.routing_table', value: 1000},
     {path: 'networking.bypass.[0].port', value: 8443},
   ]));
+  await expect(summary.getByRole('row', {name: /Firewall table/u})).toContainText(
+    'after existing rules',
+  );
+  await expect(summary.getByRole('row', {name: /Interface scope/u})).toContainText('lan0, wan0');
+  await expect(summary.getByRole('row', {name: /Plain TCP ports/u})).toContainText('All');
+  await expect(summary.getByRole('table', {name: 'Effective interception bypass rules'}))
+    .toContainText('8443');
+});
+
+test('shows pending numeric Networkd lists when the persistent lists are empty', async ({page}) => {
+  await mockSystemApi(page, {
+    smithproxy: 'ready',
+    emptyNetworkingPortLists: true,
+    initialDraftChanges: [{path: 'networking.dtls_ports', value: [4444]}],
+  }, true, false);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Network', exact: true}).click();
+  await page.getByRole('button', {name: 'Interception', exact: true}).click();
+
+  const summary = page.getByRole('region', {name: 'Network interception'});
+  await expect(summary.getByRole('row', {name: /^DTLS ports/u})).toContainText('4444');
+  await summary.getByRole('button', {name: 'Edit interception'}).click();
+
+  const editor = page.getByRole('dialog', {name: 'Edit Network interception'});
+  const dtlsPorts = editor.getByRole('group', {name: 'DTLS ports'});
+  await expect(dtlsPorts.getByRole('textbox')).toHaveValue('4444');
+  await expect(dtlsPorts.getByRole('textbox')).toHaveAttribute('readonly', '');
+  await expect(dtlsPorts.getByText('None configured')).toHaveCount(0);
+});
+
+test('keeps scalar Networkd edits independent from a pending bypass deletion', async ({page}) => {
+  const state: MockState = {
+    smithproxy: 'ready', commitReady: true, draftMutationBatches: [],
+    structuralCollections: ['networking.bypass'], structuralMutationRequests: [],
+    configRevision: `sha256:${'1'.repeat(64)}`,
+  };
+  await mockSystemApi(page, state, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Network', exact: true}).click();
+  await page.getByRole('button', {name: 'Interception', exact: true}).click();
+
+  const summary = page.getByRole('region', {name: 'Network interception'});
+  await summary.getByRole('button', {name: 'Edit interception'}).click();
+  const editor = page.getByRole('dialog', {name: 'Edit Network interception'});
+  await editor.getByRole('button', {name: 'Delete', exact: true}).click();
+  await editor.getByRole('button', {name: 'Confirm delete', exact: true}).click();
+
+  await expect.poll(() => state.structuralMutationRequests?.length).toBe(1);
+  expect(state.structuralMutationRequests![0]!.operation).toMatchObject({
+    op: 'delete', collection: 'networking.bypass', entity_id: 'network-bypass-0',
+  });
+  await expect(editor.locator('#networking-bypass-0-source')).toHaveCount(0);
+  await expect(editor.getByText('No interception bypass rules are configured.')).toBeVisible();
+
+  await editor.getByLabel('Routing priority').fill('9000');
+  await editor.getByRole('button', {name: 'Save to draft'}).click();
+  await expect.poll(() => state.draftMutationBatches?.length).toBe(1);
+  expect(state.draftMutationBatches![0]).toContainEqual({
+    path: 'networking.routing_priority', value: 9000,
+  });
+  expect(state.draftMutationBatches![0]!.some(change =>
+    change.path.startsWith('networking.bypass.'))).toBe(false);
 });
 
 test('materializes absent nested settings groups through editable defaults', async ({page}) => {
@@ -7791,7 +8334,7 @@ test('materializes absent nested settings groups through editable defaults', asy
     'cli, tuning, http_api, webhook',
   );
   await expect(editor.getByLabel('Plaintext port')).not.toHaveAttribute('readonly', '');
-  await expect(editor.getByLabel('CLI port', {exact: true})).not.toHaveAttribute('readonly', '');
+  await expect(editor.getByLabel('SSH port', {exact: true})).not.toHaveAttribute('readonly', '');
   await expect(editor.getByLabel('Initial host buffer (bytes)')).not.toHaveAttribute('readonly', '');
   await expect(editor.getByLabel('API port')).not.toHaveAttribute('readonly', '');
   const apiKeys = editor.getByRole('group', {name: 'HTTP API keys'});
@@ -7799,14 +8342,14 @@ test('materializes absent nested settings groups through editable defaults', asy
   await expect(editor.getByLabel('Webhook', {exact: true})).toBeEnabled();
 
   await editor.getByLabel('Policy failure').selectOption('true');
-  await editor.getByLabel('CLI port', {exact: true}).fill('50001');
+  await editor.getByLabel('SSH port', {exact: true}).fill('2201');
   await apiKeys.getByLabel('HTTP API key value 1', {exact: true}).fill('first-administrator-key');
   await editor.getByLabel('Webhook', {exact: true}).selectOption('true');
   await editor.getByRole('button', {name: 'Save to draft'}).click();
   await expect.poll(() => state.draftMutationBatches?.length).toBe(1);
   expect(state.draftMutationBatches![0]).toEqual(expect.arrayContaining([
     {path: 'settings.policy_fail_open', value: true},
-    {path: 'settings.cli.port', value: 50001},
+    {path: 'settings.cli.ssh.port', value: 2201},
     {path: 'settings.http_api.keys', value: ['first-administrator-key']},
     {path: 'settings.webhook.enabled', value: true},
   ]));
@@ -7883,6 +8426,10 @@ test('shows and saves the complete typed system and capture configuration', asyn
   });
   await trafficCard.getByRole('button', {name: 'Open traffic settings'}).click();
   const settingsEditor = page.getByRole('dialog', {name: 'Edit System settings'});
+  const sectionNavigation = settingsEditor.getByRole('navigation', {name: 'System settings sections'});
+  await expect(sectionNavigation).toBeVisible();
+  await sectionNavigation.getByRole('button', {name: 'Management API'}).click();
+  await expect(settingsEditor.getByRole('group', {name: 'Management API'})).toBeInViewport();
   for (const group of [
     'Traffic admission', 'Worker capacity', 'Listener endpoints', 'Logging and payloads',
     'Local administration', 'Name resolution', 'Certificate resources', 'Supporting resources',
@@ -7892,14 +8439,16 @@ test('shows and saves the complete typed system and capture configuration', asyn
   }
   const diagnostics = settingsEditor.locator('details.editor-group').filter({hasText: 'Developer diagnostics'});
   await expect(diagnostics).not.toHaveAttribute('open', '');
-  await diagnostics.locator('summary').click();
+  await sectionNavigation.getByRole('button', {name: 'Diagnostics'}).click();
+  await expect(diagnostics).toHaveAttribute('open', '');
+  await expect(diagnostics).toBeInViewport();
   await expect(settingsEditor.getByLabel('Socket event logging')).toBeVisible();
   await expect(settingsEditor.getByLabel('Plaintext port')).toHaveAttribute('min', '1024');
   await expect(settingsEditor.getByLabel('QUIC port')).toHaveAttribute('min', '1');
   await expect(settingsEditor.getByLabel('Log level', {exact: true})).toHaveAttribute('max', '8');
   await expect(settingsEditor.getByLabel('Syslog facility')).toHaveAttribute('max', '32');
   await expect(settingsEditor.getByLabel('Syslog level')).toHaveAttribute('max', '8');
-  await expect(settingsEditor.getByLabel('CLI port', {exact: true})).toHaveAttribute('min', '1024');
+  await expect(settingsEditor.getByLabel('SSH port', {exact: true})).toHaveAttribute('min', '1');
   await expect(settingsEditor.getByLabel('API port')).toHaveAttribute('min', '1024');
   await expect(settingsEditor.getByLabel('API port')).toHaveAttribute('max', '65535');
   await expect(settingsEditor.getByLabel('OCSP status TTL (seconds)')).not.toHaveAttribute('readonly', '');
@@ -7946,7 +8495,7 @@ test('shows and saves the complete typed system and capture configuration', asyn
   await settingsEditor.getByLabel('API bind interface').fill('private-api0');
   await settingsEditor.getByLabel('Socket event logging').selectOption('true');
   await settingsEditor.getByLabel('Log level', {exact: true}).fill('7');
-  await settingsEditor.getByLabel('CLI port', {exact: true}).fill('50001');
+  await settingsEditor.getByLabel('SSH port', {exact: true}).fill('50001');
   await settingsEditor.getByLabel('Thread-pool task logging').selectOption('true');
   await settingsEditor.getByLabel('SOCKS IP-version mixing').selectOption('false');
   await settingsEditor.getByLabel('SOCKS prefer IPv6').selectOption('true');
@@ -8035,11 +8584,12 @@ test('shows and saves the complete typed system and capture configuration', asyn
   await expect(debugCard.getByText('Socket eventsEnabled')).toBeHidden();
   await debugCard.getByText('Debug logging', {exact: true}).click();
   await expect(debugCard).toContainText('Socket eventsEnabled');
-  await page.getByRole('button', {name: 'Access & integrations', exact: true}).click();
+  await page.getByRole('button', {name: 'Administrators', exact: true}).click();
   const apiPosture = page.getByRole('article').filter({
     has: page.getByRole('heading', {name: 'Management access'}),
   });
   await expect(apiPosture).toContainText('Port 55580 · 900s token TTL');
+  await page.getByRole('button', {name: 'Integrations', exact: true}).click();
   const webhookPosture = page.getByRole('article').filter({
     has: page.getByRole('heading', {name: 'Webhook posture'}),
   });
@@ -8055,7 +8605,7 @@ test('shows and saves the complete typed system and capture configuration', asyn
   await expect(captureEditor.getByRole('group', {name: 'Packet processing'})).toBeVisible();
   await expect(captureEditor.getByLabel('Tunnel type')).toHaveValue('gre');
   await expect(captureEditor.getByLabel('Local quota (MiB)'))
-    .toHaveAttribute('max', String(Number.MAX_SAFE_INTEGER));
+    .toHaveAttribute('max', '8796093022207');
   await captureEditor.getByLabel('Local capture').selectOption('true');
   await captureEditor.getByLabel('Local format').selectOption('smcap');
   await captureEditor.getByLabel('Tunnel TTL').fill('256');
@@ -8096,7 +8646,7 @@ test('shows and saves the complete typed system and capture configuration', asyn
   await expect(changes).toContainText('settings.socks.proxy_authorization');
   await expect(changes).toContainText('settings.http_connect.proxy_authorization');
   await expect(changes).toContainText('settings.log_level');
-  await expect(changes).toContainText('settings.cli.port');
+  await expect(changes).toContainText('settings.cli.ssh.port');
   await expect(changes).toContainText('settings.nameservers');
   await expect(changes).toContainText('settings.udp_quick_ports');
   await expect(changes).toContainText('settings.http_api.allowed_ips');

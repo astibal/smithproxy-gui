@@ -90,7 +90,6 @@ without the endpoint remain readable but cannot produce a revision-bound draft.
 
 ```text
 GET /api/v1/auth/session
-POST /api/v1/auth/enroll
 POST /api/v1/auth/login
 POST /api/v1/auth/logout
 GET /api/v1/config/snapshot
@@ -108,14 +107,13 @@ returned addresses and never mutates the configuration. The result is an
 operator aid only; Smithproxy may observe different DNS data at runtime.
 
 The session endpoint reports gateway or standalone mode, authentication state,
-the current standalone administrator name, whether any administrator is active,
-and whether every prerequisite for initial enrollment is currently available.
-The readiness bit contains no resource path, revision, hash, or credential.
-Enrollment consumes a ten-minute CLI token in Smithproxy only after this
-preflight succeeds and publishes only a salted scrypt verifier to `gui.cfg`.
-The verifier becomes active immediately; every older session for that identity
-is revoked, while initial enrollment and self-rotation issue one eight-hour HttpOnly replacement session. Login verifies the active verifier
-under a global derivation rate limit; logout revokes the session immediately.
+and the current standalone administrator name. Login verifies the Core-owned
+credential under the Core derivation rate limit and issues one eight-hour
+HttpOnly GUI session backed by the new Core session. Logout revokes the session
+immediately. When Core requires an initial password, login returns a dedicated
+conflict state; the browser confirms a non-empty password and the GUI forwards
+it through Core's one-time initialization transaction before issuing a session.
+The GUI never serializes password verifiers.
 The snapshot endpoint requires either this session or the
 trusted gateway handoff described in `SECURITY.md`; missing or invalid
 credentials return HTTP 401. The response contains a bounded and validated
@@ -277,7 +275,13 @@ Native CFtar administration is exposed through the same authenticated management
 ```http
 GET  /api/v1/config/gui
 POST /api/v1/config/gui/publish
-POST /api/v1/config/gui/administrators/remove
+GET  /api/v1/admin/administrators
+POST /api/v1/admin/administrators/create
+POST /api/v1/admin/administrators/password
+POST /api/v1/admin/administrators/enabled
+POST /api/v1/admin/administrators/authorized-keys
+POST /api/v1/admin/administrators/password-authentication
+POST /api/v1/admin/administrators/remove
 GET  /api/v1/config/archive
 GET  /api/v1/config/archive/download?version=current|previous
 GET  /api/v1/config/archive/resource?path=...
@@ -288,22 +292,19 @@ POST /api/v1/config/archive/resource/delete?path=...
 ```
 
 `GET /api/v1/config/gui` parses the saved `gui.cfg` resource into bounded,
-typed boot settings and administrator names; password verifiers never cross the
-browser boundary. It reports the active listener separately and exposes only
+typed service boot settings. It reports the active listener separately and exposes only
 boolean loaded/configured states for the current process's API, gateway, and CLI
 boot integrations. Credential contents never cross this boundary. This allows
 the GUI to distinguish saved startup settings from the endpoint and credentials
 serving the current process. An optional schema-version-three frontend group selects an absolute
 asset root; omission retains the executable's packaged asset directory. The
-typed publish endpoint merges edited boot settings with
-the opaque current administrator verifiers inside GUI core, validates the
-complete replacement, and publishes it through Smithproxy's resource
+typed publish endpoint validates the complete service-bootstrap replacement and
+publishes it through Smithproxy's resource
 API with the same revision and archive-hash preconditions. The GUI process
-never opens CFtar for writing. If the resource is absent, the same endpoint
-creates the first bounded bootstrap configuration with no administrator
-identities; a privilege-15 CLI enrollment token can add the first persistent
-administrator only after that core-owned publication succeeds. Credential
-values are boot-scoped and remain outside both the archive and browser response.
+never opens CFtar for writing. Administrator identities live only in `admin.cfg`.
+The GUI reads their bounded inventory and requests create, password, enabled-state,
+and removal changes through typed Core endpoints with revision and archive-hash
+preconditions. Credential values remain outside `gui.cfg` and browser responses.
 In the native lifecycle Smithproxy core materializes the read-only resource,
 issues and registers the runtime-only GUI API credential, and starts the GUI
 backend. The GUI does not generate its own Smithproxy credential and cannot

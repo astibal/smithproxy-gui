@@ -71,8 +71,15 @@ export interface GatewaySession {
   mode: 'gateway' | 'standalone';
   authenticated: boolean;
   administrator: string | null;
-  administratorsConfigured: boolean;
-  initialEnrollmentReady: boolean;
+}
+
+export type AdministratorLoginResult =
+  | {status: 'authenticated'; administrator: string}
+  | {status: 'password-change-required'};
+
+export interface InitialPassword {
+  password: string;
+  confirmation: string;
 }
 
 export interface ArchiveEntry {
@@ -111,20 +118,22 @@ export interface ArchiveResourceWrite {
 
 export interface GuiConfiguration {
   state: 'ready' | 'absent';
-  restartRequired: true;
+  restartRequired: boolean;
   activeBackend?: {
     bindAddress: string;
     port: number;
     basePath: string;
   };
   activeRuntime?: {
+    smithproxyApiCredentialConfigured: boolean;
     smithproxyApiCredentialLoaded: boolean;
+    previousSmithproxyApiCredentialLoaded: boolean;
+    browserGatewayCredentialConfigured: boolean;
     browserGatewayCredentialLoaded: boolean;
     previousBrowserGatewayCredentialLoaded: boolean;
     cliBrokerConfigured: boolean;
   };
-  schemaVersion?: 1 | 2 | 3;
-  administrators: ReadonlyArray<string>;
+  schemaVersion?: 1 | 2 | 3 | 4 | 5 | 6;
   backend?: {
     bindAddress: string;
     port: number;
@@ -137,12 +146,45 @@ export interface GuiConfiguration {
     apiUrl: string;
     caCert: string;
     apiTokenFile: string;
-    cliEndpoint: string;
+    previousApiTokenFile: string;
+    credentialEnabled: boolean;
+    bootstrapFreshnessSeconds: number;
+    rotationSeconds: number;
+    overlapSeconds: number;
+    cliSocket: string;
   };
   gateway?: {
     secretFile: string;
     previousSecretFile: string;
+    credentialEnabled: boolean;
+    bootstrapFreshnessSeconds: number;
+    rotationSeconds: number;
+    overlapSeconds: number;
   };
+}
+
+export interface AdministratorRecord {
+  name: string;
+  enabled: boolean;
+  passwordAuthentication: boolean;
+  authorizedKeys: ReadonlyArray<string>;
+}
+
+export interface AdministratorInventory {
+  revision: string;
+  contentHash: string;
+  restartRequired: boolean;
+  administrators: ReadonlyArray<AdministratorRecord>;
+}
+
+export interface AdministratorMutation {
+  state: 'created' | 'password_changed' | 'enabled_changed' |
+    'authorized_keys_changed' | 'password_authentication_changed' | 'removed';
+  administrator: string;
+  revision: string;
+  contentHash: string;
+  changed: boolean;
+  restartRequired: boolean;
 }
 
 export type GuiBootstrapConfiguration = {
@@ -155,8 +197,12 @@ export type GuiBootstrapConfiguration = {
 export type GuiBootstrapConfigurationField =
   'backend.bindAddress' | 'backend.port' | 'backend.basePath' |
   'frontend.assetRoot' | 'smithproxy.apiUrl' | 'smithproxy.caCert' |
-  'smithproxy.apiTokenFile' | 'smithproxy.cliEndpoint' |
-  'gateway.enabled' | 'gateway.secretFile' | 'gateway.previousSecretFile';
+  'smithproxy.apiTokenFile' | 'smithproxy.previousApiTokenFile' |
+  'smithproxy.credentialEnabled' | 'smithproxy.bootstrapFreshnessSeconds' |
+  'smithproxy.rotationSeconds' | 'smithproxy.overlapSeconds' | 'smithproxy.cliSocket' |
+  'gateway.enabled' | 'gateway.secretFile' | 'gateway.previousSecretFile' |
+  'gateway.credentialEnabled' | 'gateway.bootstrapFreshnessSeconds' |
+  'gateway.rotationSeconds' | 'gateway.overlapSeconds';
 
 export interface GuiBootstrapConfigurationIssue {
   field: GuiBootstrapConfigurationField;
@@ -672,8 +718,6 @@ function parseCapabilities(value: unknown): SystemCapabilities {
 function parseGatewaySession(value: unknown): GatewaySession {
   if (!isObject(value) || (value.mode !== 'gateway' && value.mode !== 'standalone') ||
       typeof value.authenticated !== 'boolean' ||
-      typeof value.administrators_configured !== 'boolean' ||
-      typeof value.initial_enrollment_ready !== 'boolean' ||
       (value.administrator !== null &&
        (typeof value.administrator !== 'string' || value.administrator.length === 0 ||
         value.administrator.length > 64)) ||
@@ -684,8 +728,6 @@ function parseGatewaySession(value: unknown): GatewaySession {
   return {
     mode: value.mode, authenticated: value.authenticated,
     administrator: value.administrator,
-    administratorsConfigured: value.administrators_configured,
-    initialEnrollmentReady: value.initial_enrollment_ready,
   };
 }
 
@@ -1341,6 +1383,76 @@ function parseArchiveHash(value: unknown): string {
   return value;
 }
 
+function validAdministratorName(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-Za-z0-9._@-]{1,64}$/u.test(value);
+}
+
+function parseAdministratorRevision(value: unknown): string {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 256 ||
+      /[\r\n]/u.test(value)) {
+    throw new Error('Invalid administrator configuration revision.');
+  }
+  return value;
+}
+
+function parseAdministratorInventory(value: unknown): AdministratorInventory {
+  if (!isObject(value) || value.state !== 'ready' ||
+      typeof value.restart_required !== 'boolean' ||
+      !Array.isArray(value.administrators) || value.administrators.length > 64) {
+    throw new Error('Invalid administrator inventory.');
+  }
+  const administrators = value.administrators.map(item => {
+    // Treat Core inventory as untrusted input even though the backend-to-Core
+    // channel is authenticated. The browser only receives bounded key data.
+    if (!isObject(item) || !validAdministratorName(item.name) ||
+        typeof item.enabled !== 'boolean' ||
+        typeof item.password_authentication !== 'boolean' ||
+        !Array.isArray(item.authorized_keys) || item.authorized_keys.length > 32 ||
+        !item.authorized_keys.every(key => typeof key === 'string' && key.length <= 4096)) {
+      throw new Error('Invalid administrator inventory entry.');
+    }
+
+    return {
+      name: item.name,
+      enabled: item.enabled,
+      passwordAuthentication: item.password_authentication,
+      authorizedKeys: item.authorized_keys as ReadonlyArray<string>,
+    };
+  });
+  if (new Set(administrators.map(item => item.name)).size !== administrators.length) {
+    throw new Error('Duplicate administrator inventory entry.');
+  }
+  return {
+    revision: parseAdministratorRevision(value.revision),
+    contentHash: parseArchiveHash(value.content_hash),
+    restartRequired: value.restart_required,
+    administrators,
+  };
+}
+
+function parseAdministratorMutation(
+  value: unknown,
+  expectedAdministrator: string,
+): AdministratorMutation {
+  const validStates = new Set([
+    'created', 'password_changed', 'enabled_changed', 'authorized_keys_changed',
+    'password_authentication_changed', 'removed',
+  ]);
+  if (!isObject(value) || typeof value.state !== 'string' || !validStates.has(value.state) ||
+      value.administrator !== expectedAdministrator || typeof value.changed !== 'boolean' ||
+      typeof value.restart_required !== 'boolean') {
+    throw new Error('Invalid administrator mutation response.');
+  }
+  return {
+    state: value.state as AdministratorMutation['state'],
+    administrator: expectedAdministrator,
+    revision: parseAdministratorRevision(value.revision),
+    contentHash: parseArchiveHash(value.content_hash),
+    changed: value.changed,
+    restartRequired: value.restart_required,
+  };
+}
+
 function validArchiveEntryPath(path: string): boolean {
   return path.length > 0 && path.length <= 1024 && !path.startsWith('/') && !path.includes('\\') &&
     !/[\u0000-\u001f\u007f]/u.test(path) &&
@@ -1423,7 +1535,7 @@ function parseArchiveResourceWrite(value: unknown): ArchiveResourceWrite {
 }
 
 function parseGuiConfiguration(value: unknown): GuiConfiguration {
-  if (!isObject(value) || value.restart_required !== true ||
+  if (!isObject(value) || typeof value.restart_required !== 'boolean' ||
       (value.state !== 'ready' && value.state !== 'absent')) {
     throw new Error('Invalid GUI configuration response.');
   }
@@ -1445,31 +1557,35 @@ function parseGuiConfiguration(value: unknown): GuiConfiguration {
   const activeRuntime = value.active_runtime === undefined ? undefined : (() => {
     const runtime = value.active_runtime;
     if (!isObject(runtime) ||
+        typeof runtime.smithproxy_api_credential_configured !== 'boolean' ||
         typeof runtime.smithproxy_api_credential_loaded !== 'boolean' ||
+        typeof runtime.previous_smithproxy_api_credential_loaded !== 'boolean' ||
+        typeof runtime.browser_gateway_credential_configured !== 'boolean' ||
         typeof runtime.browser_gateway_credential_loaded !== 'boolean' ||
         typeof runtime.previous_browser_gateway_credential_loaded !== 'boolean' ||
         typeof runtime.cli_broker_configured !== 'boolean') {
       throw new Error('Invalid GUI active runtime configuration.');
     }
     return {
+      smithproxyApiCredentialConfigured: runtime.smithproxy_api_credential_configured,
       smithproxyApiCredentialLoaded: runtime.smithproxy_api_credential_loaded,
+      previousSmithproxyApiCredentialLoaded:
+        runtime.previous_smithproxy_api_credential_loaded,
+      browserGatewayCredentialConfigured: runtime.browser_gateway_credential_configured,
       browserGatewayCredentialLoaded: runtime.browser_gateway_credential_loaded,
       previousBrowserGatewayCredentialLoaded: runtime.previous_browser_gateway_credential_loaded,
       cliBrokerConfigured: runtime.cli_broker_configured,
     };
   })();
   if (value.state === 'absent') return {
-    state: 'absent', restartRequired: true, administrators: [],
+    state: 'absent', restartRequired: value.restart_required,
     ...(activeBackend ? {activeBackend} : {}),
     ...(activeRuntime ? {activeRuntime} : {}),
   };
-  if (value.schema_version !== 1 && value.schema_version !== 2 && value.schema_version !== 3) {
+  if (value.schema_version !== 1 && value.schema_version !== 2 &&
+      value.schema_version !== 3 && value.schema_version !== 4 &&
+      value.schema_version !== 5 && value.schema_version !== 6) {
     throw new Error('Unsupported GUI configuration schema.');
-  }
-  if (!Array.isArray(value.administrators) || value.administrators.length > 64 ||
-      value.administrators.some(item => typeof item !== 'string' ||
-        !/^[A-Za-z0-9._@-]{1,64}$/u.test(item))) {
-    throw new Error('Invalid GUI administrator configuration.');
   }
   const backend = parseBackend(value.backend, 'backend');
   const optionalGroup = (group: unknown, keys: ReadonlyArray<string>): Record<string, string> | undefined => {
@@ -1480,28 +1596,72 @@ function parseGuiConfiguration(value: unknown): GuiConfiguration {
     }
     return group as Record<string, string>;
   };
-  const smithproxy = optionalGroup(
-    value.smithproxy, ['api_url', 'ca_cert', 'api_token_file', 'cli_endpoint']);
-  const gateway = optionalGroup(value.gateway, ['secret_file', 'previous_secret_file']);
+  const smithproxy = value.smithproxy;
+  const gateway = value.gateway;
   const frontend = optionalGroup(value.frontend, ['asset_root']);
+  const stringMember = (
+    group: Record<string, unknown>, key: string, fallback?: string,
+  ): string => {
+    const member = group[key];
+    if (member === undefined && fallback !== undefined) return fallback;
+    if (typeof member !== 'string' || member.length > 4096 ||
+        /[\u0000-\u001f\u007f]/u.test(member)) {
+      throw new Error('Invalid GUI bootstrap configuration.');
+    }
+    return member;
+  };
+  const booleanMember = (
+    group: Record<string, unknown>, key: string, fallback: boolean,
+  ): boolean => {
+    const member = group[key];
+    if (member === undefined) return fallback;
+    if (typeof member !== 'boolean') throw new Error('Invalid GUI bootstrap configuration.');
+    return member;
+  };
+  const integerMember = (
+    group: Record<string, unknown>, key: string, fallback: number,
+  ): number => {
+    const member = group[key];
+    if (member === undefined) return fallback;
+    if (!Number.isSafeInteger(member)) throw new Error('Invalid GUI bootstrap configuration.');
+    return member as number;
+  };
+  const previousCredentialFile = (
+    group: Record<string, unknown>, currentKey: string, previousKey: string,
+  ): string => {
+    const current = stringMember(group, currentKey);
+    return stringMember(group, previousKey, `${current}.previous`);
+  };
   const parsed: GuiConfiguration = {
     state: 'ready',
-    restartRequired: true,
+    restartRequired: value.restart_required,
     ...(activeBackend ? {activeBackend} : {}),
     ...(activeRuntime ? {activeRuntime} : {}),
     schemaVersion: value.schema_version,
-    administrators: value.administrators as string[],
     backend,
     ...(frontend ? {frontend: {assetRoot: frontend.asset_root!}} : {}),
-    ...(smithproxy ? {smithproxy: {
-      apiUrl: smithproxy.api_url!,
-      caCert: smithproxy.ca_cert!,
-      apiTokenFile: smithproxy.api_token_file!,
-      cliEndpoint: smithproxy.cli_endpoint!,
+    ...(isObject(smithproxy) ? {smithproxy: {
+      apiUrl: stringMember(smithproxy, 'api_url'),
+      caCert: stringMember(smithproxy, 'ca_cert'),
+      apiTokenFile: stringMember(smithproxy, 'api_token_file'),
+      previousApiTokenFile: previousCredentialFile(
+        smithproxy, 'api_token_file', 'previous_api_token_file'),
+      credentialEnabled: booleanMember(smithproxy, 'credential_enabled', true),
+      bootstrapFreshnessSeconds: integerMember(
+        smithproxy, 'credential_bootstrap_freshness_seconds', 300),
+      rotationSeconds: integerMember(smithproxy, 'credential_rotation_seconds', 86400),
+      overlapSeconds: integerMember(smithproxy, 'credential_overlap_seconds', 3600),
+      cliSocket: stringMember(smithproxy, 'cli_socket'),
     }} : {}),
-    ...(gateway ? {gateway: {
-      secretFile: gateway.secret_file!,
-      previousSecretFile: gateway.previous_secret_file!,
+    ...(isObject(gateway) ? {gateway: {
+      secretFile: stringMember(gateway, 'secret_file'),
+      previousSecretFile: previousCredentialFile(
+        gateway, 'secret_file', 'previous_secret_file'),
+      credentialEnabled: booleanMember(gateway, 'credential_enabled', true),
+      bootstrapFreshnessSeconds: integerMember(
+        gateway, 'credential_bootstrap_freshness_seconds', 300),
+      rotationSeconds: integerMember(gateway, 'credential_rotation_seconds', 86400),
+      overlapSeconds: integerMember(gateway, 'credential_overlap_seconds', 3600),
     }} : {}),
   };
   const validationError = validateGuiBootstrapConfiguration({
@@ -1544,11 +1704,17 @@ function validAbsolutePath(value: string): boolean {
   return value.startsWith('/') && value.length <= 4096 && !/[\u0000-\u001f\u007f]/u.test(value);
 }
 
-function validCliEndpoint(value: string): boolean {
-  if (value === '') return true;
-  const match = value.match(/^([^:\s/\\?#@\[\]]+):(\d{1,5})$/u) ??
-    value.match(/^\[([^\s/\\?#@\[\]]+)\]:(\d{1,5})$/u);
-  return match !== null && Number(match[2]) >= 1 && Number(match[2]) <= 65535;
+function credentialDirectory(value: string): string {
+  const separator = value.lastIndexOf('/');
+  return separator === 0 ? '/' : value.slice(0, separator);
+}
+
+function sharedCredentialDirectory(current: string, previous: string): boolean {
+  return credentialDirectory(current) === credentialDirectory(previous);
+}
+
+function validCliSocket(value: string): boolean {
+  return value === '' || (value.startsWith('/') && value.length < 108 && !/[\r\n\0]/u.test(value));
 }
 
 export function guiBootstrapConfigurationIssue(
@@ -1577,11 +1743,52 @@ export function guiBootstrapConfigurationIssue(
     if (!validAbsolutePath(value.smithproxy.apiTokenFile)) {
       return issue('smithproxy.apiTokenFile', 'Smithproxy API token file must use an absolute safe path.');
     }
-    if (!validCliEndpoint(value.smithproxy.cliEndpoint)) {
-      return issue('smithproxy.cliEndpoint', 'CLI broker endpoint is invalid.');
+    if (!validAbsolutePath(value.smithproxy.previousApiTokenFile)) {
+      return issue(
+        'smithproxy.previousApiTokenFile',
+        'Previous Smithproxy API token file must use an absolute safe path.',
+      );
+    }
+    if (value.smithproxy.previousApiTokenFile === value.smithproxy.apiTokenFile) {
+      return issue(
+        'smithproxy.previousApiTokenFile',
+        'Current and previous Smithproxy API token files must differ.',
+      );
+    }
+    if (!sharedCredentialDirectory(
+      value.smithproxy.apiTokenFile, value.smithproxy.previousApiTokenFile,
+    )) {
+      return issue(
+        'smithproxy.previousApiTokenFile',
+        'Current and previous Smithproxy API token files must share one directory.',
+      );
+    }
+    for (const [field, timing] of [
+      ['smithproxy.bootstrapFreshnessSeconds', value.smithproxy.bootstrapFreshnessSeconds],
+      ['smithproxy.rotationSeconds', value.smithproxy.rotationSeconds],
+      ['smithproxy.overlapSeconds', value.smithproxy.overlapSeconds],
+    ] as const) {
+      if (!Number.isSafeInteger(timing) || timing < 1 || timing > 31536000) {
+        return issue(field, 'Credential timing must use 1 through 31536000 seconds.');
+      }
+    }
+    if (!validCliSocket(value.smithproxy.cliSocket)) {
+      return issue(
+        'smithproxy.cliSocket',
+        'CLI broker socket must use a bounded absolute Unix socket path.',
+      );
     }
   }
   if (value.gateway) {
+    for (const [field, timing] of [
+      ['gateway.bootstrapFreshnessSeconds', value.gateway.bootstrapFreshnessSeconds],
+      ['gateway.rotationSeconds', value.gateway.rotationSeconds],
+      ['gateway.overlapSeconds', value.gateway.overlapSeconds],
+    ] as const) {
+      if (!Number.isSafeInteger(timing) || timing < 1 || timing > 31536000) {
+        return issue(field, 'Credential timing must use 1 through 31536000 seconds.');
+      }
+    }
     if (!validAbsolutePath(value.gateway.secretFile)) {
       return issue('gateway.secretFile', 'Gateway credential file must use an absolute safe path.');
     }
@@ -1596,6 +1803,13 @@ export function guiBootstrapConfigurationIssue(
         'gateway.previousSecretFile', 'Current and previous gateway credential files must differ.',
       );
     }
+    if (value.gateway.previousSecretFile &&
+        !sharedCredentialDirectory(value.gateway.secretFile, value.gateway.previousSecretFile)) {
+      return issue(
+        'gateway.previousSecretFile',
+        'Current and previous gateway credential files must share one directory.',
+      );
+    }
     if (value.smithproxy && value.smithproxy.apiTokenFile === value.gateway.secretFile) {
       return issue('gateway.secretFile', 'Smithproxy API and gateway credentials must use separate files.');
     }
@@ -1604,8 +1818,14 @@ export function guiBootstrapConfigurationIssue(
         'gateway.previousSecretFile', 'Smithproxy API and gateway credentials must use separate files.',
       );
     }
+    if (value.smithproxy &&
+        (value.smithproxy.previousApiTokenFile === value.gateway.secretFile ||
+         value.smithproxy.previousApiTokenFile === value.gateway.previousSecretFile)) {
+      return issue('gateway.secretFile', 'Smithproxy API and gateway credentials must use separate files.');
+    }
   }
-  if (!value.backend.bindAddress.startsWith('127.') && !value.gateway) {
+  if (!value.backend.bindAddress.startsWith('127.') &&
+      (!value.gateway || !value.gateway.credentialEnabled)) {
     return issue('gateway.enabled', 'A non-loopback bind requires a gateway credential.');
   }
   return undefined;
@@ -1620,7 +1840,7 @@ export function serializeGuiConfiguration(value: GuiBootstrapConfiguration): Arr
   if (validationError) throw new Error(validationError);
   const lines = [
     'gui = {',
-    `  schema_version = ${value.frontend ? 3 : 1};`,
+    '  schema_version = 6;',
     '',
     '  backend = {',
     `    bind_address = ${libconfigString(value.backend.bindAddress)};`,
@@ -1637,19 +1857,29 @@ export function serializeGuiConfiguration(value: GuiBootstrapConfiguration): Arr
     lines.push('', '  smithproxy = {',
       `    api_url = ${libconfigString(value.smithproxy.apiUrl)};`,
       `    ca_cert = ${libconfigString(value.smithproxy.caCert)};`,
-      `    api_token_file = ${libconfigString(value.smithproxy.apiTokenFile)};`);
-    if (value.smithproxy.cliEndpoint) {
-      lines.push(`    cli_endpoint = ${libconfigString(value.smithproxy.cliEndpoint)};`);
+      `    credential_enabled = ${value.smithproxy.credentialEnabled ? 'true' : 'false'};`,
+      `    api_token_file = ${libconfigString(value.smithproxy.apiTokenFile)};`,
+      `    previous_api_token_file = ${libconfigString(value.smithproxy.previousApiTokenFile)};`,
+      `    credential_bootstrap_freshness_seconds = ${value.smithproxy.bootstrapFreshnessSeconds}L;`,
+      `    credential_rotation_seconds = ${value.smithproxy.rotationSeconds}L;`,
+      `    credential_overlap_seconds = ${value.smithproxy.overlapSeconds}L;`);
+    if (value.smithproxy.cliSocket) {
+      lines.push(`    cli_socket = ${libconfigString(value.smithproxy.cliSocket)};`);
     }
     lines.push('  };');
   }
   if (value.gateway) {
     lines.push('', '  gateway = {',
+      `    credential_enabled = ${value.gateway.credentialEnabled ? 'true' : 'false'};`,
       `    secret_file = ${libconfigString(value.gateway.secretFile)};`);
     if (value.gateway.previousSecretFile) {
       lines.push(`    previous_secret_file = ${libconfigString(value.gateway.previousSecretFile)};`);
     }
-    lines.push('  };');
+    lines.push(
+      `    credential_bootstrap_freshness_seconds = ${value.gateway.bootstrapFreshnessSeconds}L;`,
+      `    credential_rotation_seconds = ${value.gateway.rotationSeconds}L;`,
+      `    credential_overlap_seconds = ${value.gateway.overlapSeconds}L;`,
+      '  };');
   }
   lines.push('};', '');
   return new TextEncoder().encode(lines.join('\n')).buffer as ArrayBuffer;
@@ -1695,54 +1925,62 @@ export class SystemClient {
     return parseGatewaySession(await this.#request(joinedPath(this.#apiBase, '/auth/session')));
   }
 
-  async enrollAdministrator(
-    token: string, password: string,
-  ): Promise<{administrator: string; operation: 'created' | 'rotated'}> {
-    if (!/^[0-9a-f]{64}$/u.test(token)) throw new Error('Invalid enrollment token.');
-    if (password.length < 14 || password.length > 1024) {
-      throw new Error('Administrator password must contain 14 through 1024 characters.');
+  async loginAdministrator(
+    administrator: string,
+    password: string,
+    initialPassword?: InitialPassword,
+  ): Promise<AdministratorLoginResult> {
+    if (!/^[A-Za-z0-9._@-]{1,64}$/u.test(administrator) ||
+        password.length > 256) {
+      throw new Error('Invalid administrator credentials.');
     }
+    const body: Record<string, string> = {administrator, password};
+    if (initialPassword) {
+      const validPassword = initialPassword.password.length > 0 &&
+        initialPassword.password.length <= 256;
+      const confirmed = validPassword &&
+        initialPassword.password === initialPassword.confirmation;
+      if (!confirmed) throw new Error('Invalid initial password confirmation.');
+      body.newPassword = initialPassword.password;
+      body.confirmPassword = initialPassword.confirmation;
+    }
+
     const controller = new AbortController();
     this.#pendingRequests.add(controller);
     const timeout = globalThis.setTimeout(() => controller.abort(), this.#timeoutMs);
+    let response: Response;
     try {
-      const response = await this.#fetch(joinedPath(this.#apiBase, '/auth/enroll'), {
-        method: 'POST',
-        body: JSON.stringify({token, password}),
-        cache: 'no-store',
-        credentials: 'same-origin',
+      response = await this.#fetch(joinedPath(this.#apiBase, '/auth/login'), {
+        method: 'POST', body: JSON.stringify(body), cache: 'no-store',
+        credentials: 'same-origin', redirect: 'error', signal: controller.signal,
         headers: {
-          Accept: 'application/json',
-          'Content-Type': 'application/json',
+          Accept: 'application/json', 'Content-Type': 'application/json',
           'X-Smithproxy-GUI-CSRF': '1',
         },
-        redirect: 'error',
-        signal: controller.signal,
       });
-      if (!response.ok) throw httpStatusError(response, 'Administrator enrollment');
-      const value = await boundedJson(response, MAX_SYSTEM_RESPONSE_BYTES, 'Administrator enrollment');
-      if (!isObject(value) || typeof value.administrator !== 'string' ||
-          value.administrator.length === 0 || value.administrator.length > 64 ||
-          (value.operation !== 'created' && value.operation !== 'rotated')) {
-        throw new Error('Invalid administrator enrollment response.');
-      }
-      return {administrator: value.administrator, operation: value.operation};
     } finally {
       globalThis.clearTimeout(timeout);
       this.#pendingRequests.delete(controller);
     }
-  }
 
-  async loginAdministrator(administrator: string, password: string): Promise<{administrator: string}> {
-    if (!/^[A-Za-z0-9._@-]{1,64}$/u.test(administrator) ||
-        password.length < 14 || password.length > 1024) {
-      throw new Error('Invalid administrator credentials.');
+    if (response.status === 409) {
+      const conflict = await boundedJson(response, MAX_SYSTEM_RESPONSE_BYTES, 'Administrator login');
+      let error: Record<string, unknown> | undefined;
+      if (isObject(conflict) && isObject(conflict.error)) error = conflict.error;
+      if (error?.code === 'auth.password_change_required') {
+        return {status: 'password-change-required'};
+      }
+      if (error?.code === 'auth.initial_password_rejected') {
+        throw new Error('Initial password could not be set.');
+      }
+      throw new Error('Invalid administrator login response.');
     }
-    const value = await this.#jsonMutation('/auth/login', {administrator, password}, 'Administrator login');
+    if (!response.ok) throw httpStatusError(response, 'Administrator login');
+    const value = await boundedJson(response, MAX_SYSTEM_RESPONSE_BYTES, 'Administrator login');
     if (!isObject(value) || value.administrator !== administrator) {
       throw new Error('Invalid administrator login response.');
     }
-    return {administrator};
+    return {status: 'authenticated', administrator};
   }
 
   async logoutAdministrator(): Promise<void> {
@@ -1762,6 +2000,68 @@ export class SystemClient {
     return parseGuiConfiguration(
       await this.#request(joinedPath(this.#apiBase, '/config/gui')),
     );
+  }
+
+  async administratorInventory(): Promise<AdministratorInventory> {
+    return parseAdministratorInventory(
+      await this.#request(joinedPath(this.#apiBase, '/admin/administrators')),
+    );
+  }
+
+  async createAdministrator(
+    name: string, password: string, expectedRevision: string, contentHash: string,
+  ): Promise<AdministratorMutation> {
+    this.#validateAdministratorPassword(name, password);
+    return await this.#administratorMutation(
+      'create', {name, password}, name, expectedRevision, contentHash);
+  }
+
+  async changeAdministratorPassword(
+    name: string, password: string, expectedRevision: string, contentHash: string,
+  ): Promise<AdministratorMutation> {
+    this.#validateAdministratorPassword(name, password);
+    return await this.#administratorMutation(
+      'password', {name, password}, name, expectedRevision, contentHash);
+  }
+
+  async setAdministratorEnabled(
+    name: string, enabled: boolean, expectedRevision: string, contentHash: string,
+  ): Promise<AdministratorMutation> {
+    if (!validAdministratorName(name)) throw new Error('Invalid administrator name.');
+    return await this.#administratorMutation(
+      'enabled', {name, enabled}, name, expectedRevision, contentHash);
+  }
+
+  async setAdministratorAuthorizedKeys(
+    name: string, authorizedKeys: ReadonlyArray<string>,
+    expectedRevision: string, contentHash: string,
+  ): Promise<AdministratorMutation> {
+    if (!validAdministratorName(name) || authorizedKeys.length > 32 ||
+        !authorizedKeys.every(key => key.length > 0 && key.length <= 4096)) {
+      throw new Error('Invalid administrator authorized keys.');
+    }
+
+    return await this.#administratorMutation(
+      'authorized-keys', {name, authorized_keys: authorizedKeys},
+      name, expectedRevision, contentHash);
+  }
+
+  async setAdministratorPasswordAuthentication(
+    name: string, enabled: boolean, expectedRevision: string, contentHash: string,
+  ): Promise<AdministratorMutation> {
+    if (!validAdministratorName(name)) throw new Error('Invalid administrator name.');
+
+    return await this.#administratorMutation(
+      'password-authentication', {name, enabled},
+      name, expectedRevision, contentHash);
+  }
+
+  async removeAdministrator(
+    name: string, expectedRevision: string, contentHash: string,
+  ): Promise<AdministratorMutation> {
+    if (!validAdministratorName(name)) throw new Error('Invalid administrator name.');
+    return await this.#administratorMutation(
+      'remove', {name}, name, expectedRevision, contentHash);
   }
 
   async publishGuiConfiguration(
@@ -1784,11 +2084,20 @@ export class SystemClient {
         api_url: value.smithproxy.apiUrl,
         ca_cert: value.smithproxy.caCert,
         api_token_file: value.smithproxy.apiTokenFile,
-        cli_endpoint: value.smithproxy.cliEndpoint,
+        previous_api_token_file: value.smithproxy.previousApiTokenFile,
+        credential_enabled: value.smithproxy.credentialEnabled,
+        credential_bootstrap_freshness_seconds: value.smithproxy.bootstrapFreshnessSeconds,
+        credential_rotation_seconds: value.smithproxy.rotationSeconds,
+        credential_overlap_seconds: value.smithproxy.overlapSeconds,
+        cli_socket: value.smithproxy.cliSocket,
       } : null,
       gateway: value.gateway ? {
         secret_file: value.gateway.secretFile,
         previous_secret_file: value.gateway.previousSecretFile,
+        credential_enabled: value.gateway.credentialEnabled,
+        credential_bootstrap_freshness_seconds: value.gateway.bootstrapFreshnessSeconds,
+        credential_rotation_seconds: value.gateway.rotationSeconds,
+        credential_overlap_seconds: value.gateway.overlapSeconds,
       } : null,
     };
     const controller = new AbortController();
@@ -1812,18 +2121,6 @@ export class SystemClient {
       globalThis.clearTimeout(timeout);
       this.#pendingRequests.delete(controller);
     }
-  }
-
-  async removeGuiAdministrator(administrator: string): Promise<{administrator: string}> {
-    if (!/^[A-Za-z0-9._@-]{1,64}$/u.test(administrator)) {
-      throw new Error('Invalid administrator name.');
-    }
-    const value = await this.#jsonMutation(
-      '/config/gui/administrators/remove', {administrator}, 'Administrator removal');
-    if (!isObject(value) || value.administrator !== administrator || value.operation !== 'removed') {
-      throw new Error('Invalid administrator removal response.');
-    }
-    return {administrator};
   }
 
   archiveDownloadUrl(version: 'current' | 'previous'): string {
@@ -1995,8 +2292,36 @@ export class SystemClient {
     this.#pendingRequests.clear();
   }
 
+  #validateAdministratorPassword(name: string, password: string): void {
+    if (!validAdministratorName(name)) throw new Error('Invalid administrator name.');
+    if (password.length < 14 || password.length > 1024) {
+      throw new Error('Administrator password must contain 14 through 1024 characters.');
+    }
+  }
+
+  async #administratorMutation(
+    operation: 'create' | 'password' | 'enabled' | 'authorized-keys' |
+      'password-authentication' | 'remove',
+    body: Readonly<Record<string, unknown>>,
+    expectedAdministrator: string,
+    expectedRevision: string,
+    contentHash: string,
+  ): Promise<AdministratorMutation> {
+    parseAdministratorRevision(expectedRevision);
+    parseArchiveHash(contentHash);
+    const value = await this.#jsonMutation(
+      `/admin/administrators/${operation}`, body, 'Administrator configuration', {
+        'X-Smithproxy-Expected-Revision': expectedRevision,
+        'X-Smithproxy-Archive-SHA256': contentHash,
+      });
+    return parseAdministratorMutation(value, expectedAdministrator);
+  }
+
   async #jsonMutation(
-    suffix: string, body: Readonly<Record<string, string>>, label: string,
+    suffix: string,
+    body: Readonly<Record<string, unknown>>,
+    label: string,
+    extraHeaders: Readonly<Record<string, string>> = {},
   ): Promise<unknown> {
     const controller = new AbortController();
     this.#pendingRequests.add(controller);
@@ -2008,6 +2333,7 @@ export class SystemClient {
         headers: {
           Accept: 'application/json', 'Content-Type': 'application/json',
           'X-Smithproxy-GUI-CSRF': '1',
+          ...extraHeaders,
         },
       });
       if (!response.ok) throw httpStatusError(response, label);
