@@ -9071,6 +9071,14 @@ test.describe('Saslik visual regression', () => {
         mask: [page.getByRole('contentinfo', {name: 'System status'})],
       });
 
+      await page.getByRole('button', {name: 'System', exact: true}).click();
+      await page.getByRole('button', {name: 'System settings', exact: true}).click();
+      await expect(page.getByRole('heading', {name: 'Traffic admission'})).toBeVisible();
+      await expect(page).toHaveScreenshot(`${theme}-system-settings.png`, {
+        animations: 'disabled', caret: 'hide', maxDiffPixelRatio: 0.001,
+        mask: [page.getByRole('contentinfo', {name: 'System status'})],
+      });
+
       await page.getByRole('button', {name: 'Policy', exact: true}).click();
       await page.getByRole('button', {name: /Policy 1 office internet accept/i}).click();
       await page.getByRole('dialog', {name: 'Edit Policy 1'})
