@@ -39,7 +39,6 @@ import type {
 } from './api/models';
 import {
   SystemClient,
-  guiBootstrapConfigurationIssue,
   type ArchiveInventory,
   type AdministratorInventory,
   type AdministratorRecord,
@@ -52,7 +51,6 @@ import {
   type EventSnapshot,
   type GatewaySession,
   type GuiConfiguration,
-  type GuiBootstrapConfigurationField,
   type InterfaceSnapshot,
   type JobSnapshot,
   type LiveSessionSnapshot,
@@ -123,6 +121,10 @@ import {
 } from './app/navigation';
 import {renderSidebarNavigation} from './views/sidebar-navigation';
 import {renderApplicationHeader, renderStatusBar} from './views/application-chrome';
+import {
+  renderGuiConfigurationCard as renderGuiConfigurationCardView,
+  type EditableGuiConfiguration,
+} from './views/gui-configuration-view';
 
 const policyActions = ['accept', 'deny', 'reject'] as const;
 const policyNatModes = ['auto', 'none'] as const;
@@ -141,14 +143,6 @@ type SettingsResolutionList = 'nameservers' | 'udp-quick-ports';
 type NetworkingList = 'interfaces' | 'tcp-ports' | 'tls-ports' | 'udp-ports' |
   'dtls-ports' | 'drop-udp-ports' | 'redirect-exempt-uids' | 'tenant-ranges';
 type StatusTone = 'success' | 'warning' | 'danger';
-type EditableGuiConfiguration = {
-  backend: NonNullable<GuiConfiguration['backend']>;
-  frontend: GuiConfiguration['frontend'];
-  smithproxy: GuiConfiguration['smithproxy'];
-  gateway: GuiConfiguration['gateway'];
-};
-
-
 interface CollectorPresentation {
   label: string;
   tone: StatusTone;
@@ -12293,296 +12287,17 @@ export class SmithproxyApp extends LitElement {
   }
 
   private renderGuiConfigurationCard() {
-    const value = this.guiConfiguration;
-    const draft = this.guiConfigurationDraft;
-    const activeBackend = value?.activeBackend;
-    const activeRuntime = value?.activeRuntime;
-    const savedBackend = value?.backend;
-    const backendRestartPending = activeBackend !== undefined && savedBackend !== undefined &&
-      (activeBackend.bindAddress !== savedBackend.bindAddress ||
-       activeBackend.port !== savedBackend.port || activeBackend.basePath !== savedBackend.basePath);
-    const backendEndpoint = (backend: NonNullable<GuiConfiguration['backend']>) =>
-      `${backend.bindAddress}:${backend.port}${backend.basePath}`;
-    const validationIssue = draft ? guiBootstrapConfigurationIssue(draft) : undefined;
-    const validationError = validationIssue?.message;
-    const valid = draft !== undefined && validationError === undefined;
-    const textField = (
-      field: GuiBootstrapConfigurationField,
-      label: string, current: string, update: (next: string) => void, placeholder = '',
-    ) => html`<label><span>${label}</span><input type="text" maxlength="4096"
-      aria-invalid=${validationIssue?.field === field ? 'true' : 'false'}
-      aria-describedby=${validationIssue?.field === field ? 'gui-configuration-error' : nothing}
-      .value=${current} placeholder=${placeholder}
-      @input=${(event: Event) => {
-        const input = event.currentTarget;
-        if (input instanceof HTMLInputElement) {
-          update(input.value);
-        }
-      }}></label>`;
-    const secondsField = (
-      field: GuiBootstrapConfigurationField,
-      label: string, current: number, update: (next: number) => void,
-    ) => html`<label><span>${label}</span><input type="number" min="1" max="31536000"
-      aria-invalid=${validationIssue?.field === field ? 'true' : 'false'}
-      aria-describedby=${validationIssue?.field === field ? 'gui-configuration-error' : nothing}
-      .value=${String(current)} @input=${(event: Event) => {
-        const input = event.currentTarget;
-        if (input instanceof HTMLInputElement) update(Number(input.value));
-      }}></label>`;
-    return html`<article class="domain-card job-card" data-system-section="gui-service">
-      <header>
-        <div><h3>GUI service</h3><p>Boot settings published with the Smithproxy configuration archive</p></div>
-        <span class="runtime-state ${value?.state === 'ready' && !value.restartRequired ? 'success' : 'warning'}">
-          ● ${this.guiConfigurationBusy ? 'Loading' : value?.state === 'ready'
-            ? value.restartRequired ? 'Restart pending' : 'Active'
-            : value?.restartRequired ? 'Removal pending restart' : 'Not configured'}
-        </span>
-      </header>
-      ${draft ? html`
-        <div class="archive-resource-editor gui-config-editor">
-          <fieldset class="gui-config-section"><legend>GUI listener and frontend</legend>
-            <div class="gui-config-fields">
-              ${textField('backend.bindAddress', 'Bind address', draft.backend.bindAddress, next => {
-                this.guiConfigurationDraft = {...draft, backend: {...draft.backend, bindAddress: next}};
-              })}
-              <label><span>Backend port</span><input type="number" min="1" max="65535"
-                aria-invalid=${validationIssue?.field === 'backend.port' ? 'true' : 'false'}
-                aria-describedby=${validationIssue?.field === 'backend.port' ? 'gui-configuration-error' : nothing}
-                .value=${String(draft.backend.port)} @input=${(event: Event) => {
-                  const input = event.currentTarget;
-                  if (input instanceof HTMLInputElement) {
-                    this.guiConfigurationDraft = {
-                      ...draft, backend: {...draft.backend, port: Number(input.value)},
-                    };
-                  }
-                }}></label>
-              ${textField('backend.basePath', 'Public frontend base path', draft.backend.basePath, next => {
-                this.guiConfigurationDraft = {...draft, backend: {...draft.backend, basePath: next}};
-              }, '/smithproxy-gui')}
-            </div>
-          </fieldset>
-          <fieldset class="gui-config-section"><legend>Frontend assets</legend>
-            <div class="gui-config-fields">
-              <label class="gui-config-toggle"><input type="checkbox"
-                .checked=${draft.frontend !== undefined}
-                @change=${(event: Event) => {
-                  const input = event.currentTarget;
-                  if (!(input instanceof HTMLInputElement)) return;
-                  this.guiConfigurationDraft = {...draft, frontend: input.checked ? {
-                    assetRoot: '/usr/share/smithproxy-gui',
-                  } : undefined};
-                }}><span>Override the packaged frontend asset directory</span></label>
-              ${draft.frontend ? html`${textField('frontend.assetRoot', 'Frontend asset root', draft.frontend.assetRoot, next => {
-                this.guiConfigurationDraft = {...draft, frontend: {assetRoot: next}};
-              }, '/usr/share/smithproxy-gui')}` : html`
-                <p>The executable's packaged frontend assets are used.</p>`}
-            </div>
-          </fieldset>
-          <fieldset class="gui-config-section"><legend>Smithproxy core connection</legend>
-            <div class="gui-config-fields">
-              <label class="gui-config-toggle"><input type="checkbox"
-                .checked=${draft.smithproxy !== undefined}
-                @change=${(event: Event) => {
-                  const input = event.currentTarget;
-                  if (!(input instanceof HTMLInputElement)) return;
-                  this.guiConfigurationDraft = {...draft, smithproxy: input.checked ? {
-                    apiUrl: 'https://127.0.0.1:55555',
-                    caCert: '/run/smithproxy-gui/api-ca.pem',
-                    apiTokenFile: '/run/smithproxy/gui-api.key',
-                    previousApiTokenFile: '/run/smithproxy/gui-api.previous.key',
-                    credentialEnabled: true,
-                    bootstrapFreshnessSeconds: 300,
-                    rotationSeconds: 86400,
-                    overlapSeconds: 3600,
-                    cliSocket: '/run/smithproxy-cli.sock',
-                  } : undefined};
-                }}><span>Enable authenticated Smithproxy management and configuration access</span></label>
-              ${draft.smithproxy ? html`
-                <label class="gui-config-toggle"><input type="checkbox"
-                  .checked=${draft.smithproxy.credentialEnabled}
-                  @change=${(event: Event) => {
-                    const input = event.currentTarget;
-                    if (input instanceof HTMLInputElement) this.guiConfigurationDraft = {
-                      ...draft, smithproxy: {...draft.smithproxy!, credentialEnabled: input.checked},
-                    };
-                  }}><span>Expose the rotating GUI management credential</span></label>
-                ${textField('smithproxy.apiUrl', 'Smithproxy API URL', draft.smithproxy.apiUrl, next => {
-                  this.guiConfigurationDraft = {...draft, smithproxy: {...draft.smithproxy!, apiUrl: next}};
-                }, 'https://127.0.0.1:55555')}
-                ${textField('smithproxy.caCert', 'Smithproxy API CA certificate', draft.smithproxy.caCert, next => {
-                  this.guiConfigurationDraft = {...draft, smithproxy: {...draft.smithproxy!, caCert: next}};
-                }, '/run/smithproxy-gui/api-ca.pem')}
-                ${textField('smithproxy.apiTokenFile', 'Current GUI API credential file', draft.smithproxy.apiTokenFile, next => {
-                  this.guiConfigurationDraft = {...draft, smithproxy: {...draft.smithproxy!, apiTokenFile: next}};
-                }, '/run/smithproxy/gui-api.key')}
-                ${textField('smithproxy.previousApiTokenFile', 'Previous GUI API credential file', draft.smithproxy.previousApiTokenFile, next => {
-                  this.guiConfigurationDraft = {...draft, smithproxy: {...draft.smithproxy!, previousApiTokenFile: next}};
-                }, '/run/smithproxy/gui-api.previous.key')}
-                ${secondsField(
-                  'smithproxy.bootstrapFreshnessSeconds', 'Accepted launcher seed age (seconds)',
-                  draft.smithproxy.bootstrapFreshnessSeconds, next => {
-                    this.guiConfigurationDraft = {
-                      ...draft, smithproxy: {...draft.smithproxy!, bootstrapFreshnessSeconds: next},
-                    };
-                  })}
-                ${secondsField(
-                  'smithproxy.rotationSeconds', 'Credential rotation interval (seconds)',
-                  draft.smithproxy.rotationSeconds, next => {
-                    this.guiConfigurationDraft = {
-                      ...draft, smithproxy: {...draft.smithproxy!, rotationSeconds: next},
-                    };
-                  })}
-                ${secondsField(
-                  'smithproxy.overlapSeconds', 'Previous credential overlap (seconds)',
-                  draft.smithproxy.overlapSeconds, next => {
-                    this.guiConfigurationDraft = {
-                      ...draft, smithproxy: {...draft.smithproxy!, overlapSeconds: next},
-                    };
-                  })}
-                ${textField('smithproxy.cliSocket', 'CLI broker Unix socket', draft.smithproxy.cliSocket, next => {
-                  this.guiConfigurationDraft = {...draft, smithproxy: {...draft.smithproxy!, cliSocket: next}};
-                }, '/run/smithproxy-cli.sock')}
-                <p class="metric-note">Smithproxy Core owns credential generation and rotation. The GUI
-                  only rereads the protected current and previous files during the bounded overlap.</p>
-              ` : html`<p>After restart this GUI will not connect to Smithproxy core.</p>`}
-            </div>
-          </fieldset>
-          <fieldset class="gui-config-section"><legend>Browser gateway</legend>
-            <div class="gui-config-fields">
-              <label class="gui-config-toggle"><input type="checkbox"
-                aria-invalid=${validationIssue?.field === 'gateway.enabled' ? 'true' : 'false'}
-                aria-describedby=${validationIssue?.field === 'gateway.enabled' ? 'gui-configuration-error' : nothing}
-                .checked=${draft.gateway !== undefined}
-                @change=${(event: Event) => {
-                  const input = event.currentTarget;
-                  if (!(input instanceof HTMLInputElement)) return;
-                  this.guiConfigurationDraft = {...draft, gateway: input.checked ? {
-                    secretFile: '/run/smithproxy/gui-gateway.key',
-                    previousSecretFile: '/run/smithproxy/gui-gateway.previous.key',
-                    credentialEnabled: true,
-                    bootstrapFreshnessSeconds: 300,
-                    rotationSeconds: 86400,
-                    overlapSeconds: 3600,
-                  } : undefined};
-                }}><span>Require a trusted frontend gateway for browser access</span></label>
-              ${draft.gateway ? html`
-                <label class="gui-config-toggle"><input type="checkbox"
-                  .checked=${draft.gateway.credentialEnabled}
-                  @change=${(event: Event) => {
-                    const input = event.currentTarget;
-                    if (input instanceof HTMLInputElement) this.guiConfigurationDraft = {
-                      ...draft, gateway: {...draft.gateway!, credentialEnabled: input.checked},
-                    };
-                  }}><span>Expose the rotating browser gateway credential</span></label>
-                ${textField('gateway.secretFile', 'Gateway credential file', draft.gateway.secretFile, next => {
-                  this.guiConfigurationDraft = {...draft, gateway: {...draft.gateway!, secretFile: next}};
-                }, '/run/smithproxy/gui-gateway.key')}
-                ${textField('gateway.previousSecretFile', 'Previous gateway credential file', draft.gateway.previousSecretFile, next => {
-                  this.guiConfigurationDraft = {...draft, gateway: {...draft.gateway!, previousSecretFile: next}};
-                }, '/run/smithproxy/gui-gateway.previous.key')}
-                ${secondsField(
-                  'gateway.bootstrapFreshnessSeconds', 'Launcher seed freshness (seconds)',
-                  draft.gateway.bootstrapFreshnessSeconds, next => {
-                    this.guiConfigurationDraft = {
-                      ...draft, gateway: {...draft.gateway!, bootstrapFreshnessSeconds: next},
-                    };
-                  })}
-                ${secondsField(
-                  'gateway.rotationSeconds', 'Credential rotation interval (seconds)',
-                  draft.gateway.rotationSeconds, next => {
-                    this.guiConfigurationDraft = {
-                      ...draft, gateway: {...draft.gateway!, rotationSeconds: next},
-                    };
-                  })}
-                ${secondsField(
-                  'gateway.overlapSeconds', 'Previous credential overlap (seconds)',
-                  draft.gateway.overlapSeconds, next => {
-                    this.guiConfigurationDraft = {
-                      ...draft, gateway: {...draft.gateway!, overlapSeconds: next},
-                    };
-                  })}
-              ` : html`<p>Direct standalone browser authentication is used on a loopback listener.</p>`}
-            </div>
-          </fieldset>
-        </div>
-        <div class="privacy-note">
-          Paths are persistent configuration. The referenced credentials are provisioned for the running boot;
-          their values are never stored in CFtar or returned to the browser.
-        </div>
-        ${validationError ? html`<div id="gui-configuration-error" class="metrics-message danger" role="alert">
-          ${validationError}
-        </div>` : nothing}
-        <div class="archive-actions">
-          <button class="primary" type="button"
-            ?disabled=${!valid || this.guiConfigurationBusy || !this.configSaveAvailable ||
-              !this.archiveInventory || !this.snapshot?.revision}
-            @click=${() => { void this.saveGuiConfiguration(); }}>${value?.state === 'absent'
-              ? 'Create GUI startup settings' : 'Publish GUI startup settings'}</button>
-          <button class="secondary" type="button" ?disabled=${this.guiConfigurationBusy}
-            @click=${() => { this.guiConfigurationDraft = undefined; }}>
-            Cancel
-          </button>
-        </div>
-      ` : html`
-        <dl>
-          <dt>Configuration schema</dt><dd>${value?.schemaVersion ?? 'Not configured'}</dd>
-          <dt>Running listener</dt><dd>${activeBackend ? backendEndpoint(activeBackend) : 'Not reported'}</dd>
-          <dt>Saved startup listener</dt><dd>${savedBackend ? backendEndpoint(savedBackend) : 'Not configured'}
-            ${backendRestartPending ? html` <span class="runtime-state warning">● differs from running</span>` :
-              activeBackend && savedBackend ? html` <span class="runtime-state success">● active</span>` : nothing}</dd>
-          <dt>Frontend assets</dt><dd>${value?.frontend?.assetRoot ?? 'Packaged default'}</dd>
-          <dt>Smithproxy API</dt><dd>${value?.smithproxy?.apiUrl ?? 'Not configured'}</dd>
-          <dt>Smithproxy API CA certificate</dt><dd>${value?.smithproxy?.caCert || 'System trust store'}</dd>
-          <dt>Saved API credential reference</dt><dd>${value?.smithproxy?.apiTokenFile ?? 'Not configured'}</dd>
-          <dt>Current API credential</dt><dd>${activeRuntime
-            ? html`<span class="runtime-state ${activeRuntime.smithproxyApiCredentialLoaded
-              ? 'success' : activeRuntime.smithproxyApiCredentialConfigured ? 'warning' : ''}">
-                ● ${activeRuntime.smithproxyApiCredentialLoaded ? 'Loaded'
-                  : activeRuntime.smithproxyApiCredentialConfigured ? 'Configured, not loaded' : 'Disabled'}
-              </span>`
-            : 'Not reported'}</dd>
-          <dt>Previous API credential</dt><dd>${activeRuntime
-            ? activeRuntime.previousSmithproxyApiCredentialLoaded
-              ? 'Loaded for rotation overlap'
-              : activeRuntime.smithproxyApiCredentialConfigured
-                ? 'No overlap credential loaded' : 'Disabled'
-            : 'Not reported'}</dd>
-          <dt>Saved CLI broker</dt><dd>${value?.smithproxy?.cliSocket || 'Disabled'}</dd>
-          <dt>CLI broker this boot</dt><dd>${activeRuntime
-            ? activeRuntime.cliBrokerConfigured ? 'Configured' : 'Disabled'
-            : 'Not reported'}</dd>
-          <dt>Saved browser gateway</dt><dd>${value?.gateway?.secretFile ?? 'Not configured'}</dd>
-          <dt>Saved previous gateway credential</dt><dd>${value?.gateway?.previousSecretFile || 'Not configured'}</dd>
-          <dt>Gateway credential this boot</dt><dd>${activeRuntime
-            ? html`<span class="runtime-state ${activeRuntime.browserGatewayCredentialLoaded
-              ? 'success' : activeRuntime.browserGatewayCredentialConfigured ? 'warning' : ''}">
-                ● ${activeRuntime.browserGatewayCredentialLoaded ? 'Loaded'
-                  : activeRuntime.browserGatewayCredentialConfigured ? 'Configured, not loaded' : 'Disabled'}
-              </span>`
-            : 'Not reported'}</dd>
-          <dt>Previous gateway credential</dt><dd>${activeRuntime
-            ? activeRuntime.previousBrowserGatewayCredentialLoaded
-              ? 'Loaded for rotation overlap'
-              : activeRuntime.browserGatewayCredentialConfigured
-                ? 'No overlap credential loaded' : 'Disabled'
-            : 'Not reported'}</dd>
-          <dt>Activation</dt><dd>${value?.restartRequired
-            ? 'Saved startup settings activate after a controlled restart.'
-            : 'The running process was started from this saved GUI configuration.'}</dd>
-        </dl>
-        <div class="archive-actions">
-          <button class="primary" type="button"
-            ?disabled=${this.guiConfigurationBusy || !this.configSaveAvailable || !this.archiveInventory}
-            @click=${() => this.editGuiConfiguration()}>
-            ${value?.state === 'ready' ? 'Edit GUI startup settings' : 'Configure GUI service'}
-          </button>
-          <button class="secondary" type="button" ?disabled=${this.guiConfigurationBusy}
-            @click=${() => { void this.loadGuiConfiguration(); }}>Refresh</button>
-        </div>
-      `}
-      ${this.guiConfigurationError ? html`
-        <div class="metrics-message danger" role="alert">${this.guiConfigurationError}</div>` : nothing}
-    </article>`;
+    return renderGuiConfigurationCardView({
+      value: this.guiConfiguration,
+      draft: this.guiConfigurationDraft,
+      busy: this.guiConfigurationBusy,
+      error: this.guiConfigurationError,
+      canPublish: this.configSaveAvailable && Boolean(this.archiveInventory && this.snapshot?.revision),
+      updateDraft: draft => { this.guiConfigurationDraft = draft; },
+      edit: () => this.editGuiConfiguration(),
+      save: () => { void this.saveGuiConfiguration(); },
+      refresh: () => { void this.loadGuiConfiguration(); },
+    });
   }
 
   private renderAdministratorCard() {
