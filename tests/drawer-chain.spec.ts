@@ -1234,6 +1234,25 @@ test('offers the slide-out CLI only when a real broker capability is available',
   expect(cliInputs.at(-1)?.toString()).toBe('configure terminal\redit policy\redit [0]\r');
 });
 
+test('reconnects the CLI after the broker closes a session', async ({page}) => {
+  let cliConnections = 0;
+  await page.routeWebSocket('**/api/v1/console', socket => {
+    cliConnections += 1;
+    if (cliConnections === 1) void socket.close({code: 1011, reason: 'Test broker restart'});
+  });
+  await mockSystemApi(page, {smithproxy: 'ready', consoleReady: true}, true, false);
+  await page.goto('/');
+
+  const consoleRegion = page.getByRole('region', {name: 'Smithproxy CLI console'});
+  await consoleRegion.getByRole('button', {name: /Console/u}).click();
+  const reconnect = consoleRegion.getByRole('button', {name: 'Reconnect', exact: true});
+  await expect(reconnect).toBeVisible();
+
+  await reconnect.click();
+  await expect.poll(() => cliConnections).toBe(2);
+  await expect(consoleRegion.getByText('Connected to Smithproxy CLI')).toBeVisible();
+});
+
 test('keeps the collapsed console compact and toggles it with Backquote', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready', consoleReady: true}, true, false);
   await page.goto('/');

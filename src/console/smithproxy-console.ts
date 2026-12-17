@@ -256,7 +256,7 @@ export class SmithproxyConsole extends LitElement {
             <span class="state ${this.connectionState}" title=${this.connectionDetail}>${this.connectionDetail}</span>
           </button>
           ${this.expanded && (this.connectionState === 'closed' || this.connectionState === 'error') ? html`
-            <button class="action" type="button" @click=${() => this.connect()}>Reconnect</button>` : nothing}
+            <button class="action" type="button" @click=${() => { void this.openConsole(); }}>Reconnect</button>` : nothing}
           ${this.expanded && this.connectionState === 'connected' ? html`
             <button class="action" type="button"
               @click=${() => this.disconnect('CLI session closed.')}>Disconnect</button>` : nothing}
