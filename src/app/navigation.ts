@@ -9,7 +9,7 @@ export const navigationIcons: Readonly<Record<string, string>> = {
 };
 
 export const sectionDescriptions: Readonly<Record<string, string>> = {
-  Dashboard: 'Traffic, configuration, and operational status',
+  Dashboard: 'Runtime activity and operational status',
   Network: 'Traffic activity, listeners, interfaces, and nearby systems',
   Objects: 'Reusable configuration, profiles, and trust assets',
   Policy: 'Ordered traffic decisions and inspection behavior',

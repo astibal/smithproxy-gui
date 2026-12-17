@@ -12550,15 +12550,6 @@ export class SmithproxyApp extends LitElement {
           </article>
           ${this.renderGuiConfigurationCard()}
           ${this.renderAdministratorCard()}
-          <article class="domain-card" data-system-section="gui-service">
-            <header><div><h3>Smithproxy connection</h3><p>Authenticated management link</p></div></header>
-            <dl>
-              <dt>Status</dt><dd>${displayState(this.systemStatus.smithproxy)}</dd>
-              <dt>Last check</dt><dd>${this.timeLabel(this.systemStatus.checkedAtUnixMs)}</dd>
-              <dt>Last success</dt><dd>${this.timeLabel(this.systemStatus.lastSuccessAtUnixMs)}</dd>
-              <dt>Credentials</dt><dd>Held by the management service</dd>
-            </dl>
-          </article>
           <details class="domain-card management-diagnostics" data-system-section="operations">
             <summary>
               <div><h3>Management diagnostics</h3><p>Event delivery, GUI core, capability, trust, and gateway internals</p></div>
