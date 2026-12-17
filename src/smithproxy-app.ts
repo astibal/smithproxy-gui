@@ -12559,13 +12559,6 @@ export class SmithproxyApp extends LitElement {
               <dt>Credentials</dt><dd>Held by the management service</dd>
             </dl>
           </article>
-          <article class="domain-card" data-system-section="appearance">
-            <header><div><h3>Shared appearance</h3><p>Uses the common management theme</p></div></header>
-            <p class="metric-note">
-              Color palette and light or dark mode are controlled by the host management interface.
-              Changes apply to Smithproxy automatically.
-            </p>
-          </article>
           <details class="domain-card management-diagnostics" data-system-section="operations">
             <summary>
               <div><h3>Management diagnostics</h3><p>Event delivery, GUI core, capability, trust, and gateway internals</p></div>

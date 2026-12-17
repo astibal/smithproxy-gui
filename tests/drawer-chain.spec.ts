@@ -8036,14 +8036,6 @@ test('organizes operational surfaces into focused administrator views', async ({
   await page.getByRole('button', {name: 'System', exact: true}).click();
   await page.getByRole('button', {name: 'Startup & backups', exact: true}).click();
   await expect(page.getByRole('heading', {name: 'Augment overlays'})).toHaveCount(0);
-  await page.getByRole('button', {name: 'Appearance', exact: true}).click();
-  await expect(page.getByRole('heading', {level: 2, name: 'Appearance'})).toBeVisible();
-  const appearance = page.getByRole('article').filter({
-    has: page.getByRole('heading', {name: 'Shared appearance'}),
-  });
-  await expect(appearance).toContainText('Uses the common management theme');
-  await expect(appearance).toContainText('controlled by the host management interface');
-  await expect(appearance.getByRole('term')).toHaveCount(0);
   await expect(page.getByRole('heading', {name: 'Background operations'})).toHaveCount(0);
   await page.getByRole('button', {name: 'Operations', exact: true}).click();
   await expect(page.getByRole('heading', {name: 'Background operations'})).toBeVisible();

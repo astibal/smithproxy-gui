@@ -15,7 +15,7 @@ export const sectionDescriptions: Readonly<Record<string, string>> = {
   Policy: 'Ordered traffic decisions and inspection behavior',
   Monitoring: 'Traffic, sessions, operational health, and capacity',
   Logs: 'Operational events and administrative audit',
-  System: 'Configuration, captures, appearance, and management health',
+  System: 'Configuration, captures, access, and management health',
   Search: 'Configuration search results',
   Draft: 'Review and commit pending configuration changes',
 };
@@ -27,7 +27,7 @@ export type NetworkView = 'overview' | 'neighborhood' | 'interfaces' | 'configur
 export type MonitoringView = 'overview' | 'traffic' | 'sessions' | 'tls';
 export type LogsView = 'events' | 'audit';
 export type SystemView = 'configuration' | 'settings' | 'captures' | 'administrators' |
-  'gui-service' | 'integrations' | 'operations' | 'appearance' | 'control-plane';
+  'gui-service' | 'integrations' | 'operations' | 'control-plane';
 export type SettingsGroup = 'interfaces' | 'traffic' | 'workers' | 'listeners' | 'logging' |
   'administration' | 'resolution' | 'certificates' | 'assets' | 'tuning' |
   'management-api' | 'webhook' | 'debug';
@@ -94,7 +94,6 @@ export const systemNavigation: ReadonlyArray<{kind: SystemView; label: string; i
   {kind: 'gui-service', label: 'GUI service', icon: '▣'},
   {kind: 'integrations', label: 'Integrations', icon: '↗'},
   {kind: 'operations', label: 'Operations', icon: '⚙'},
-  {kind: 'appearance', label: 'Appearance', icon: '◐'},
   {kind: 'control-plane', label: 'Connectivity', icon: '⌘'},
 ];
 
@@ -129,10 +128,6 @@ export const systemViewPresentation: Readonly<Record<SystemView, {
   operations: {
     title: 'Operations',
     description: 'Inspect background work and advanced management diagnostics',
-  },
-  appearance: {
-    title: 'Appearance',
-    description: 'Choose how this management interface looks',
   },
   'control-plane': {
     title: 'Connectivity',

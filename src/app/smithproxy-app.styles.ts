@@ -450,7 +450,6 @@ export const smithproxyAppStyles = css`
   .system-grid[data-view='gui-service'] > [data-system-section~='gui-service'],
   .system-grid[data-view='integrations'] > [data-system-section~='integrations'],
   .system-grid[data-view='operations'] > [data-system-section~='operations'],
-  .system-grid[data-view='appearance'] > [data-system-section~='appearance'] { display: block; }
   .archive-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 16px; }
   .archive-actions input[type='file'] { min-width: min(100%, 280px); color: var(--app-muted); }
   .archive-confirm { display: flex; gap: 8px; align-items: start; margin-top: 14px; color: var(--app-muted); }
