@@ -1,4 +1,7 @@
-export const navigation = ['Dashboard', 'Network', 'Objects', 'Policy', 'Monitoring', 'Logs', 'System'];
+export const navigation = [
+  'Dashboard', 'Network', 'Objects', 'Policy', 'Monitoring', 'Logs', 'System',
+] as const;
+export type PrimaryNavigationItem = (typeof navigation)[number] | 'Draft';
 
 export const navigationIcons: Readonly<Record<string, string>> = {
   Dashboard: '⌂', Network: '⌁', Objects: '◇', Policy: '≣', Draft: '✎',

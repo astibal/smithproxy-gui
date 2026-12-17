@@ -87,6 +87,11 @@ import {
   type AdministratorKeysEditor,
 } from './views/administrator-view';
 import {
+  renderAdministratorLogin as renderAdministratorLoginView,
+  renderBackendTrustFailure as renderBackendTrustFailureView,
+  type CapabilityBootstrapState,
+} from './views/authentication-view';
+import {
   connectingSystemStatus,
   displayState,
   statusFromFailure,
@@ -96,29 +101,25 @@ import {
 } from './state/system-status';
 import {smithproxyAppStyles} from './app/smithproxy-app.styles';
 import {
-  logsNavigation,
-  monitoringNavigation,
   navigation,
-  navigationIcons,
-  networkNavigation,
   objectNavigation,
-  profileObjectNavigation,
   securityObjectNavigation,
   sectionDescriptions,
   settingsEditorSections,
-  systemNavigation,
   systemViewPresentation,
   type LogsView,
   type MonitoringView,
   type NetworkView,
   type ObjectKindFilter,
   type ObjectSectionKind,
+  type PrimaryNavigationItem,
   type ProfileCreateType,
   type ProfileObjectFilter,
   type SecurityObjectFilter,
   type SettingsGroup,
   type SystemView,
 } from './app/navigation';
+import {renderSidebarNavigation} from './views/sidebar-navigation';
 
 const policyActions = ['accept', 'deny', 'reject'] as const;
 const policyNatModes = ['auto', 'none'] as const;
@@ -128,7 +129,6 @@ type FqdnEvaluation = Pick<DnsLookup, 'name' | 'state' | 'addresses'> & {
   pending: boolean;
   error?: string;
 };
-type CapabilityBootstrapState = 'discovering' | 'refreshing' | 'ready' | 'unavailable';
 type EventCategoryFilter = 'all' | 'control-plane' | 'backend-job';
 type PolicyStatusFilter = 'all' | 'enabled' | 'disabled';
 type SessionStateFilter = 'all' | 'active' | 'closed';
@@ -1861,6 +1861,86 @@ export class SmithproxyApp extends LitElement {
       gateway: current?.gateway ? {...current.gateway} : undefined,
     };
     this.guiConfigurationError = undefined;
+  }
+
+  private selectPrimaryNavigation(item: PrimaryNavigationItem): void {
+    if (item === 'Objects') {
+      const wasActive = this.activeSection === 'Objects';
+      this.activeSection = 'Objects';
+      this.objectNavigationExpanded = wasActive ? !this.objectNavigationExpanded : true;
+      void this.fitSidebarNavigation('Objects');
+      return;
+    }
+    if (item === 'Network') {
+      const wasActive = this.activeSection === 'Network';
+      this.activeSection = 'Network';
+      this.networkView = 'overview';
+      this.networkNavigationExpanded = wasActive ? !this.networkNavigationExpanded : true;
+      void this.fitSidebarNavigation('Network');
+      return;
+    }
+    if (item === 'Monitoring') {
+      const wasActive = this.activeSection === 'Monitoring';
+      this.activeSection = 'Monitoring';
+      this.monitoringView = 'overview';
+      this.monitoringNavigationExpanded = wasActive ? !this.monitoringNavigationExpanded : true;
+      void this.fitSidebarNavigation('Monitoring');
+      return;
+    }
+    if (item === 'Policy') {
+      const wasActive = this.activeSection === 'Policy' || this.activeSection === 'Draft';
+      this.activeSection = 'Policy';
+      this.policyNavigationExpanded = wasActive ? !this.policyNavigationExpanded : true;
+      void this.fitSidebarNavigation('Policy');
+      return;
+    }
+    if (item === 'Logs') {
+      const wasActive = this.activeSection === 'Logs';
+      this.activeSection = 'Logs';
+      this.logsView = 'events';
+      this.logsNavigationExpanded = wasActive ? !this.logsNavigationExpanded : true;
+      void this.fitSidebarNavigation('Logs');
+      return;
+    }
+    if (item === 'System') {
+      const wasActive = this.activeSection === 'System';
+      this.activeSection = 'System';
+      this.systemView = 'configuration';
+      this.systemNavigationExpanded = wasActive ? !this.systemNavigationExpanded : true;
+      void this.fitSidebarNavigation('System');
+      if (this.configReadAvailable && !this.archiveInventory && !this.archiveBusy) {
+        void this.loadArchiveInventory();
+      }
+      if (this.configReadAvailable && !this.guiConfiguration && !this.guiConfigurationBusy) {
+        void this.loadGuiConfiguration();
+      }
+      return;
+    }
+
+    this.activeSection = item;
+    this.networkNavigationExpanded = false;
+    this.objectNavigationExpanded = false;
+    this.monitoringNavigationExpanded = false;
+    this.policyNavigationExpanded = false;
+    this.logsNavigationExpanded = false;
+    this.systemNavigationExpanded = false;
+  }
+
+  private selectSystemNavigation(kind: SystemView): void {
+    this.activeSection = 'System';
+    this.systemView = kind;
+    this.systemNavigationExpanded = true;
+    if (this.configReadAvailable && !this.archiveInventory && !this.archiveBusy) {
+      void this.loadArchiveInventory();
+    }
+    if (kind === 'gui-service' && this.configReadAvailable &&
+        !this.guiConfiguration && !this.guiConfigurationBusy) {
+      void this.loadGuiConfiguration();
+    }
+    if (kind === 'administrators' && this.gatewaySession?.authenticated === true &&
+        !this.administratorInventory && !this.administratorInventoryBusy) {
+      void this.loadAdministratorInventory();
+    }
   }
 
   /**
@@ -16949,120 +17029,49 @@ export class SmithproxyApp extends LitElement {
     }
   }
 
+  private renderAdministratorLogin() {
+    return renderAdministratorLoginView({
+      administratorName: this.loginAdministratorName,
+      password: this.loginPassword,
+      initialPasswordRequired: this.loginInitialPasswordRequired,
+      newPassword: this.loginNewPassword,
+      passwordConfirmation: this.loginPasswordConfirmation,
+      error: this.loginError,
+      notice: this.loginNotice,
+      busy: this.loginBusy,
+      updateAdministratorName: name => {
+        this.loginAdministratorName = name;
+        this.loginInitialPasswordRequired = false;
+        this.loginPassword = '';
+        this.loginNewPassword = '';
+        this.loginPasswordConfirmation = '';
+        this.loginNotice = undefined;
+      },
+      updatePassword: password => { this.loginPassword = password; },
+      updateNewPassword: password => { this.loginNewPassword = password; },
+      updatePasswordConfirmation: password => {
+        this.loginPasswordConfirmation = password;
+      },
+      submit: () => { void this.loginAdministrator(); },
+    });
+  }
+
   /** Replaces the administrator workspace when the GUI backend cannot authenticate to Core. */
   private renderBackendTrustFailure() {
-    const checkedAt = this.systemStatus.checkedAtUnixMs ?? this.capabilityCheckedAtUnixMs;
-    const credentialUnavailable = this.systemStatus.detail.includes(
-      'runtime credential is unavailable',
-    );
-    const coreStatus = credentialUnavailable ? 'Not checked' : 'Reachable';
-    const authenticationStatus = credentialUnavailable ? 'Credential unavailable' : 'Rejected';
-    const coreResponse = credentialUnavailable ? 'Request not attempted' : '401/403 Unauthorized';
-    return html`<main class="auth-shell">
-      <section class="auth-card trust-failure-card" role="alert">
-        <div class="brand"><span class="brand-mark">S</span><span>Smithproxy</span></div>
-        <h1>Backend-to-Core authentication failed</h1>
-        <p>${credentialUnavailable
-          ? 'The GUI backend cannot load its Smithproxy Core management credential.'
-          : 'The GUI backend can reach Smithproxy Core, but its management credential was rejected.'}
-          The administrator workspace is hidden until trust is restored.</p>
-        <table class="trust-failure-summary" aria-label="Backend-to-Core trust status">
-          <tbody>
-            <tr><th scope="row">GUI backend</th><td>Running</td></tr>
-            <tr><th scope="row">Smithproxy Core</th><td>${coreStatus}</td></tr>
-            <tr><th scope="row">Authentication</th><td class="trust-failure-detail">${authenticationStatus}</td></tr>
-            <tr><th scope="row">Core response</th><td>${coreResponse}</td></tr>
-            <tr><th scope="row">Last check</th><td>${this.timeLabel(checkedAt)}</td></tr>
-          </tbody>
-        </table>
-        <p>Check Smithproxy GUI logs for the credential file or Core rejection details.</p>
-        <button class="primary" type="button"
-          ?disabled=${this.capabilityBootstrapState === 'refreshing'}
-          @click=${() => { void this.loadCapabilities(); }}>
-          ${this.capabilityBootstrapState === 'refreshing' ? 'Retrying…' : 'Retry connection'}
-        </button>
-      </section>
-    </main>`;
+    return renderBackendTrustFailureView({
+      systemDetail: this.systemStatus.detail,
+      checkedAtUnixMs: this.systemStatus.checkedAtUnixMs,
+      capabilityCheckedAtUnixMs: this.capabilityCheckedAtUnixMs,
+      bootstrapState: this.capabilityBootstrapState,
+      timeLabel: value => this.timeLabel(value),
+      retry: () => { void this.loadCapabilities(); },
+    });
   }
 
   protected render() {
     if (this.loadingError) return html`<div class="error" role="alert">${this.loadingError}</div>`;
     if (this.gatewaySession?.mode === 'standalone' && !this.gatewaySession.authenticated) {
-      const validName = /^[A-Za-z0-9._@-]{1,64}$/u.test(this.loginAdministratorName.trim());
-      const validPassword = this.loginPassword.length <= 256;
-      const validNewPassword = this.loginNewPassword.length > 0 &&
-        this.loginNewPassword.length <= 256;
-      const confirmedNewPassword = validNewPassword &&
-        this.loginNewPassword === this.loginPasswordConfirmation;
-      let credentialsReady = validPassword;
-      let submitLabel = 'Sign in';
-      if (this.loginInitialPasswordRequired) {
-        credentialsReady = confirmedNewPassword;
-        submitLabel = 'Set password and sign in';
-      }
-      if (this.loginBusy) submitLabel = 'Signing in…';
-      return html`<main class="auth-shell">
-        <form class="auth-card" @submit=${(event: SubmitEvent) => {
-          event.preventDefault();
-          void this.loginAdministrator();
-        }}>
-          <div class="brand"><span class="brand-mark">S</span><span>Smithproxy</span></div>
-          <h1>Administrator login</h1>
-          <p>Authenticate to manage this Smithproxy instance.</p>
-          <label>Administrator
-            <input type="text" autocomplete="username" maxlength="64"
-              .value=${this.loginAdministratorName}
-              @input=${(event: Event) => {
-                const input = event.currentTarget;
-                if (input instanceof HTMLInputElement) {
-                  this.loginAdministratorName = input.value;
-                  this.loginInitialPasswordRequired = false;
-                  this.loginPassword = '';
-                  this.loginNewPassword = '';
-                  this.loginPasswordConfirmation = '';
-                  this.loginNotice = undefined;
-                }
-              }}>
-          </label>
-          ${this.loginInitialPasswordRequired ? html`
-            <label>New password
-              <input type="password" autocomplete="new-password" maxlength="256"
-                .value=${this.loginNewPassword}
-                @input=${(event: Event) => {
-                  const input = event.currentTarget;
-                  if (input instanceof HTMLInputElement) this.loginNewPassword = input.value;
-                }}>
-            </label>
-            <label>Confirm new password
-              <input type="password" autocomplete="new-password" maxlength="256"
-                .value=${this.loginPasswordConfirmation}
-                @input=${(event: Event) => {
-                  const input = event.currentTarget;
-                  if (input instanceof HTMLInputElement) {
-                    this.loginPasswordConfirmation = input.value;
-                  }
-                }}>
-            </label>
-          ` : html`
-            <label>Password
-              <input type="password" autocomplete="current-password" maxlength="256"
-                .value=${this.loginPassword}
-                @input=${(event: Event) => {
-                  const input = event.currentTarget;
-                  if (input instanceof HTMLInputElement) this.loginPassword = input.value;
-                }}>
-            </label>
-          `}
-          ${this.loginNotice ? html`<p class="metrics-message success" role="status">
-            ${this.loginNotice}
-          </p>` : nothing}
-          ${this.loginError ? html`<p class="error" role="alert">${this.loginError}</p>` : nothing}
-          <button class="primary" type="submit"
-            ?disabled=${this.loginBusy || !validName || !credentialsReady}>
-            ${submitLabel}
-          </button>
-        </form>
-      </main>`;
+      return this.renderAdministratorLogin();
     }
     if (this.systemStatus.smithproxy === 'unauthorized') {
       return this.renderBackendTrustFailure();
@@ -17147,7 +17156,7 @@ export class SmithproxyApp extends LitElement {
     };
     // Draft is a global configuration workspace, not a child of whichever
     // object type happened to produce its first pending operation.
-    const visibleNavigation = this.draftChangeCount > 0
+    const visibleNavigation: ReadonlyArray<PrimaryNavigationItem> = this.draftChangeCount > 0
       ? [...navigation.slice(0, 4), 'Draft', ...navigation.slice(4)]
       : navigation;
     const sectionTitle = this.activeSection === 'Objects' ? this.objectViewLabel() : this.activeSection;
@@ -17155,208 +17164,58 @@ export class SmithproxyApp extends LitElement {
     return html`
       <div class="shell ${this.consoleAvailable ? 'console-available' : ''} ${
         this.consoleExpanded ? 'console-expanded' : ''}" @keydown=${this.handleKeydown}>
-        <aside class="sidebar">
-          <div class="brand"><span class="brand-mark">S</span><span>Smithproxy</span></div>
-          <nav aria-label="Primary navigation">
-            ${visibleNavigation.map(item => html`
-              <div class="nav-item ${['Network', 'Objects', 'Policy', 'Monitoring', 'Logs', 'System'].includes(item)
-                ? `${item.toLowerCase()}-nav-item` : ''}">
-                <button type="button" class=${['Network', 'Objects', 'Policy', 'Monitoring', 'Logs', 'System'].includes(item)
-                  ? `${item.toLowerCase()}-nav-toggle` : nothing}
-                  aria-current=${this.activeSection === item ? 'page' : nothing}
-                  aria-expanded=${item === 'Objects' ? String(this.objectNavigationExpanded) :
-                    item === 'Network' ? String(this.networkNavigationExpanded) :
-                    item === 'Policy' ? String(this.policyNavigationExpanded) :
-                    item === 'Monitoring' ? String(this.monitoringNavigationExpanded) :
-                    item === 'Logs' ? String(this.logsNavigationExpanded) :
-                    item === 'System' ? String(this.systemNavigationExpanded) : nothing}
-                  title=${item} @click=${() => {
-                    if (item === 'Objects') {
-                      const wasActive = this.activeSection === 'Objects';
-                      this.activeSection = 'Objects';
-                      this.objectNavigationExpanded = wasActive ? !this.objectNavigationExpanded : true;
-                      void this.fitSidebarNavigation('Objects');
-                    } else if (item === 'Network') {
-                      const wasActive = this.activeSection === 'Network';
-                      this.activeSection = 'Network';
-                      this.networkView = 'overview';
-                      this.networkNavigationExpanded = wasActive ? !this.networkNavigationExpanded : true;
-                      void this.fitSidebarNavigation('Network');
-                    } else if (item === 'Monitoring') {
-                      const wasActive = this.activeSection === 'Monitoring';
-                      this.activeSection = 'Monitoring';
-                      this.monitoringView = 'overview';
-                      this.monitoringNavigationExpanded = wasActive ? !this.monitoringNavigationExpanded : true;
-                      void this.fitSidebarNavigation('Monitoring');
-                    } else if (item === 'Policy') {
-                      const wasActive = this.activeSection === 'Policy' || this.activeSection === 'Draft';
-                      this.activeSection = 'Policy';
-                      this.policyNavigationExpanded = wasActive ? !this.policyNavigationExpanded : true;
-                      void this.fitSidebarNavigation('Policy');
-                    } else if (item === 'Logs') {
-                      const wasActive = this.activeSection === 'Logs';
-                      this.activeSection = 'Logs';
-                      this.logsView = 'events';
-                      this.logsNavigationExpanded = wasActive ? !this.logsNavigationExpanded : true;
-                      void this.fitSidebarNavigation('Logs');
-                    } else if (item === 'System') {
-                      const wasActive = this.activeSection === 'System';
-                      this.activeSection = 'System';
-                      this.systemView = 'configuration';
-                      this.systemNavigationExpanded = wasActive ? !this.systemNavigationExpanded : true;
-                      void this.fitSidebarNavigation('System');
-                      if (this.configReadAvailable && !this.archiveInventory && !this.archiveBusy) {
-                        void this.loadArchiveInventory();
-                      }
-                      if (this.configReadAvailable && !this.guiConfiguration && !this.guiConfigurationBusy) {
-                        void this.loadGuiConfiguration();
-                      }
-                    } else {
-                      this.activeSection = item;
-                      this.networkNavigationExpanded = false;
-                      this.objectNavigationExpanded = false;
-                      this.monitoringNavigationExpanded = false;
-                      this.policyNavigationExpanded = false;
-                      this.logsNavigationExpanded = false;
-                      this.systemNavigationExpanded = false;
-                    }
-                  }}>
-                  <span class="nav-icon" aria-hidden="true">
-                    ${navigationIcons[item] ?? '·'}
-                  </span>
-                  <span class="nav-label">${item}</span>
-                  ${['Network', 'Objects', 'Policy', 'Monitoring', 'Logs', 'System'].includes(item)
-                    ? html`<span class="nav-expand" aria-hidden="true">›</span>` : nothing}
-                </button>
-                ${navigationBadge(item)
-                  ? html`<span class="nav-badge" aria-hidden="true">${navigationBadge(item)}</span>` : nothing}
-                ${item === 'Network' ? html`
-                  <div class="object-subnav" role="group" aria-label="Network categories"
-                    ?hidden=${!this.networkNavigationExpanded}>
-                    ${networkNavigation.map(category => html`<button type="button"
-                      aria-label=${category.label} title=${category.label}
-                      aria-current=${this.activeSection === 'Network' && this.networkView === category.kind ? 'page' : nothing}
-                      @click=${() => {
-                        this.activeSection = 'Network'; this.networkView = category.kind;
-                        this.networkNavigationExpanded = true;
-                      }}><span class="nav-icon" aria-hidden="true">${category.icon}</span>
-                      <span class="nav-label">${category.label}</span></button>`)}
-                  </div>` : nothing}
-                ${item === 'Objects' ? html`
-                  <div class="object-subnav" role="group" aria-label="Object categories"
-                    ?hidden=${!this.objectNavigationExpanded}>
-                    ${objectNavigation.map(category => html`
-                      <button type="button"
-                        aria-current=${this.activeSection === 'Objects' && this.objectKindFilter === category.kind &&
-                          (category.kind !== 'security' || this.securityObjectFilter === category.securityFilter ||
-                            (category.securityFilter === 'signatures' &&
-                              ['starttls', 'detection'].includes(this.securityObjectFilter))) ? 'page' : nothing}
-                        title=${category.label}
-                        @click=${() => this.selectObjectView(category.kind, category.securityFilter ?? 'all')}>
-                        <span class="nav-icon" aria-hidden="true">${category.icon}</span>
-                        <span class="nav-label">${category.label}</span>
-                        ${objectNavigationCount(category) !== undefined ? html`
-                          <span class="nav-count" aria-hidden="true">${objectNavigationCount(category)}</span>
-                        ` : nothing}
-                      </button>
-                      ${category.kind === 'profile' && this.activeSection === 'Objects' &&
-                        this.objectKindFilter === 'profile' ? html`
-                        <div class="nested-subnav" role="group" aria-label="Profile categories">
-                          ${profileObjectNavigation.map(profile => html`<button type="button"
-                            title=${profile.label}
-                            aria-current=${this.profileObjectFilter === profile.kind ? 'page' : nothing}
-                            @click=${() => {
-                              this.selectObjectView('profile');
-                              this.profileObjectFilter = profile.kind;
-                            }}><span class="nav-icon nested-nav-icon" data-kind=${profile.kind} aria-hidden="true"></span>
-                            <span class="nav-label">${profile.label}</span>
-                            <span class="nav-count" aria-hidden="true">${profileNavigationCount(profile.kind)}</span>
-                          </button>`)}
-                        </div>
-                      ` : nothing}
-                      ${category.kind === 'security' && category.securityFilter === 'signatures' &&
-                        this.activeSection === 'Objects' && this.objectKindFilter === 'security' &&
-                        this.securityObjectFilter !== 'trust' ? html`
-                        <div class="nested-subnav" role="group" aria-label="Signature categories">
-                          ${securityObjectNavigation.map(security => html`<button type="button"
-                            title=${security.label}
-                            aria-current=${this.securityObjectFilter === security.kind ? 'page' : nothing}
-                            @click=${() => {
-                              this.selectObjectView('security', security.kind);
-                            }}><span class="nav-icon nested-nav-icon" data-kind=${security.kind} aria-hidden="true"></span>
-                            <span class="nav-label">${security.label}</span>
-                            <span class="nav-count" aria-hidden="true">${signatureNavigationCount(security.kind)}</span>
-                          </button>`)}
-                        </div>
-                      ` : nothing}
-                    `)}
-                  </div>
-                ` : nothing}
-                ${item === 'Policy' ? html`
-                  <div class="object-subnav" role="group" aria-label="Policy categories"
-                    ?hidden=${!this.policyNavigationExpanded}>
-                    <button type="button" aria-label="Policy rules"
-                      aria-current=${this.activeSection === 'Policy' ? 'page' : nothing}
-                      @click=${() => {
-                        this.activeSection = 'Policy'; this.policyNavigationExpanded = true;
-                      }}><span class="nav-icon" aria-hidden="true">≣</span>
-                      <span class="nav-label">Rules</span></button>
-                  </div>
-                ` : nothing}
-                ${item === 'Monitoring' ? html`
-                  <div class="object-subnav" role="group" aria-label="Monitoring categories"
-                    ?hidden=${!this.monitoringNavigationExpanded}>
-                    ${monitoringNavigation.map(category => html`<button type="button"
-                      aria-label=${category.label} title=${category.label}
-                      aria-current=${this.activeSection === 'Monitoring' && this.monitoringView === category.kind ? 'page' : nothing}
-                      @click=${() => {
-                        this.activeSection = 'Monitoring'; this.monitoringView = category.kind;
-                        this.monitoringNavigationExpanded = true;
-                      }}><span class="nav-icon" aria-hidden="true">${category.icon}</span>
-                      <span class="nav-label">${category.label}</span></button>`)}
-                  </div>` : nothing}
-                ${item === 'Logs' ? html`
-                  <div class="object-subnav" role="group" aria-label="Log categories"
-                    ?hidden=${!this.logsNavigationExpanded}>
-                    ${logsNavigation.map(category => html`<button type="button"
-                      aria-label=${category.label} title=${category.label}
-                      aria-current=${this.activeSection === 'Logs' && this.logsView === category.kind ? 'page' : nothing}
-                      @click=${() => {
-                        this.activeSection = 'Logs'; this.logsView = category.kind;
-                        this.logsNavigationExpanded = true;
-                      }}><span class="nav-icon" aria-hidden="true">${category.icon}</span>
-                      <span class="nav-label">${category.label}</span></button>`)}
-                  </div>` : nothing}
-                ${item === 'System' ? html`
-                  <div class="object-subnav" role="group" aria-label="System categories"
-                    ?hidden=${!this.systemNavigationExpanded}>
-                    ${systemNavigation.map(category => html`<button type="button"
-                      aria-label=${category.label} title=${category.label}
-                      aria-current=${this.activeSection === 'System' && this.systemView === category.kind ? 'page' : nothing}
-                      @click=${() => {
-                        this.activeSection = 'System'; this.systemView = category.kind;
-                        this.systemNavigationExpanded = true;
-                        if (this.configReadAvailable && !this.archiveInventory && !this.archiveBusy) {
-                          void this.loadArchiveInventory();
-                        }
-                        if (category.kind === 'gui-service' && this.configReadAvailable &&
-                            !this.guiConfiguration && !this.guiConfigurationBusy) {
-                          void this.loadGuiConfiguration();
-                        }
-                        if (category.kind === 'administrators' &&
-                            this.gatewaySession?.authenticated === true &&
-                            !this.administratorInventory &&
-                            !this.administratorInventoryBusy) {
-                          void this.loadAdministratorInventory();
-                        }
-                      }}><span class="nav-icon" aria-hidden="true">${category.icon}</span>
-                      <span class="nav-label">${category.label}</span></button>`)}
-                  </div>
-                ` : nothing}
-              </div>
-            `)}
-          </nav>
-        </aside>
+        ${renderSidebarNavigation({
+          items: visibleNavigation,
+          activeSection: this.activeSection,
+          expanded: {
+            Network: this.networkNavigationExpanded,
+            Objects: this.objectNavigationExpanded,
+            Policy: this.policyNavigationExpanded,
+            Monitoring: this.monitoringNavigationExpanded,
+            Logs: this.logsNavigationExpanded,
+            System: this.systemNavigationExpanded,
+          },
+          networkView: this.networkView,
+          objectKindFilter: this.objectKindFilter,
+          profileObjectFilter: this.profileObjectFilter,
+          securityObjectFilter: this.securityObjectFilter,
+          monitoringView: this.monitoringView,
+          logsView: this.logsView,
+          systemView: this.systemView,
+          badge: item => navigationBadge(item),
+          objectCount: category => objectNavigationCount(category),
+          profileCount: kind => profileNavigationCount(kind),
+          signatureCount: kind => signatureNavigationCount(kind),
+          selectPrimary: item => this.selectPrimaryNavigation(item),
+          selectPolicyRules: () => {
+            this.activeSection = 'Policy';
+            this.policyNavigationExpanded = true;
+          },
+          selectNetwork: kind => {
+            this.activeSection = 'Network';
+            this.networkView = kind;
+            this.networkNavigationExpanded = true;
+          },
+          selectObject: (kind, securityFilter) => {
+            this.selectObjectView(kind, securityFilter ?? 'all');
+          },
+          selectProfile: kind => {
+            this.selectObjectView('profile');
+            this.profileObjectFilter = kind;
+          },
+          selectSecurity: kind => this.selectObjectView('security', kind),
+          selectMonitoring: kind => {
+            this.activeSection = 'Monitoring';
+            this.monitoringView = kind;
+            this.monitoringNavigationExpanded = true;
+          },
+          selectLogs: kind => {
+            this.activeSection = 'Logs';
+            this.logsView = kind;
+            this.logsNavigationExpanded = true;
+          },
+          selectSystem: kind => this.selectSystemNavigation(kind),
+        })}
         <main class="main">
           <header class="topbar">
             <h1>${sectionTitle}</h1>
