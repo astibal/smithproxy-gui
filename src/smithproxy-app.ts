@@ -120,6 +120,7 @@ import {
   type SystemView,
 } from './app/navigation';
 import {renderSidebarNavigation} from './views/sidebar-navigation';
+import {renderApplicationHeader, renderStatusBar} from './views/application-chrome';
 
 const policyActions = ['accept', 'deny', 'reject'] as const;
 const policyNatModes = ['auto', 'none'] as const;
@@ -17217,89 +17218,41 @@ export class SmithproxyApp extends LitElement {
           selectSystem: kind => this.selectSystemNavigation(kind),
         })}
         <main class="main">
-          <header class="topbar">
-            <h1>${sectionTitle}</h1>
-            <p>${sectionDescriptions[this.activeSection] ?? 'Smithproxy management'}</p>
-            ${this.snapshot?.source === 'live' ? html`
-              <div class="config-workflow ${this.snapshot.unsaved || this.draftChangeCount > 0
-                ? 'actionable' : ''}" aria-label="Configuration changes">
-                <span class="config-state ${this.snapshot.unsaved ? 'danger' : ''}">
-                  ${this.snapshot.unsaved ? '● Running configuration unsaved' : 'Running configuration saved'}
-                </span>
-                <span class="config-state ${this.draftChangeCount > 0 ? 'warning' : ''}">
-                  ${this.draftChangeCount > 0
-                    ? `${this.draftChangeCount} draft change${this.draftChangeCount === 1 ? '' : 's'}`
-                    : 'No draft changes'}
-                </span>
-                ${this.draftChangeCount > 0 ? html`
-                  <button class="primary" type="button"
-                    ?disabled=${this.drawers.length > 0}
-                    aria-label=${`Review draft · ${this.draftChangeCount}${
-                      this.configRevisionDrift ? ' · live changed' : ''} — ${
-                      this.configRevisionDrift ? 'Resolve draft' : 'Review & commit'} · ${this.draftChangeCount}`}
-                    title=${this.configRevisionDrift
-                      ? 'The running configuration changed after this draft was opened. Review the conflict.'
-                      : 'Review and commit pending changes to the running configuration.'}
-                    @click=${() => {
-                      this.discardDraftArmed = false;
-                      this.activeSection = 'Draft';
-                    }}>
-                    ${this.configRevisionDrift ? 'Resolve draft' : 'Review & commit'} · ${this.draftChangeCount}
-                  </button>
-                ` : nothing}
-                ${this.snapshot?.source === 'live' && this.snapshot.unsaved ? html`
-                  <button class="primary save-required" type="button"
-                    ?disabled=${!this.configSaveAvailable || this.configSaving || this.draftCommitting}
-                    title=${this.configSaveAvailable
-                      ? this.draftChangeCount > 0
-                        ? 'Save the current running revision. Pending draft changes are not included.'
-                        : 'Persist the current running revision as the startup configuration.'
-                      : 'Saving startup configuration is unavailable with the connected Smithproxy version.'}
-                    @click=${() => { void this.saveRunningConfiguration(); }}>
-                    ${this.configSaving ? 'Saving startup…' : 'Save startup'}
-                  </button>
-                ` : nothing}
-                ${guiRestartPending ? html`
-                  <button class="secondary restart-required" type="button"
-                    title="Saved GUI service settings require a controlled restart to become active."
-                    @click=${() => {
-                      this.activeSection = 'System';
-                      this.systemView = 'gui-service';
-                      this.systemNavigationExpanded = true;
-                    }}>
-                    GUI restart pending
-                  </button>
-                ` : nothing}
-                ${this.configSaveError ? html`
-                  <span class="config-workflow-error" role="alert" title=${this.configSaveError}>Save failed</span>
-                ` : nothing}
-              </div>
-            ` : nothing}
-            ${this.configReadAvailable && this.draftChangeCount === 0 ? html`
-              <button class="config-refresh ${this.configError ? 'danger' : ''} ${
-                this.externalConfigNotice ? 'drift' : ''}" type="button"
-                aria-label=${this.externalConfigNotice
-                  ? 'Reload externally changed configuration'
-                  : 'Refresh configuration'}
-                title=${this.drawers.length > 0
-                  ? 'Close the active editor before refreshing configuration.'
-                  : this.externalConfigNotice
-                    ? 'The running configuration changed. Reload the current snapshot.'
-                    : this.configError ?? 'Reload the authenticated Smithproxy configuration snapshot.'}
-                ?disabled=${this.configRefreshInFlight || this.drawers.length > 0 || this.draftSaving ||
-                  this.draftCommitting}
-                @click=${() => { void this.refreshConfiguration(true); }}>
-                ${this.configRefreshInFlight ? '…' : '↻'}
-              </button>
-            ` : nothing}
-            <input class="search" type="search" aria-label="Search" maxlength="128"
-              placeholder="Search configuration" .value=${this.searchQuery}
-              @input=${(event: InputEvent) => this.updateSearch((event.currentTarget as HTMLInputElement).value)} />
-            ${this.gatewaySession?.mode === 'standalone' && this.gatewaySession.authenticated ? html`
-              <button class="secondary" type="button" title="End administrator session"
-                @click=${() => { void this.logoutAdministrator(); }}>Sign out</button>
-            ` : nothing}
-          </header>
+          ${renderApplicationHeader({
+            title: sectionTitle,
+            description: sectionDescriptions[this.activeSection] ?? 'Smithproxy management',
+            liveConfiguration: this.snapshot?.source === 'live',
+            runningUnsaved: this.snapshot?.unsaved === true,
+            draftChangeCount: this.draftChangeCount,
+            editorOpen: this.drawers.length > 0,
+            revisionDrift: this.configRevisionDrift,
+            saveAvailable: this.configSaveAvailable,
+            savingConfiguration: this.configSaving,
+            committingDraft: this.draftCommitting,
+            guiRestartPending,
+            saveError: this.configSaveError,
+            configReadAvailable: this.configReadAvailable,
+            configError: this.configError,
+            externalConfigNotice: this.externalConfigNotice,
+            refreshInFlight: this.configRefreshInFlight,
+            savingDraft: this.draftSaving,
+            searchQuery: this.searchQuery,
+            signedIn: this.gatewaySession?.mode === 'standalone' &&
+              this.gatewaySession.authenticated,
+            reviewDraft: () => {
+              this.discardDraftArmed = false;
+              this.activeSection = 'Draft';
+            },
+            saveRunningConfiguration: () => { void this.saveRunningConfiguration(); },
+            openGuiService: () => {
+              this.activeSection = 'System';
+              this.systemView = 'gui-service';
+              this.systemNavigationExpanded = true;
+            },
+            refreshConfiguration: () => { void this.refreshConfiguration(true); },
+            updateSearch: query => this.updateSearch(query),
+            signOut: () => { void this.logoutAdministrator(); },
+          })}
           <div class="workspace">
             <div class="content-layer" ?inert=${this.drawers.length > 0}>${this.renderContent()}</div>
             ${this.drawers.map((entry, index) => this.renderDrawer(entry, index))}
@@ -17321,94 +17274,75 @@ export class SmithproxyApp extends LitElement {
             <div class="config-toast-progress" aria-hidden="true"></div>
           </aside>
         ` : nothing}
-        <footer class="statusbar" aria-label="System status" tabindex="0"
-          aria-description="On narrow screens, scroll horizontally to inspect every status.">
-          ${this.snapshot?.unsaved ? html`
-            <button class="status-action system-state warning" type="button"
-              title="Running configuration differs from the last explicit Smithproxy save"
-              @click=${() => {
-                this.activeSection = 'System';
-                this.systemView = 'configuration';
-                this.systemNavigationExpanded = true;
-              }}>
-              ● Running config: Unsaved
-            </button>
-          ` : nothing}
-          <span class="system-state ${this.systemStatus.core === 'online' ? 'success' : this.systemStatus.core === 'offline' ? 'danger' : 'warning'}">
-            ● Management: ${displayState(this.systemStatus.core)}
-          </span>
-          <span class="system-state ${statusTone(this.systemStatus)}" title=${this.systemStatusTitle()} aria-live="polite">
-            ● Smithproxy: ${displayState(this.systemStatus.smithproxy)}
-          </span>
-          <button class="status-action status-secondary system-state ${alertTone}" type="button"
-            title=${this.alertsError ?? (activeAlertCount ? 'Open active operational alerts' : 'No active operational alerts')}
-            aria-live="polite"
-            @click=${() => { this.activeSection = 'Dashboard'; }}>
-            ● Alerts: ${this.alertsError ? 'Unavailable' : activeAlertCount ? `${activeAlertCount} active` : 'Clear'}
-          </button>
-          <button class="status-action status-secondary system-state ${this.freshnessTone(controlFreshness.state)}" type="button"
-            title="Last successful management connectivity check: ${this.sampleAgeLabel(this.systemStatus.lastSuccessAtUnixMs)}"
-            @click=${() => {
-              this.activeSection = 'System';
-              this.systemView = 'control-plane';
-              this.systemNavigationExpanded = true;
-            }}>
-            ● Freshness: ${freshnessLabel(controlFreshness.state)}
-          </button>
-          <button class="status-action status-secondary system-state ${streamTone}" type="button"
-            title=${this.eventStreamError ?? this.eventsError ?? 'Open operational event transport health'}
-            @click=${() => { this.activeSection = 'System'; this.systemView = 'operations'; }}>
-            ● Events: ${displayState(this.eventStreamState)}
-          </button>
-          <button class="status-action status-secondary system-state ${jobTone}" type="button"
-            title=${this.jobsError ?? 'Open the bounded background operation queue'}
-            @click=${() => { this.activeSection = 'System'; this.systemView = 'operations'; }}>
-            ● Operations: ${this.jobsError || !this.jobsAvailable
-              ? 'Unavailable'
-              : failedJobCount > 0 && activeJobCount > 0
-                ? `${activeJobCount} active · ${failedJobCount} failed`
-                : failedJobCount > 0
-                  ? `${failedJobCount} failed`
-                  : activeJobCount > 0 ? `${activeJobCount} active` : 'Idle'}
-          </button>
-          <button class="status-action status-secondary ${this.draftChangeCount ? 'draft' : ''}" type="button"
-            ?disabled=${this.draftChangeCount === 0}
-            title=${this.draftChangeCount > 0
-              ? 'Open pending configuration changes'
-              : 'No pending configuration changes'}
-            @click=${() => { this.activeSection = 'Draft'; }}>
-            Draft: ${this.draftChangeCount} changes
-          </button>
-          ${unmappedConfigurationCount > 0 ? html`
-            <button class="status-action status-secondary system-state danger" type="button"
-              title="Open configuration fields that this GUI version cannot safely edit"
-              aria-label=${`Configuration coverage: ${unmappedConfigurationCount} unsupported`}
-              @click=${() => {
-                this.activeSection = 'System';
-                this.systemView = 'configuration';
-                this.systemNavigationExpanded = true;
-              }}>
-              ● Config coverage: ${unmappedConfigurationCount} unsupported
-            </button>
-          ` : nothing}
-          <span class="status-secondary" title=${this.configRefreshDeferred
+        ${renderStatusBar({
+          runningUnsaved: this.snapshot?.unsaved === true,
+          managementTone: this.systemStatus.core === 'online'
+            ? 'success' : this.systemStatus.core === 'offline' ? 'danger' : 'warning',
+          managementLabel: displayState(this.systemStatus.core),
+          smithproxyTone: statusTone(this.systemStatus),
+          smithproxyLabel: displayState(this.systemStatus.smithproxy),
+          smithproxyTitle: this.systemStatusTitle(),
+          alertTone,
+          alertTitle: this.alertsError ?? (activeAlertCount
+            ? 'Open active operational alerts' : 'No active operational alerts'),
+          alertLabel: this.alertsError
+            ? 'Unavailable' : activeAlertCount ? `${activeAlertCount} active` : 'Clear',
+          freshnessTone: this.freshnessTone(controlFreshness.state),
+          freshnessTitle: `Last successful management connectivity check: ${
+            this.sampleAgeLabel(this.systemStatus.lastSuccessAtUnixMs)}`,
+          freshnessLabel: freshnessLabel(controlFreshness.state),
+          eventTone: streamTone,
+          eventTitle: this.eventStreamError ?? this.eventsError ??
+            'Open operational event transport health',
+          eventLabel: displayState(this.eventStreamState),
+          operationTone: jobTone,
+          operationTitle: this.jobsError ?? 'Open the bounded background operation queue',
+          operationLabel: this.jobsError || !this.jobsAvailable
+            ? 'Unavailable'
+            : failedJobCount > 0 && activeJobCount > 0
+              ? `${activeJobCount} active · ${failedJobCount} failed`
+              : failedJobCount > 0
+                ? `${failedJobCount} failed`
+                : activeJobCount > 0 ? `${activeJobCount} active` : 'Idle',
+          draftChangeCount: this.draftChangeCount,
+          unmappedConfigurationCount,
+          configurationTitle: this.configRefreshDeferred
             ? 'The current view is held while an editor or draft is active. Pending updates will load afterward.'
-            : this.configError ?? this.snapshot?.detail ?? ''}>
-            Config: ${this.snapshot
-              ? `${displayState(this.snapshot.state)}${this.configError ? ' · refresh failed' : ''}`
-              : this.configError ? 'Unavailable'
-              : this.configReadAvailable ? 'Loading' : 'Unavailable'}
-            ${this.configRefreshDeferred ? ' · update waiting' : ''}
-          </span>
-          ${gateway.label !== 'Verified' ? html`
-            <button class="status-action status-secondary system-state ${gateway.tone}" type="button"
-              title=${this.configurationAccessDetail(gateway)}
-              @click=${() => this.openManagementDiagnostics()}>
-              ● Configuration access: ${configurationAccessLabel}
-            </button>
-          ` : nothing}
-          <span class="spacer"></span>
-        </footer>
+            : this.configError ?? this.snapshot?.detail ?? '',
+          configurationLabel: `${this.snapshot
+            ? `${displayState(this.snapshot.state)}${this.configError ? ' · refresh failed' : ''}`
+            : this.configError ? 'Unavailable'
+            : this.configReadAvailable ? 'Loading' : 'Unavailable'}${
+            this.configRefreshDeferred ? ' · update waiting' : ''}`,
+          configurationAccess: {
+            visible: gateway.label !== 'Verified',
+            tone: gateway.tone,
+            title: this.configurationAccessDetail(gateway),
+            label: configurationAccessLabel,
+          },
+          openStartupConfiguration: () => {
+            this.activeSection = 'System';
+            this.systemView = 'configuration';
+            this.systemNavigationExpanded = true;
+          },
+          openDashboard: () => { this.activeSection = 'Dashboard'; },
+          openConnectivity: () => {
+            this.activeSection = 'System';
+            this.systemView = 'control-plane';
+            this.systemNavigationExpanded = true;
+          },
+          openOperations: () => {
+            this.activeSection = 'System';
+            this.systemView = 'operations';
+          },
+          openDraft: () => { this.activeSection = 'Draft'; },
+          openConfigurationCoverage: () => {
+            this.activeSection = 'System';
+            this.systemView = 'configuration';
+            this.systemNavigationExpanded = true;
+          },
+          openManagementDiagnostics: () => this.openManagementDiagnostics(),
+        })}
       </div>
     `;
   }

@@ -1,0 +1,214 @@
+import {html, nothing, type TemplateResult} from 'lit';
+
+type StatusTone = 'success' | 'warning' | 'danger' | 'muted';
+
+export interface ApplicationHeaderViewModel {
+  title: string;
+  description: string;
+  liveConfiguration: boolean;
+  runningUnsaved: boolean;
+  draftChangeCount: number;
+  editorOpen: boolean;
+  revisionDrift: boolean;
+  saveAvailable: boolean;
+  savingConfiguration: boolean;
+  committingDraft: boolean;
+  guiRestartPending: boolean;
+  saveError: string | undefined;
+  configReadAvailable: boolean;
+  configError: string | undefined;
+  externalConfigNotice: boolean;
+  refreshInFlight: boolean;
+  savingDraft: boolean;
+  searchQuery: string;
+  signedIn: boolean;
+  reviewDraft(): void;
+  saveRunningConfiguration(): void;
+  openGuiService(): void;
+  refreshConfiguration(): void;
+  updateSearch(query: string): void;
+  signOut(): void;
+}
+
+export interface StatusBarViewModel {
+  runningUnsaved: boolean;
+  managementTone: StatusTone;
+  managementLabel: string;
+  smithproxyTone: StatusTone;
+  smithproxyLabel: string;
+  smithproxyTitle: string;
+  alertTone: StatusTone;
+  alertTitle: string;
+  alertLabel: string;
+  freshnessTone: StatusTone;
+  freshnessTitle: string;
+  freshnessLabel: string;
+  eventTone: StatusTone;
+  eventTitle: string;
+  eventLabel: string;
+  operationTone: StatusTone;
+  operationTitle: string;
+  operationLabel: string;
+  draftChangeCount: number;
+  unmappedConfigurationCount: number;
+  configurationTitle: string;
+  configurationLabel: string;
+  configurationAccess: {
+    visible: boolean;
+    tone: StatusTone;
+    title: string;
+    label: string;
+  };
+  openStartupConfiguration(): void;
+  openDashboard(): void;
+  openConnectivity(): void;
+  openOperations(): void;
+  openDraft(): void;
+  openConfigurationCoverage(): void;
+  openManagementDiagnostics(): void;
+}
+
+/** Renders application-wide controls without owning configuration workflow state. */
+export function renderApplicationHeader(model: ApplicationHeaderViewModel): TemplateResult {
+  return html`<header class="topbar">
+    <h1>${model.title}</h1>
+    <p>${model.description}</p>
+    ${model.liveConfiguration ? html`
+      <div class="config-workflow ${model.runningUnsaved || model.draftChangeCount > 0
+        ? 'actionable' : ''}" aria-label="Configuration changes">
+        <span class="config-state ${model.runningUnsaved ? 'danger' : ''}">
+          ${model.runningUnsaved ? '● Running configuration unsaved' : 'Running configuration saved'}
+        </span>
+        <span class="config-state ${model.draftChangeCount > 0 ? 'warning' : ''}">
+          ${model.draftChangeCount > 0
+            ? `${model.draftChangeCount} draft change${model.draftChangeCount === 1 ? '' : 's'}`
+            : 'No draft changes'}
+        </span>
+        ${model.draftChangeCount > 0 ? html`
+          <button class="primary" type="button"
+            ?disabled=${model.editorOpen}
+            aria-label=${`Review draft · ${model.draftChangeCount}${
+              model.revisionDrift ? ' · live changed' : ''} — ${
+              model.revisionDrift ? 'Resolve draft' : 'Review & commit'} · ${model.draftChangeCount}`}
+            title=${model.revisionDrift
+              ? 'The running configuration changed after this draft was opened. Review the conflict.'
+              : 'Review and commit pending changes to the running configuration.'}
+            @click=${() => model.reviewDraft()}>
+            ${model.revisionDrift ? 'Resolve draft' : 'Review & commit'} · ${model.draftChangeCount}
+          </button>
+        ` : nothing}
+        ${model.runningUnsaved ? html`
+          <button class="primary save-required" type="button"
+            ?disabled=${!model.saveAvailable || model.savingConfiguration || model.committingDraft}
+            title=${model.saveAvailable
+              ? model.draftChangeCount > 0
+                ? 'Save the current running revision. Pending draft changes are not included.'
+                : 'Persist the current running revision as the startup configuration.'
+              : 'Saving startup configuration is unavailable with the connected Smithproxy version.'}
+            @click=${() => model.saveRunningConfiguration()}>
+            ${model.savingConfiguration ? 'Saving startup…' : 'Save startup'}
+          </button>
+        ` : nothing}
+        ${model.guiRestartPending ? html`
+          <button class="secondary restart-required" type="button"
+            title="Saved GUI service settings require a controlled restart to become active."
+            @click=${() => model.openGuiService()}>
+            GUI restart pending
+          </button>
+        ` : nothing}
+        ${model.saveError ? html`
+          <span class="config-workflow-error" role="alert" title=${model.saveError}>Save failed</span>
+        ` : nothing}
+      </div>
+    ` : nothing}
+    ${model.configReadAvailable && model.draftChangeCount === 0 ? html`
+      <button class="config-refresh ${model.configError ? 'danger' : ''} ${
+        model.externalConfigNotice ? 'drift' : ''}" type="button"
+        aria-label=${model.externalConfigNotice
+          ? 'Reload externally changed configuration'
+          : 'Refresh configuration'}
+        title=${model.editorOpen
+          ? 'Close the active editor before refreshing configuration.'
+          : model.externalConfigNotice
+            ? 'The running configuration changed. Reload the current snapshot.'
+            : model.configError ?? 'Reload the authenticated Smithproxy configuration snapshot.'}
+        ?disabled=${model.refreshInFlight || model.editorOpen || model.savingDraft || model.committingDraft}
+        @click=${() => model.refreshConfiguration()}>
+        ${model.refreshInFlight ? '…' : '↻'}
+      </button>
+    ` : nothing}
+    <input class="search" type="search" aria-label="Search" maxlength="128"
+      placeholder="Search configuration" .value=${model.searchQuery}
+      @input=${(event: InputEvent) => {
+        const input = event.currentTarget;
+        if (input instanceof HTMLInputElement) model.updateSearch(input.value);
+      }}>
+    ${model.signedIn ? html`
+      <button class="secondary" type="button" title="End administrator session"
+        @click=${() => model.signOut()}>Sign out</button>
+    ` : nothing}
+  </header>`;
+}
+
+/** Renders the compact global status strip; destinations remain application-owned. */
+export function renderStatusBar(model: StatusBarViewModel): TemplateResult {
+  return html`<footer class="statusbar" aria-label="System status" tabindex="0"
+    aria-description="On narrow screens, scroll horizontally to inspect every status.">
+    ${model.runningUnsaved ? html`
+      <button class="status-action system-state warning" type="button"
+        title="Running configuration differs from the last explicit Smithproxy save"
+        @click=${() => model.openStartupConfiguration()}>
+        ● Running config: Unsaved
+      </button>
+    ` : nothing}
+    <span class="system-state ${model.managementTone}">
+      ● Management: ${model.managementLabel}
+    </span>
+    <span class="system-state ${model.smithproxyTone}" title=${model.smithproxyTitle} aria-live="polite">
+      ● Smithproxy: ${model.smithproxyLabel}
+    </span>
+    <button class="status-action status-secondary system-state ${model.alertTone}" type="button"
+      title=${model.alertTitle} aria-live="polite" @click=${() => model.openDashboard()}>
+      ● Alerts: ${model.alertLabel}
+    </button>
+    <button class="status-action status-secondary system-state ${model.freshnessTone}" type="button"
+      title=${model.freshnessTitle} @click=${() => model.openConnectivity()}>
+      ● Freshness: ${model.freshnessLabel}
+    </button>
+    <button class="status-action status-secondary system-state ${model.eventTone}" type="button"
+      title=${model.eventTitle} @click=${() => model.openOperations()}>
+      ● Events: ${model.eventLabel}
+    </button>
+    <button class="status-action status-secondary system-state ${model.operationTone}" type="button"
+      title=${model.operationTitle} @click=${() => model.openOperations()}>
+      ● Operations: ${model.operationLabel}
+    </button>
+    <button class="status-action status-secondary ${model.draftChangeCount ? 'draft' : ''}" type="button"
+      ?disabled=${model.draftChangeCount === 0}
+      title=${model.draftChangeCount > 0
+        ? 'Open pending configuration changes'
+        : 'No pending configuration changes'}
+      @click=${() => model.openDraft()}>
+      Draft: ${model.draftChangeCount} changes
+    </button>
+    ${model.unmappedConfigurationCount > 0 ? html`
+      <button class="status-action status-secondary system-state danger" type="button"
+        title="Open configuration fields that this GUI version cannot safely edit"
+        aria-label=${`Configuration coverage: ${model.unmappedConfigurationCount} unsupported`}
+        @click=${() => model.openConfigurationCoverage()}>
+        ● Config coverage: ${model.unmappedConfigurationCount} unsupported
+      </button>
+    ` : nothing}
+    <span class="status-secondary" title=${model.configurationTitle}>
+      Config: ${model.configurationLabel}
+    </span>
+    ${model.configurationAccess.visible ? html`
+      <button class="status-action status-secondary system-state ${model.configurationAccess.tone}" type="button"
+        title=${model.configurationAccess.title}
+        @click=${() => model.openManagementDiagnostics()}>
+        ● Configuration access: ${model.configurationAccess.label}
+      </button>
+    ` : nothing}
+    <span class="spacer"></span>
+  </footer>`;
+}
