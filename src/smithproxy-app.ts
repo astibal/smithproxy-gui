@@ -486,7 +486,6 @@ export class SmithproxyApp extends LitElement {
   @state() private profileObjectFilter: ProfileObjectFilter = 'all';
   @state() private securityObjectFilter: SecurityObjectFilter = 'all';
   @state() private objectNavigationExpanded = false;
-  @state() private policyNavigationExpanded = false;
   @state() private networkNavigationExpanded = false;
   @state() private networkView: NetworkView = 'overview';
   @state() private monitoringNavigationExpanded = false;
@@ -1890,10 +1889,7 @@ export class SmithproxyApp extends LitElement {
       return;
     }
     if (item === 'Policy') {
-      const wasActive = this.activeSection === 'Policy' || this.activeSection === 'Draft';
       this.activeSection = 'Policy';
-      this.policyNavigationExpanded = wasActive ? !this.policyNavigationExpanded : true;
-      void this.fitSidebarNavigation('Policy');
       return;
     }
     if (item === 'Logs') {
@@ -1923,7 +1919,6 @@ export class SmithproxyApp extends LitElement {
     this.networkNavigationExpanded = false;
     this.objectNavigationExpanded = false;
     this.monitoringNavigationExpanded = false;
-    this.policyNavigationExpanded = false;
     this.logsNavigationExpanded = false;
     this.systemNavigationExpanded = false;
   }
@@ -9078,9 +9073,6 @@ export class SmithproxyApp extends LitElement {
       return statusMatches && actionMatches && queryMatches;
     });
     const actions = [...new Set(policyRows.map(row => rowValues(row).action))].sort();
-    const enabledPolicyCount = policyRows.filter(row => rowValues(row).enabled).length;
-    const pendingPolicyCount = policyRows.filter(row => row.kind === 'create').length;
-    const augmentedPolicyCount = [...overlayCounts.keys()].filter(path => path.startsWith('policy.[')).length;
     const bulkFields: ReadonlyArray<PolicyBulkField> = [
       'disabled', 'action', 'nat', 'features', ...policyProfileAssignments.map(item => item.field),
     ];
@@ -9134,15 +9126,6 @@ export class SmithproxyApp extends LitElement {
                 ? 'Adds a new policy to the workspace draft.'
                 : 'Policy creation is unavailable with the connected Smithproxy version.'}</small>
             </div>
-          </div>
-        </div>
-        <div class="inventory-summary" aria-label="Policy inventory summary">
-          <div class="inventory-stat"><strong>${policyRows.length.toLocaleString()}</strong><span>Total policies</span></div>
-          <div class="inventory-stat success"><strong>${enabledPolicyCount.toLocaleString()}</strong><span>Enabled</span></div>
-          <div class="inventory-stat"><strong>${(policyRows.length - enabledPolicyCount).toLocaleString()}</strong><span>Disabled</span></div>
-          <div class="inventory-stat ${pendingPolicyCount > 0 ? 'warning' : ''}">
-            <strong>${pendingPolicyCount.toLocaleString()} · ${augmentedPolicyCount.toLocaleString()}</strong>
-            <span>Pending · augmented</span>
           </div>
         </div>
         <div class="list-filters" role="search" aria-label="Filter policies">
@@ -12592,14 +12575,6 @@ export class SmithproxyApp extends LitElement {
                   <dt>Refresh cadence</dt><dd>30 seconds · connectivity-triggered</dd>
                 </dl>
                 ${this.capabilityError ? html`<p role="status">${this.capabilityError}</p>` : nothing}
-              </article>
-              <article class="domain-card">
-                <header><div><h3>Security boundary</h3><p>Browser requests stay on the current origin</p></div></header>
-                <dl>
-                  <dt>Browser credentials</dt><dd>Same origin</dd>
-                  <dt>Smithproxy key</dt><dd>Never exposed</dd>
-                  <dt>External redirects</dt><dd>Rejected</dd>
-                </dl>
               </article>
               <article class="domain-card">
                 <header>
@@ -16462,7 +16437,7 @@ export class SmithproxyApp extends LitElement {
    * group makes the sidebar overflow, fold older groups until it fits again.
    */
   private async fitSidebarNavigation(
-    preferred: 'Network' | 'Objects' | 'Policy' | 'Monitoring' | 'Logs' | 'System',
+    preferred: 'Network' | 'Objects' | 'Monitoring' | 'Logs' | 'System',
   ): Promise<void> {
     await this.updateComplete;
     const sidebar = this.renderRoot.querySelector<HTMLElement>('.sidebar');
@@ -16471,7 +16446,6 @@ export class SmithproxyApp extends LitElement {
     const groups = [
       ['Network', 'networkNavigationExpanded'],
       ['Objects', 'objectNavigationExpanded'],
-      ['Policy', 'policyNavigationExpanded'],
       ['Monitoring', 'monitoringNavigationExpanded'],
       ['Logs', 'logsNavigationExpanded'],
       ['System', 'systemNavigationExpanded'],
@@ -16615,7 +16589,6 @@ export class SmithproxyApp extends LitElement {
           expanded: {
             Network: this.networkNavigationExpanded,
             Objects: this.objectNavigationExpanded,
-            Policy: this.policyNavigationExpanded,
             Monitoring: this.monitoringNavigationExpanded,
             Logs: this.logsNavigationExpanded,
             System: this.systemNavigationExpanded,
@@ -16629,10 +16602,6 @@ export class SmithproxyApp extends LitElement {
           badge: item => navigationBadge(item),
           objectCount: category => objectNavigationCount(category),
           selectPrimary: item => this.selectPrimaryNavigation(item),
-          selectPolicyRules: () => {
-            this.activeSection = 'Policy';
-            this.policyNavigationExpanded = true;
-          },
           selectNetwork: kind => {
             this.activeSection = 'Network';
             this.networkView = kind;

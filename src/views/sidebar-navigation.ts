@@ -15,7 +15,7 @@ import {
   type SystemView,
 } from '../app/navigation';
 
-type ExpandableNavigationItem = 'Network' | 'Objects' | 'Policy' | 'Monitoring' | 'Logs' | 'System';
+type ExpandableNavigationItem = 'Network' | 'Objects' | 'Monitoring' | 'Logs' | 'System';
 
 export interface SidebarNavigationViewModel {
   items: ReadonlyArray<PrimaryNavigationItem>;
@@ -30,7 +30,6 @@ export interface SidebarNavigationViewModel {
   badge(item: PrimaryNavigationItem): string | undefined;
   objectCount(category: (typeof objectNavigation)[number]): string | undefined;
   selectPrimary(item: PrimaryNavigationItem): void;
-  selectPolicyRules(): void;
   selectNetwork(kind: NetworkView): void;
   selectObject(kind: ObjectKindFilter, securityFilter?: SecurityObjectFilter): void;
   selectMonitoring(kind: MonitoringView): void;
@@ -39,7 +38,7 @@ export interface SidebarNavigationViewModel {
 }
 
 const expandableItems: ReadonlyArray<ExpandableNavigationItem> = [
-  'Network', 'Objects', 'Policy', 'Monitoring', 'Logs', 'System',
+  'Network', 'Objects', 'Monitoring', 'Logs', 'System',
 ];
 
 function isExpandable(item: PrimaryNavigationItem): item is ExpandableNavigationItem {
@@ -102,17 +101,6 @@ export function renderSidebarNavigation(model: SidebarNavigationViewModel): Temp
                     ` : nothing}
                   </button>
                 `)}
-              </div>
-            ` : nothing}
-            ${item === 'Policy' ? html`
-              <div class="object-subnav" role="group" aria-label="Policy categories"
-                ?hidden=${!model.expanded.Policy}>
-                <button type="button" aria-label="Policy rules"
-                  aria-current=${model.activeSection === 'Policy' ? 'page' : nothing}
-                  @click=${() => model.selectPolicyRules()}>
-                  <span class="nav-icon" aria-hidden="true">≣</span>
-                  <span class="nav-label">Rules</span>
-                </button>
               </div>
             ` : nothing}
             ${item === 'Monitoring' ? html`

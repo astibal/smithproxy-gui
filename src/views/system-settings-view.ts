@@ -40,8 +40,11 @@ export function renderSystemSettingsView(model: SystemSettingsViewModel): Templa
       </dl>
     </article>
     <article class="domain-card" data-system-section="settings">
-      <header><div><h3>Worker pools</h3><p>Configured runtime concurrency</p></div>
-        <button class="secondary" type="button" @click=${open('workers')}>Open worker settings</button>
+      <header><div><h3>Worker pools</h3><p>Configured runtime concurrency and capacity</p></div>
+        <div class="preflight-actions">
+          <button class="secondary" type="button" @click=${open('workers')}>Open worker settings</button>
+          <button class="secondary" type="button" @click=${open('tuning')}>Open tuning settings</button>
+        </div>
       </header>
       <dl>
         <dt>Plaintext / TLS</dt><dd>${workers(setting('plaintext_workers', settings.workers.plaintext))} / ${workers(setting('ssl_workers', settings.workers.tls))}</dd>
@@ -111,12 +114,6 @@ export function renderSystemSettingsView(model: SystemSettingsViewModel): Templa
         <dt>Message assets</dt><dd><code>${settings.auxiliary.messagesDirectory || 'Not configured'}</code></dd>
         <dt>Web rating key</dt><dd>${settings.auxiliary.webRatingKeyConfigured ? 'Configured' : 'Not configured'}</dd>
       </dl>
-    </article>
-    <article class="domain-card" data-system-section="settings">
-      <header><div><h3>Performance tuning</h3><p>Advanced transport capacity and timeout controls</p></div>
-        <button class="secondary" type="button" @click=${open('tuning')}>Open tuning settings</button>
-      </header>
-      <p class="metric-note">Review these values only when diagnosing capacity, latency, or resource pressure.</p>
     </article>
     <article class="domain-card" data-system-section="administrators">
       <header><div><h3>Management access</h3><p>Listener exposure and authentication posture</p></div>

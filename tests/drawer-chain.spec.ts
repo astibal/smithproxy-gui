@@ -1359,6 +1359,7 @@ test('opens each system status card at its protected configuration group', async
   await page.goto('/');
   await page.getByRole('button', {name: 'System', exact: true}).click();
   await page.getByRole('button', {name: 'System settings', exact: true}).click();
+  await expect(page.getByRole('heading', {name: 'Performance tuning', exact: true})).toHaveCount(0);
 
   const shortcuts = [
     ['Open traffic settings', 'Traffic admission', 'TPROXY listener'],
@@ -1395,9 +1396,8 @@ test('loads authenticated runtime configuration and saves an atomic policy draft
   await mockSystemApi(page, state, true);
   await page.goto('/');
   await page.getByRole('button', {name: 'Policy', exact: true}).click();
-  const policySummary = page.getByLabel('Policy inventory summary');
-  await expect(policySummary.getByText('Total policies')).toBeVisible();
-  await expect(policySummary.getByText('Enabled', {exact: true})).toBeVisible();
+  await expect(page.getByLabel('Policy inventory summary')).toHaveCount(0);
+  await expect(page.getByText('Showing 1 of 1', {exact: true})).toBeVisible();
   const policyRow = page.getByRole('button', {name: /Policy 1 office internet accept/i});
   await expect(policyRow).toBeVisible();
   await expect(policyRow).toContainText('TLS inspect');
@@ -6167,6 +6167,19 @@ test('keeps navigation groups open while the sidebar has vertical room', async (
   await expect(page.getByRole('group', {name: 'Object categories', exact: true})).toBeVisible();
 });
 
+test('opens the single policy surface without a placeholder submenu', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.goto('/');
+
+  const policy = page.getByRole('button', {name: 'Policy', exact: true});
+  await policy.click();
+
+  await expect(policy).toHaveAttribute('aria-current', 'page');
+  await expect(policy).not.toHaveAttribute('aria-expanded');
+  await expect(page.getByRole('group', {name: 'Policy categories'})).toHaveCount(0);
+  await expect(page.getByRole('heading', {name: 'Policies', exact: true})).toBeVisible();
+});
+
 test('folds an older navigation group when the sidebar runs out of height', async ({page}) => {
   await page.setViewportSize({width: 1280, height: 520});
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
@@ -7948,8 +7961,7 @@ test('exposes network, object, and system vertical slices', async ({page}) => {
   await expect(gatewayCard).toContainText('Shared draftAvailable');
   await expect(gatewayCard).toContainText('Atomic commitBlocked');
   await expect(gatewayCard).toContainText('Upstream transactionSchema review required');
-  await expect(page.getByText('Smithproxy key')).toBeVisible();
-  await expect(page.getByText('Never exposed')).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'Security boundary'})).toHaveCount(0);
   await page.getByRole('button', {name: 'System settings', exact: true}).click();
   await expect(page.getByText('Listener, access, TLS, logging, and service behavior')).toBeVisible();
   await expect(page.getByRole('heading', {name: 'Traffic admission'})).toBeVisible();
