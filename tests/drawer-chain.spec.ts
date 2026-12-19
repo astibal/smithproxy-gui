@@ -2242,6 +2242,18 @@ test('selects only known policy references while editing', async ({page}) => {
   await expect(sources.getByLabel('Select value to add to Sources')
     .locator('option[value="possible-expression"]')).toHaveCount(0);
   await setReferenceList(editor, 'Sources', ['any', 'internet']);
+  const summary = editor.locator('[aria-label="Policy at a glance"]');
+  await expect(summary).toContainText('From any, internet to internet');
+  const enabled = editor.getByLabel('Accept traffic for evaluation');
+  await enabled.uncheck();
+  await expect(summary).toContainText('Disabled');
+  await enabled.check();
+  await expect(summary).toContainText('Enabled');
+  const action = editor.getByLabel('Action', {exact: true});
+  await action.selectOption('deny');
+  await expect(summary).toContainText(/Outcome deny/i);
+  await action.selectOption('accept');
+  await expect(summary).toContainText(/Outcome accept/i);
   await expect(sources.getByRole('button', {name: 'internet', exact: true})).toBeVisible();
 
   const protocol = editor.getByLabel('Protocol');

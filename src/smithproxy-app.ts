@@ -4777,7 +4777,9 @@ export class SmithproxyApp extends LitElement {
     }
     if ((target instanceof HTMLInputElement || target instanceof HTMLSelectElement) &&
         target.dataset.referencePreview === 'true') {
-      this.referencePreviewValues.set(`${key}|${target.id}`, target.value);
+      const value = target instanceof HTMLInputElement && target.type === 'checkbox'
+        ? String(target.checked) : target.value;
+      this.referencePreviewValues.set(`${key}|${target.id}`, value);
       this.requestUpdate();
     }
   }
@@ -13035,18 +13037,30 @@ export class SmithproxyApp extends LitElement {
     const placement = this.policyPlacementValue(policy.id);
     const showPlacement = (this.policyTransactionsAvailable() || pendingMove !== undefined) &&
       (this.snapshot?.policies.length ?? 0) + precedingPolicies.length > 1;
-    const assignedProfiles = [
-      policy.tlsProfile, policy.routing, policy.detectionProfile, policy.contentProfile,
-      policy.sshProfile, policy.dnsProfile, policy.scriptProfile,
-    ].filter(Boolean).length;
+    // Include local form edits before they are saved to the workspace draft.
+    const preview = (field: string, fallback: string) =>
+      this.referencePreviewValues.get(`${this.drawerKey(entry)}|${field}-${entry.id}`) ?? fallback;
+    const enabled = preview('policy-enabled', String(policyEnabled)) === 'true';
+    const sources = this.previewReferenceNames(entry, `policy-sources-${entry.id}`, sourceValues);
+    const destinations = this.previewReferenceNames(entry, `destination-${entry.id}`, destinationValues);
+    const addressSummary = (values: ReadonlyArray<string>) => {
+      if (!values.length) return 'any';
+      if (values.length <= 2) return values.join(', ');
+      return `${values.slice(0, 2).join(', ')} +${values.length - 2}`;
+    };
     return html`
       <div class="editor-context" aria-label="Policy at a glance">
-        <span><strong>${policyEnabled ? 'Enabled' : 'Disabled'}</strong></span>
-        <span>Outcome <strong>${displayState(actionValue)}</strong></span>
+        <span><strong>${enabled ? 'Enabled' : 'Disabled'}</strong></span>
+        <span>Outcome <strong>${displayState(preview('action', actionValue))}</strong></span>
         <span>Match <code>${this.policyTransportSummary(
-          protocolValue, sourcePortValues, destinationPortValues,
+          preview('policy-protocol', protocolValue),
+          this.previewReferenceNames(entry, `policy-source-ports-${entry.id}`, sourcePortValues),
+          this.previewReferenceNames(entry, `policy-destination-ports-${entry.id}`, destinationPortValues),
         )}</code></span>
-        <span><strong>${assignedProfiles}</strong> assigned profiles</span>
+        <span class="policy-route" title=${[sources, destinations]
+          .map(values => values.join(', ') || 'any').join(' → ')}>
+          From <strong>${addressSummary(sources)}</strong> to <strong>${addressSummary(destinations)}</strong>
+        </span>
       </div>
 
       <section class="editor-section" aria-labelledby="policy-identity-${entry.id}">
@@ -13059,12 +13073,12 @@ export class SmithproxyApp extends LitElement {
           <input id="policy-name-${entry.id}" .value=${this.persistentValue(`${policyBase}.name`, policy.name)}
             .readOnly=${this.originReadOnly(`${policyBase}.name`, liveReadOnly)} />
           <label>Enabled</label>
-          <label><input id="policy-enabled-${entry.id}" type="checkbox"
+          <label><input id="policy-enabled-${entry.id}" data-reference-preview="true" type="checkbox"
             .checked=${policyEnabled}
             ?disabled=${this.originReadOnly(`${policyBase}.disabled`, liveReadOnly)} />
             Accept traffic for evaluation</label>
           <label for="action-${entry.id}">Action</label>
-          <select id="action-${entry.id}" .value=${actionValue}
+          <select id="action-${entry.id}" data-reference-preview="true" .value=${actionValue}
             ?disabled=${this.originReadOnly(`${policyBase}.action`, liveReadOnly)}>
             ${legacyAction
               ? html`<option value=${actionValue}>Legacy value: ${actionValue || '(empty)'}</option>` : nothing}
