@@ -214,7 +214,8 @@ export const smithproxyAppStyles = css`
   .policy-view-options label { display: grid; gap: 3px; color: var(--app-muted); font-size: 11px; }
   .policy-view-options select { min-height: 34px; padding: 5px 8px; border: 1px solid var(--app-border); background: var(--app-input); color: var(--app-text); }
   .policy-bulk-primary, .policy-bulk-fields { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
-  .policy-bulk-primary { flex-basis: 100%; padding-bottom: 8px; border-bottom: 1px solid var(--app-border); }
+  .policy-bulk-primary { flex-basis: 100%; }
+  .policy-bulk-primary:has(+ .policy-bulk-fields) { padding-bottom: 8px; border-bottom: 1px solid var(--app-border); }
   .policy-bulk-primary strong { margin-right: auto; }
   .policy-bulk-fields { flex-basis: 100%; }
   .policy-icon-action { min-width: 34px; padding-inline: 8px; font-size: 16px; }
@@ -417,7 +418,9 @@ export const smithproxyAppStyles = css`
   .object-section > .table { border: 0; }
   .object-section-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 10px 12px; }
   .system-grid { display: grid; grid-template-columns: repeat(2, minmax(260px, 1fr)); gap: 12px; }
-  .system-grid .domain-card dl { grid-template-columns: minmax(110px, .6fr) minmax(150px, 1fr); }
+  .system-grid .domain-card header { flex-wrap: wrap; }
+  .system-grid .domain-card dl { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+  .system-grid .domain-card dt { overflow-wrap: anywhere; }
   .system-grid .domain-card dd { overflow-wrap: anywhere; }
   .system-grid .job-card { grid-column: 1 / -1; }
   .system-grid[data-view] > [data-system-section] { display: none; }
@@ -427,7 +430,7 @@ export const smithproxyAppStyles = css`
   .system-grid[data-view='administrators'] > [data-system-section~='administrators'],
   .system-grid[data-view='gui-service'] > [data-system-section~='gui-service'],
   .system-grid[data-view='integrations'] > [data-system-section~='integrations'],
-  .system-grid[data-view='operations'] > [data-system-section~='operations'],
+  .system-grid[data-view='operations'] > [data-system-section~='operations'] { display: block; }
   .archive-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 16px; }
   .archive-actions input[type='file'] { min-width: min(100%, 280px); color: var(--app-muted); }
   .archive-confirm { display: flex; gap: 8px; align-items: start; margin-top: 14px; color: var(--app-muted); }
@@ -663,7 +666,9 @@ export const smithproxyAppStyles = css`
     .drawer[data-depth='5'] { left: calc(8% + 90px); }
     .row { grid-template-columns: minmax(110px, 1fr) minmax(110px, 1fr) 80px; }
     .row > :nth-child(3), .row > :nth-child(5) { display: none; }
-    .policy-row-main { grid-template-columns: minmax(110px, 1fr) minmax(110px, 1fr) 80px; }
+    .policy-row-main { min-width: 0; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 72px; }
+    .policy-row-main > :nth-child(2) { overflow-wrap: anywhere; }
+    .policy-column-resizer { display: none; }
     .policy-row-main > :nth-child(3), .policy-row-main > :nth-child(5), .policy-row-main > :nth-child(6) { display: none; }
     .metric-grid { grid-template-columns: repeat(2, minmax(150px, 1fr)); }
     .interface-metric-grid { grid-template-columns: repeat(2, minmax(120px, 1fr)); }
