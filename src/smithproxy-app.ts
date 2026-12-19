@@ -9155,6 +9155,13 @@ export class SmithproxyApp extends LitElement {
               ${actions.map(action => html`<option value=${action}>${displayState(action)}</option>`)}
             </select>
           </label>
+          ${this.policyListQuery || this.policyStatusFilter !== 'all' || this.policyActionFilter !== 'all' ? html`
+            <button type="button" class="secondary" @click=${() => {
+              this.policyListQuery = '';
+              this.policyStatusFilter = 'all';
+              this.policyActionFilter = 'all';
+            }}>Clear filters</button>
+          ` : nothing}
           <span class="list-filter-summary" role="status">
             Showing ${visiblePolicyRows.length.toLocaleString()} of ${policyRows.length.toLocaleString()}
           </span>
@@ -10611,6 +10618,14 @@ export class SmithproxyApp extends LitElement {
               <option value="unused">Unused</option>
             </select>
           </label>
+          ${this.objectListQuery || this.objectUsageFilter !== 'all' ? html`
+            <button type="button" class="secondary" @click=${() => {
+              this.objectListQuery = '';
+              this.objectUsageFilter = 'all';
+              this.objectBulkMessage = undefined;
+              this.objectBulkDeleteConfirmation = undefined;
+            }}>Clear filters</button>
+          ` : nothing}
           <span class="list-filter-summary" role="status">
             Showing ${visibleCount.toLocaleString()} of ${totalCount.toLocaleString()}
           </span>
@@ -12203,6 +12218,12 @@ export class SmithproxyApp extends LitElement {
               <option value="closed">Recently closed only</option>
             </select>
           </label>
+          ${this.sessionListQuery || this.sessionStateFilter !== 'all' ? html`
+            <button type="button" class="secondary" @click=${() => {
+              this.sessionListQuery = '';
+              this.sessionStateFilter = 'all';
+            }}>Clear filters</button>
+          ` : nothing}
           <span class="list-filter-summary" role="status">
             Showing ${visibleSessions.length.toLocaleString()} of
             ${this.liveSessions.entries.length.toLocaleString()}

@@ -6189,6 +6189,46 @@ test('keeps navigation groups open while the sidebar has vertical room', async (
   await expect(page.getByRole('group', {name: 'Object categories', exact: true})).toBeVisible();
 });
 
+test('keeps the policy decision inside the mobile table', async ({page}) => {
+  await page.setViewportSize({width: 360, height: 740});
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Policy', exact: true}).click();
+  const table = page.getByRole('group', {name: 'Policies'});
+  const decision = table.getByText('accept', {exact: true});
+  await expect(decision).toBeInViewport();
+  const bounds = await table.boundingBox();
+  const badge = await decision.boundingBox();
+  expect(badge!.x + badge!.width).toBeLessThanOrEqual(bounds!.x + bounds!.width);
+  await expect.poll(() => table.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+});
+
+test('clears local filters without leaving the selected category', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.goto('/');
+  const click = (name: string) => page.getByRole('button', {name, exact: true}).click();
+  const clear = page.getByRole('button', {name: 'Clear filters'});
+  const reset = async (label: string, filter: string, value: string) => {
+    const query = page.getByRole('searchbox', {name: label});
+    const select = page.getByLabel(filter, {exact: true});
+    await query.fill('missing-entry');
+    await select.selectOption(value);
+    await clear.click();
+    await expect(query).toHaveValue('');
+    await expect(select).toHaveValue('all');
+    await expect(clear).toHaveCount(0);
+  };
+  await click('Policy');
+  await reset('Filter policy list', 'Filter policies by status', 'disabled');
+  await click('Objects');
+  await click('Address objects');
+  await reset('Filter object list', 'Filter objects by usage', 'unused');
+  await expect(page.getByLabel('Filter objects by kind')).toHaveValue('address');
+  await click('Monitoring');
+  await click('Sessions');
+  await reset('Filter observed sessions', 'Filter sessions by state', 'closed');
+});
+
 test('opens the single policy surface without a placeholder submenu', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
   await page.goto('/');
