@@ -11774,30 +11774,36 @@ export class SmithproxyApp extends LitElement {
   private renderRuntimeHistory() {
     if (!this.metricsAvailable) return nothing;
     const history = this.runtimeMetrics.history;
-    if (!history.some(sample => sample.state === 'ready')) return nothing;
-    const emptySlots = Math.max(0, 60 - history.length);
-    const sessionPeak = Math.max(0, ...history.map(sample => sample.sessionsActive));
+    const ready = history.filter(sample => sample.state === 'ready');
+    if (ready.length < 2) return nothing;
+    const sessionPeak = Math.max(...ready.map(sample => sample.sessionsActive));
+    const axis = html`<div class="trend-axis-x" aria-hidden="true">
+      <span>${new Date(history[0]!.checkedAtUnixMs).toLocaleTimeString()}</span>
+      <span>${new Date(history.at(-1)!.checkedAtUnixMs).toLocaleTimeString()}</span>
+    </div>`;
     const rates = history.map((sample, index) => {
       const previous = index > 0 ? history[index - 1] : undefined;
       if (!previous || sample.state !== 'ready' || previous.state !== 'ready') return null;
       const elapsed = (sample.checkedAtUnixMs - previous.checkedAtUnixMs) / 1000;
-      const currentBytes = sample.bytesUp + sample.bytesDown;
-      const previousBytes = previous.bytesUp + previous.bytesDown;
-      return elapsed > 0 && currentBytes >= previousBytes ? (currentBytes - previousBytes) / elapsed : null;
+      const up = sample.bytesUp - previous.bytesUp;
+      const down = sample.bytesDown - previous.bytesDown;
+      // A reset in one direction can be hidden by traffic in the other.
+      if (elapsed <= 0 || up < 0 || down < 0) return null;
+      return (up + down) / elapsed;
     });
     const validRates = rates.flatMap(rate => rate === null ? [] : [rate]);
     const throughputPeak = Math.max(0, ...validRates);
     const latestRate = rates.at(-1);
-    const readySamples = history.filter(sample => sample.state === 'ready').length;
+    const missing = history.length - ready.length;
     const sessionHeight = (value: number) => sessionPeak === 0 ? 0 : value / sessionPeak * 100;
     const trafficHeight = (value: number) => throughputPeak === 0 ? 0 : value / throughputPeak * 100;
     return html`
       <section class="monitor-panel" aria-label="Runtime history">
         <div class="runtime-heading">
-          <div><h3>Recent traffic history</h3><p>Last five minutes, sampled every five seconds</p></div>
-          <span class="runtime-state ${readySamples === history.length && history.length > 0 ? 'success' : 'warning'}">
-            ${readySamples}/${history.length} ready
-          </span>
+          <h3>Recent traffic</h3>
+          ${missing ? html`<span class="runtime-state warning">
+            ${missing} missing ${missing === 1 ? 'sample' : 'samples'}
+          </span>` : nothing}
         </div>
         <div class="trend-grid">
           <div class="trend-chart" role="img"
@@ -11805,23 +11811,21 @@ export class SmithproxyApp extends LitElement {
             <header><strong>Active sessions</strong><span>peak ${sessionPeak.toLocaleString()}</span></header>
             <div class="trend-plot"><div class="trend-axis-y" aria-hidden="true"><span>${sessionPeak}</span><span>0</span></div>
               <div class="trend-bars">
-                ${Array.from({length: emptySlots}, () => html`<span class="trend-bar empty" aria-hidden="true"></span>`)}
                 ${history.map(sample => html`<span
                   class="trend-bar ${sample.state === 'ready' ? '' : 'unavailable'}"
                   style=${`--bar-height:${sessionHeight(sample.sessionsActive).toFixed(2)}%`}
                   title="${sample.sessionsActive} sessions · ${displayState(sample.state)} · ${this.timeLabel(sample.checkedAtUnixMs)}"
                   aria-hidden="true"></span>`)}
               </div>
-            </div><div class="trend-axis-x" aria-hidden="true"><span>5 min ago</span><span>now</span></div>
+            </div>${axis}
           </div>
-          <div class="trend-chart" role="img"
+          ${validRates.length ? html`<div class="trend-chart" role="img"
             aria-label="Aggregate throughput trend. Peak ${this.formatBytes(throughputPeak)} per second.">
             <header><strong>Processed throughput</strong>
-              ${latestRate != null ? html`<span>${this.formatBytes(latestRate)}/s now</span>` : nothing}
+              ${latestRate != null ? html`<span>Last interval · ${this.formatBytes(latestRate)}/s</span>` : nothing}
             </header>
             <div class="trend-plot"><div class="trend-axis-y" aria-hidden="true"><span>${this.formatBytes(throughputPeak)}/s</span><span>0</span></div>
               <div class="trend-bars">
-                ${Array.from({length: emptySlots}, () => html`<span class="trend-bar empty" aria-hidden="true"></span>`)}
                 ${history.map((sample, index) => {
                 const rate = rates[index] ?? null;
                 const unavailable = sample.state !== 'ready';
@@ -11831,11 +11835,8 @@ export class SmithproxyApp extends LitElement {
                   aria-hidden="true"></span>`;
                 })}
               </div>
-            </div><div class="trend-axis-x" aria-hidden="true"><span>5 min ago</span><span>now</span></div>
-          </div>
-        </div>
-        <div class="privacy-note">
-          History contains aggregate counters only; it carries no endpoints, session identifiers, or policy names.
+            </div>${axis}
+          </div>` : nothing}
         </div>
       </section>
     `;
@@ -11886,6 +11887,7 @@ export class SmithproxyApp extends LitElement {
         ${this.renderRuntimeSummary(true)}
         ${this.renderActiveAlerts()}
         ${this.renderOperationalHealth()}
+        ${this.renderRuntimeHistory()}
       </div>
     `;
   }

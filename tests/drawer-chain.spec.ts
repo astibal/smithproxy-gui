@@ -5745,7 +5745,7 @@ test('shows live Smithproxy status transitions', async ({page}) => {
   const runtimeHistory = page.getByRole('region', {name: 'Runtime history'});
   await expect(runtimeHistory.getByRole('img', {name: /Active session trend. Peak 4 sessions/i})).toBeVisible();
   await expect(runtimeHistory.getByRole('img', {name: /Aggregate throughput trend/i})).toBeVisible();
-  await expect(runtimeHistory.getByText(/no endpoints, session identifiers, or policy names/i)).toBeVisible();
+  await expect(runtimeHistory.getByText(/Last interval/)).toBeVisible();
 
   state.smithproxy = 'unreachable';
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
@@ -6064,9 +6064,10 @@ test('keeps the healthy dashboard focused on live runtime information', async ({
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
   await page.goto('/');
 
+  await expect(page.getByRole('region', {name: 'Runtime history'})).toBeVisible();
   expect(await page.locator('.content.dashboard > section').evaluateAll(sections =>
     sections.map(section => section.getAttribute('aria-label')),
-  )).toEqual(['Runtime metrics summary']);
+  )).toEqual(['Runtime metrics summary', 'Runtime history']);
   await expect(page.getByRole('region', {name: 'Active operational alerts'})).toHaveCount(0);
   await expect(page.getByRole('region', {name: 'Operational health matrix'})).toHaveCount(0);
   await expect(page.getByRole('region', {name: 'Configuration workspace'})).toHaveCount(0);
@@ -6101,15 +6102,23 @@ test('hides empty history and never substitutes an older rate for the latest sam
   await page.getByRole('button', {name: 'Monitoring', exact: true}).click();
   await page.getByRole('button', {name: 'Traffic', exact: true}).click();
   const history = page.getByRole('region', {name: 'Runtime history'});
-  await expect(history.getByText(/\/s now/u)).toBeVisible();
+  await expect(history.getByText('Last interval · 168 B/s')).toBeVisible();
   const app = page.locator('smithproxy-gui');
+  await app.evaluate((element: HTMLElement & {runtimeMetrics: {history: {bytesUp: number}[]}}) => {
+    const metrics = element.runtimeMetrics;
+    const samples = [...metrics.history];
+    samples[2] = {...samples[2], bytesUp: 1199};
+    element.runtimeMetrics = {...metrics, history: samples};
+  });
+  await expect(history.getByText(/Last interval/u)).toHaveCount(0);
   await app.evaluate((element: HTMLElement & {runtimeMetrics: {history: {state: string}[]}}) => {
     const metrics = element.runtimeMetrics;
     const samples = [...metrics.history];
     samples[2] = {...samples[2], state: 'unavailable'};
     element.runtimeMetrics = {...metrics, history: samples};
   });
-  await expect(history.getByText(/\/s now/u)).toHaveCount(0);
+  await expect(history.getByText('1 missing sample')).toBeVisible();
+  await expect(history.getByText(/Last interval/u)).toHaveCount(0);
   await expect(history).toBeVisible();
   await app.evaluate((element: HTMLElement & {runtimeMetrics: {history: unknown[]}}) => {
     element.runtimeMetrics = {...element.runtimeMetrics, history: []};
