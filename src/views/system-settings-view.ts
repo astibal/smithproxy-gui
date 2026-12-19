@@ -17,6 +17,11 @@ interface SystemSettingsViewModel {
 export function renderSystemSettingsView(model: SystemSettingsViewModel): TemplateResult {
   const {settings, setting, settingStrings, pendingBadge, openSection} = model;
   const workers = (value: number) => value === -1 ? 'Disabled' : String(value);
+  const proxyRow = (name: string, enabled: boolean, requiresAuth: boolean) => {
+    const anonymous = enabled && !requiresAuth;
+    const access = requiresAuth ? 'Authentication required' : 'Anonymous access';
+    return html`<dt>${name}</dt><dd class=${anonymous ? 'system-state danger' : ''}>${enabled ? access : 'Disabled'}</dd>`;
+  };
   const open = (section: SettingsGroup) => (event: Event) => {
     openSection(section, event.currentTarget as HTMLElement);
   };
@@ -30,11 +35,11 @@ export function renderSystemSettingsView(model: SystemSettingsViewModel): Templa
       </header>
       <dl>
         <dt>TPROXY / REDIRECT</dt><dd>${setting('accept_tproxy', settings.acceptTproxy) ? 'On' : 'Off'} / ${setting('accept_redirect', settings.acceptRedirect) ? 'On' : 'Off'}</dd>
-        <dt>SOCKS / CONNECT</dt><dd>${setting('accept_socks', settings.acceptSocks) ? 'On' : 'Off'} / ${setting('accept_http_connect', settings.acceptHttpConnect) ? 'On' : 'Off'}</dd>
+        ${proxyRow('SOCKS', setting('accept_socks', settings.acceptSocks),
+          setting('socks.proxy_authorization', settings.auxiliary.socksProxyAuthorization))}
+        ${proxyRow('HTTP CONNECT', setting('accept_http_connect', settings.acceptHttpConnect),
+          setting('http_connect.proxy_authorization', settings.auxiliary.httpConnectProxyAuthorization))}
         <dt>Local destinations</dt><dd>${setting('extended_local_destination_protection', settings.extendedLocalDestinationProtection) ? 'Protected' : 'Allowed'}</dd>
-        <dt>Proxy authentication</dt><dd class=${!setting('socks.proxy_authorization', settings.auxiliary.socksProxyAuthorization) ||
-          !setting('http_connect.proxy_authorization', settings.auxiliary.httpConnectProxyAuthorization)
-          ? 'system-state danger' : ''}>SOCKS ${setting('socks.proxy_authorization', settings.auxiliary.socksProxyAuthorization) ? 'required' : 'anonymous'} / CONNECT ${setting('http_connect.proxy_authorization', settings.auxiliary.httpConnectProxyAuthorization) ? 'required' : 'anonymous'}</dd>
         <dt>Policy failure</dt><dd>${setting('policy_fail_open', settings.policyFailOpen) ? 'Fail open' : 'Fail closed'}</dd>
         <dt>Access request failure</dt><dd>${setting('policy_access_request_fail_open', settings.accessRequestFailOpen) ? 'Fail open' : 'Fail closed'}</dd>
       </dl>

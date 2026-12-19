@@ -1361,6 +1361,10 @@ test('opens each system status card at its protected configuration group', async
   await page.getByRole('button', {name: 'System settings', exact: true}).click();
   await expect(page.getByRole('heading', {name: 'Performance tuning', exact: true})).toHaveCount(0);
 
+  const traffic = page.getByRole('article').filter({hasText: 'Traffic admission'});
+  await expect(traffic).toContainText('SOCKSDisabled');
+  await expect(traffic.locator('.danger')).toHaveText('Anonymous access');
+
   const shortcuts = [
     ['Open traffic settings', 'Traffic admission', 'TPROXY listener'],
     ['Open worker settings', 'Worker capacity', 'Plaintext workers'],
@@ -8618,7 +8622,8 @@ test('shows and saves the complete typed system and capture configuration', asyn
   );
   await expect(trafficCard).toContainText('Policy failureFail open');
   await expect(trafficCard).toContainText('Local destinationsAllowed');
-  await expect(trafficCard).toContainText('Proxy authenticationSOCKS required / CONNECT required');
+  await expect(trafficCard).toContainText('HTTP CONNECTAuthentication required');
+  await expect(trafficCard.locator('.danger')).toHaveCount(0);
   await expect(trafficCard.getByText('Pending', {exact: true})).toBeVisible();
   const workerCard = page.getByRole('article').filter({
     has: page.getByRole('heading', {name: 'Worker pools'}),
