@@ -1947,7 +1947,8 @@ test('navigates object categories as dedicated views', async ({page}) => {
   await expect(page.getByRole('button', {name: 'New profile'})).toBeVisible();
 
   await page.getByRole('button', {name: 'Policy', exact: true}).click();
-  await expect(objects).toHaveAttribute('aria-expanded', 'false');
+  // A leaf page leaves the previous group open when there is room.
+  await expect(objects).toHaveAttribute('aria-expanded', 'true');
   await objects.click();
   await expect(objects).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByRole('heading', {level: 1, name: 'Profiles and routing'})).toBeVisible();
