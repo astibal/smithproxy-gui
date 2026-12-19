@@ -6095,6 +6095,28 @@ test('opens real operational views from dashboard runtime metrics', async ({page
   await expect(page.getByRole('table', {name: 'Configured ingress modes'})).toBeVisible();
 });
 
+test('hides empty history and never substitutes an older rate for the latest sample', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Monitoring', exact: true}).click();
+  await page.getByRole('button', {name: 'Traffic', exact: true}).click();
+  const history = page.getByRole('region', {name: 'Runtime history'});
+  await expect(history.getByText(/\/s now/u)).toBeVisible();
+  const app = page.locator('smithproxy-gui');
+  await app.evaluate((element: HTMLElement & {runtimeMetrics: {history: {state: string}[]}}) => {
+    const metrics = element.runtimeMetrics;
+    const samples = [...metrics.history];
+    samples[2] = {...samples[2], state: 'unavailable'};
+    element.runtimeMetrics = {...metrics, history: samples};
+  });
+  await expect(history.getByText(/\/s now/u)).toHaveCount(0);
+  await expect(history).toBeVisible();
+  await app.evaluate((element: HTMLElement & {runtimeMetrics: {history: unknown[]}}) => {
+    element.runtimeMetrics = {...element.runtimeMetrics, history: []};
+  });
+  await expect(history).toHaveCount(0);
+});
+
 test('opens focused profile, trust, and signature views without nested sidebar navigation', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
   await page.goto('/');
@@ -7979,6 +8001,7 @@ test('exposes network, object, and system vertical slices', async ({page}) => {
   await expect(page.getByRole('heading', {name: 'Webhook posture'})).toBeVisible();
   await page.getByRole('button', {name: 'Startup & backups', exact: true}).click();
   await expect(page.getByText('Save, download, validate, and restore the startup configuration')).toBeVisible();
+  await expect(page.getByText('Selected file', {exact: true})).toHaveCount(0);
   await page.locator('smithproxy-gui').evaluate((application: HTMLElement & {
     archiveInventory?: {
       state: 'ready'; contentHash: string;
@@ -8010,6 +8033,8 @@ test('exposes network, object, and system vertical slices', async ({page}) => {
   const resources = page.getByRole('article').filter({
     has: page.getByRole('heading', {name: 'Managed resources'}),
   });
+  await expect(backups).toContainText('backup.cftar');
+  await expect(backups).toContainText('CFtar v1 · 1 entry');
   await expect(backups).toContainText('templates/restored.html');
   await expect(backups).not.toContainText('pki/trust/live.pem');
   await expect(resources).toContainText('pki/trust/live.pem');

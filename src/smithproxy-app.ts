@@ -11759,6 +11759,7 @@ export class SmithproxyApp extends LitElement {
   private renderRuntimeHistory() {
     if (!this.metricsAvailable) return nothing;
     const history = this.runtimeMetrics.history;
+    if (!history.some(sample => sample.state === 'ready')) return nothing;
     const emptySlots = Math.max(0, 60 - history.length);
     const sessionPeak = Math.max(0, ...history.map(sample => sample.sessionsActive));
     const rates = history.map((sample, index) => {
@@ -11771,7 +11772,7 @@ export class SmithproxyApp extends LitElement {
     });
     const validRates = rates.flatMap(rate => rate === null ? [] : [rate]);
     const throughputPeak = Math.max(0, ...validRates);
-    const latestRate = validRates.at(-1) ?? 0;
+    const latestRate = rates.at(-1);
     const readySamples = history.filter(sample => sample.state === 'ready').length;
     const sessionHeight = (value: number) => sessionPeak === 0 ? 0 : value / sessionPeak * 100;
     const trafficHeight = (value: number) => throughputPeak === 0 ? 0 : value / throughputPeak * 100;
@@ -11800,7 +11801,9 @@ export class SmithproxyApp extends LitElement {
           </div>
           <div class="trend-chart" role="img"
             aria-label="Aggregate throughput trend. Peak ${this.formatBytes(throughputPeak)} per second.">
-            <header><strong>Processed throughput</strong><span>${this.formatBytes(latestRate)}/s now</span></header>
+            <header><strong>Processed throughput</strong>
+              ${latestRate != null ? html`<span>${this.formatBytes(latestRate)}/s now</span>` : nothing}
+            </header>
             <div class="trend-plot"><div class="trend-axis-y" aria-hidden="true"><span>${this.formatBytes(throughputPeak)}/s</span><span>0</span></div>
               <div class="trend-bars">
                 ${Array.from({length: emptySlots}, () => html`<span class="trend-bar empty" aria-hidden="true"></span>`)}
@@ -12407,10 +12410,12 @@ export class SmithproxyApp extends LitElement {
               <dt>Current backup</dt><dd title=${this.archiveInventory?.contentHash ?? ''}>
                 ${this.archiveInventory ? `${this.archiveInventory.resources.length} managed resources` : 'Inventory unavailable'}
               </dd>
-              <dt>Selected file</dt><dd>${this.archiveFileName || 'None'}</dd>
-              <dt>Validation</dt><dd>${this.archiveValidation
-                ? `CFtar v${this.archiveValidation.formatVersion} · ${this.archiveValidation.entries.length} entries`
-                : this.archiveFileName ? this.archiveBusy ? 'Validating…' : 'Not valid' : 'Select an archive first'}</dd>
+              ${this.archiveFileName ? html`
+                <dt>Selected file</dt><dd>${this.archiveFileName}</dd>
+                <dt>Validation</dt><dd>${this.archiveValidation
+                  ? `CFtar v${this.archiveValidation.formatVersion} · ${selectedArchiveEntries.length} ${selectedArchiveEntries.length === 1 ? 'entry' : 'entries'}`
+                  : this.archiveBusy ? 'Validating…' : 'Not valid'}</dd>
+              ` : nothing}
               ${this.archiveValidation ? html`
                 <dt>Archive size</dt><dd>${this.formatBytes(this.archiveValidation.archiveSize)}</dd>
                 <dt>Content SHA-256</dt><dd title=${this.archiveValidation.contentHash}>
