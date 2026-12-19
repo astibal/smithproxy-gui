@@ -15,9 +15,11 @@ pkg_check_modules(LIBCONFIG REQUIRED IMPORTED_TARGET libconfig++)
 find_package(nlohmann_json 3.11 REQUIRED CONFIG)
 find_package(OpenSSL 3.0 REQUIRED COMPONENTS Crypto)
 
-if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/lmhpp/include/lmhttpd.hpp")
+if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/lmhpp/CMakeLists.txt")
     message(FATAL_ERROR "lmhpp is missing; run: git submodule update --init")
 endif()
+
+add_subdirectory(external/lmhpp EXCLUDE_FROM_ALL)
 
 set(SMITHPROXY_GUI_LMHPP_REVISION "" CACHE STRING
     "lmhpp Git revision recorded in the backend SBOM")
@@ -134,15 +136,11 @@ add_executable(smithproxy-gui
     src/backend/http_server.cpp
     src/backend/main.cpp
 )
-target_include_directories(smithproxy-gui PRIVATE
-    src/backend
-    external/lmhpp/include
-)
 target_compile_definitions(smithproxy-gui PRIVATE
     SMITHPROXY_GUI_DEFAULT_ASSET_ROOT="${SMITHPROXY_GUI_FRONTEND_DIR}"
     SMITHPROXY_GUI_INSTALL_ASSET_RELATIVE="../${CMAKE_INSTALL_DATADIR}/smithproxy-gui"
 )
-target_link_libraries(smithproxy-gui PRIVATE smithproxy_gui_core PkgConfig::MICROHTTPD)
+target_link_libraries(smithproxy-gui PRIVATE smithproxy_gui_core lmhpp::lmhpp)
 target_compile_options(smithproxy-gui PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
 if(TARGET smithproxy-gui-frontend)
     add_dependencies(smithproxy-gui smithproxy-gui-frontend)
@@ -186,13 +184,9 @@ if(BUILD_TESTING)
         src/backend/cli_console.cpp
         src/backend/http_server.cpp
     )
-    target_include_directories(backend_transaction_test_server PRIVATE
-        src/backend
-        external/lmhpp/include
-    )
     target_link_libraries(backend_transaction_test_server PRIVATE
         smithproxy_gui_core
-        PkgConfig::MICROHTTPD
+        lmhpp::lmhpp
     )
     target_compile_options(backend_transaction_test_server PRIVATE
         -Wall -Wextra -Wpedantic -Wconversion)
