@@ -2108,6 +2108,8 @@ ConfigSnapshot SmithproxyMonitor::fetch_config_snapshot() const {
         snapshot.detail = "No Core management authority is active";
         return snapshot;
     }
+    // Authority is thread-local, so each worker installs its own scope.
+    // Workers write disjoint response slots. Read them only after all futures finish.
     for (std::size_t worker = 0; worker < workers.size(); ++worker) {
         workers[worker] = std::async(std::launch::async, [&, worker, delegated_authority] {
             const CoreManagementScope scope(*delegated_authority);

@@ -326,6 +326,8 @@ void bridge_session(UpgradeContext context, const MHD_socket browser,
 void upgraded(void*, MHD_Connection*, void* request_state, const char* extra, const std::size_t extra_size,
               const MHD_socket socket, MHD_UpgradeResponseHandle* upgrade) {
     auto* state = static_cast<ConsoleRequestState*>(request_state);
+    // The bridge outlives the HTTP request. Transfer the broker descriptor and
+    // reserved slot together so request cleanup cannot release either twice.
     UpgradeContext context{state->broker, state->sessions};
     state->broker = -1;
     state->reserved = false;

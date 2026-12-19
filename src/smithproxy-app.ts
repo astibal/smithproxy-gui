@@ -119,7 +119,7 @@ import {
   type SettingsGroup,
   type SystemView,
 } from './app/navigation';
-import {renderSidebarNavigation} from './views/sidebar-navigation';
+import {renderSidebarNavigation, type ExpandableNavigationItem} from './views/sidebar-navigation';
 import {renderApplicationHeader, renderStatusBar} from './views/application-chrome';
 import {
   renderGuiConfigurationCard as renderGuiConfigurationCardView,
@@ -16436,9 +16436,7 @@ export class SmithproxyApp extends LitElement {
    * Keep already opened navigation groups visible while they fit. When a new
    * group makes the sidebar overflow, fold older groups until it fits again.
    */
-  private async fitSidebarNavigation(
-    preferred: 'Network' | 'Objects' | 'Monitoring' | 'Logs' | 'System',
-  ): Promise<void> {
+  private async fitSidebarNavigation(preferred: ExpandableNavigationItem): Promise<void> {
     await this.updateComplete;
     const sidebar = this.renderRoot.querySelector<HTMLElement>('.sidebar');
     if (!sidebar || sidebar.scrollHeight <= sidebar.clientHeight) return;

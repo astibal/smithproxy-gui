@@ -15,7 +15,8 @@ import {
   type SystemView,
 } from '../app/navigation';
 
-type ExpandableNavigationItem = 'Network' | 'Objects' | 'Monitoring' | 'Logs' | 'System';
+const expandableItems = ['Network', 'Objects', 'Monitoring', 'Logs', 'System'] as const;
+export type ExpandableNavigationItem = (typeof expandableItems)[number];
 
 export interface SidebarNavigationViewModel {
   items: ReadonlyArray<PrimaryNavigationItem>;
@@ -37,12 +38,8 @@ export interface SidebarNavigationViewModel {
   selectSystem(kind: SystemView): void;
 }
 
-const expandableItems: ReadonlyArray<ExpandableNavigationItem> = [
-  'Network', 'Objects', 'Monitoring', 'Logs', 'System',
-];
-
 function isExpandable(item: PrimaryNavigationItem): item is ExpandableNavigationItem {
-  return expandableItems.includes(item as ExpandableNavigationItem);
+  return expandableItems.some(group => group === item);
 }
 
 /**
@@ -58,7 +55,7 @@ export function renderSidebarNavigation(model: SidebarNavigationViewModel): Temp
         const navigationClass = expandable ? `${item.toLowerCase()}-nav-item` : '';
         return html`
           <div class="nav-item ${navigationClass}">
-            <button type="button" class=${expandable ? `${item.toLowerCase()}-nav-toggle` : nothing}
+            <button type="button"
               aria-current=${model.activeSection === item ? 'page' : nothing}
               aria-expanded=${expandable ? String(model.expanded[item]) : nothing}
               title=${item} @click=${() => model.selectPrimary(item)}>

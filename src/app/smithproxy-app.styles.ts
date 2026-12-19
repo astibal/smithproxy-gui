@@ -69,27 +69,12 @@ export const smithproxyAppStyles = css`
   .nav-badge { position: absolute; top: 20px; right: 10px; min-width: 20px; padding: 1px 5px; translate: 0 -50%; border: 1px solid var(--app-border); border-radius: 9px; color: var(--app-muted); font-size: 10px; font-variant-numeric: tabular-nums; pointer-events: none; text-align: center; }
   nav button[aria-current='page'] + .nav-badge { border-color: color-mix(in srgb, var(--app-brand) 55%, var(--app-border)); color: var(--app-text); }
   .nav-expand { position: absolute; right: 34px; rotate: 0deg; transition: rotate 120ms ease; }
-  .object-nav-toggle[aria-expanded='true'] .nav-expand,
-  .network-nav-toggle[aria-expanded='true'] .nav-expand,
-  .monitoring-nav-toggle[aria-expanded='true'] .nav-expand,
-  .logs-nav-toggle[aria-expanded='true'] .nav-expand,
-  .system-nav-toggle[aria-expanded='true'] .nav-expand { rotate: 90deg; }
+  nav button[aria-expanded='true'] .nav-expand { rotate: 90deg; }
   .object-subnav { display: grid; gap: 2px; margin: 2px 0 6px 8px; padding-left: 5px; border-left: 1px solid var(--app-border); }
   .object-subnav[hidden] { display: none; }
   .object-subnav button { grid-template-columns: 14px minmax(0, 1fr) auto; padding: 8px; border-radius: 2px; font-size: 13px; }
   .object-subnav button[aria-current='page'] { box-shadow: none; color: var(--app-text); }
   .object-subnav .nav-count { min-width: 20px; padding: 1px 5px; border: 1px solid var(--app-border); border-radius: 9px; color: var(--app-muted); font-size: 10px; font-variant-numeric: tabular-nums; text-align: center; }
-  .nested-subnav { display: grid; gap: 1px; margin: -1px 0 3px 13px; padding-left: 5px; border-left: 1px solid var(--app-border); }
-  .nested-subnav button { grid-template-columns: 12px minmax(0, 1fr) auto; padding: 6px 7px; font-size: 12px; }
-  .nested-nav-icon { display: block; width: 8px; height: 8px; border: 1px solid currentColor; border-radius: 1px; }
-  .nested-nav-icon[data-kind='all'], .nested-nav-icon[data-kind='signatures'] { border-radius: 50%; }
-  .nested-nav-icon[data-kind='tls'], .nested-nav-icon[data-kind='starttls'] { rotate: 45deg; }
-  .nested-nav-icon[data-kind='content'] { border-width: 2px 1px; }
-  .nested-nav-icon[data-kind='detection'] { border-radius: 50%; box-shadow: inset 0 0 0 2px var(--app-surface); background: currentColor; }
-  .nested-nav-icon[data-kind='routing'] { width: 10px; height: 4px; border-width: 1px 0; }
-  .nested-nav-icon[data-kind='ssh'] { border-style: dashed; }
-  .nested-nav-icon[data-kind='dns'] { border-radius: 50% 50% 1px 50%; }
-  .nested-nav-icon[data-kind='script'] { width: 10px; border-width: 0 1px; }
 
   .main { display: grid; grid-template-rows: 58px minmax(0, 1fr) var(--console-height, 0px); min-width: 0; min-height: 0; }
   .shell.console-available { --console-height: 32px; }
@@ -705,9 +690,6 @@ export const smithproxyAppStyles = css`
     .object-subnav { display: flex; margin: 0; padding: 0; border-left: 0; }
     .object-subnav button { width: 42px; padding: 8px; }
     .object-subnav .nav-label { display: none; }
-    .nested-subnav { display: flex; margin: 0; padding: 0; border-left: 0; }
-    .nested-subnav button { width: 42px; padding: 8px; }
-    .nested-subnav .nav-count { display: none; }
     .main { grid-row: 2; grid-template-rows: 94px minmax(0, 1fr) var(--console-height, 0px); }
     .topbar { display: grid; grid-template: auto auto / minmax(0, 1fr) auto auto; gap: 5px 8px; padding: 8px 12px; }
     .section-head { align-items: start; }
