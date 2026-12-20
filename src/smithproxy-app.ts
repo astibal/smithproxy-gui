@@ -127,7 +127,7 @@ import {
   type SystemView,
 } from './app/navigation';
 import {logNumbers, logText} from './app/logging-fields';
-import {listenerFields, maximumListenerPort} from './app/listener-fields';
+import {listenerFields, maximumListenerPort, trafficFields} from './app/listener-fields';
 import {systemWorkerFields} from './app/worker-fields';
 import {systemTuningFields} from './app/tuning-fields';
 import {renderSidebarNavigation, type ExpandableNavigationItem} from './views/sidebar-navigation';
@@ -208,12 +208,7 @@ type DraftOrderedRow<T extends {id: string}> =
   | {kind: 'create'; id: string; operation: DraftCreateOperation};
 
 const systemBooleanFields = [
-  ['accept_tproxy', 'accept-tproxy'], ['accept_redirect', 'accept-redirect'],
-  ['accept_socks', 'accept-socks'], ['accept_http_connect', 'accept-http-connect'],
-  ['accept_api', 'accept-api'],
-  ['extended_local_destination_protection', 'local-destination-protection'],
-  ['policy_fail_open', 'policy-fail-open'],
-  ['policy_access_request_fail_open', 'access-fail-open'],
+  ...trafficFields.map(({path, id}) => [path, id] as const),
   ['ssl_autodetect', 'tls-autodetect'], ['ssl_autodetect_harder', 'tls-autodetect-harder'],
   ['ssl_use_ktls', 'kernel-tls'], ['http_api.key_extend_on_access', 'api-key-extend'],
   ['http_api.loopback_only', 'api-loopback'],
@@ -229,8 +224,6 @@ const systemBooleanFields = [
   ['tpool_log', 'aux-thread-pool-log'], ['socks.async_dns', 'aux-socks-async-dns'],
   ['socks.ipver_mixing', 'aux-socks-ipver-mixing'],
   ['socks.prefer_ipv6', 'aux-socks-prefer-ipv6'],
-  ['socks.proxy_authorization', 'socks-proxy-authorization'],
-  ['http_connect.proxy_authorization', 'http-connect-proxy-authorization'],
   ['cli.ssh.enabled', 'aux-cli-ssh-enabled'],
 ] as const;
 
@@ -10267,6 +10260,10 @@ export class SmithproxyApp extends LitElement {
     const workerFields = systemWorkerFields.map(({path, key, label}) => ({
       path, label, value: this.presentedValue(path, settings.workers[key]),
     }));
+    const admission = trafficFields.map(({path, label, read}) => ({
+      path: `settings.${path}`, label, value: flag(path, read(settings)),
+    }));
+    const trafficMatch = this.matchingSetting(admission, query);
     const tuningMatch = this.matchingSetting(tuningFields, query);
     const workerMatch = this.matchingSetting(workerFields, query);
     const groups: SettingsSearchGroup[] = [
@@ -10279,19 +10276,13 @@ export class SmithproxyApp extends LitElement {
         })],
       },
       {
-        group: 'traffic', name: 'Traffic admission',
-        detail: 'Ingress methods, proxy authentication, and failure policy',
+        group: 'traffic', name: 'Traffic admission', path: trafficMatch?.path,
+        detail: trafficMatch
+          ? `${trafficMatch.label} · ${trafficMatch.value ? 'Enabled' : 'Disabled'}`
+          : 'Ingress methods, proxy authentication, and failure policy',
         values: [
-          'traffic admission', 'tproxy', 'redirect', 'socks', 'http connect', 'proxy authentication',
-          'local destinations', 'fail open', 'fail closed',
-          flag('accept_tproxy', settings.acceptTproxy), flag('accept_redirect', settings.acceptRedirect),
-          flag('accept_socks', settings.acceptSocks),
-          flag('accept_http_connect', settings.acceptHttpConnect), flag('accept_api', settings.acceptApi),
-          flag('extended_local_destination_protection', settings.extendedLocalDestinationProtection),
-          flag('policy_fail_open', settings.policyFailOpen),
-          flag('policy_access_request_fail_open', settings.accessRequestFailOpen),
-          flag('socks.proxy_authorization', settings.auxiliary.socksProxyAuthorization),
-          flag('http_connect.proxy_authorization', settings.auxiliary.httpConnectProxyAuthorization),
+          'proxy authentication', 'fail open', 'fail closed',
+          ...admission.flatMap(field => [field.path, field.label, field.value]),
         ],
       },
       {
@@ -15223,16 +15214,7 @@ export class SmithproxyApp extends LitElement {
           <legend>Traffic admission</legend>
           <p>Enables accepted proxy entry points and defines fail-closed behavior.</p>
           <div class="form-grid">
-        ${booleanField('accept-tproxy', 'TPROXY listener', settings.acceptTproxy)}
-        ${booleanField('accept-redirect', 'REDIRECT listener', settings.acceptRedirect)}
-        ${booleanField('accept-socks', 'SOCKS listener', settings.acceptSocks)}
-        ${booleanField('accept-http-connect', 'HTTP CONNECT listener', settings.acceptHttpConnect)}
-        ${booleanField('accept-api', 'Management API listener', settings.acceptApi)}
-        ${booleanField('local-destination-protection', 'Protect local destinations', settings.extendedLocalDestinationProtection)}
-        ${booleanField('socks-proxy-authorization', 'Require SOCKS authentication', settings.auxiliary.socksProxyAuthorization)}
-        ${booleanField('http-connect-proxy-authorization', 'Require HTTP CONNECT authentication', settings.auxiliary.httpConnectProxyAuthorization)}
-        ${booleanField('policy-fail-open', 'Policy failure', settings.policyFailOpen)}
-        ${booleanField('access-fail-open', 'Access request failure', settings.accessRequestFailOpen)}
+            ${trafficFields.map(({id, label, read}) => booleanField(id, label, read(settings)))}
           </div>
         </fieldset>
         <fieldset class="editor-group" data-settings-group="workers">

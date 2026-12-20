@@ -11246,6 +11246,31 @@ test('separates shared listener ports and opens the selected protocol on phones'
   await expect(field).toHaveValue('50443');
 });
 
+test('finds traffic admission by label or path and reveals the pending control', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 800});
+  await mockSystemApi(page, {
+    smithproxy: 'ready',
+    initialDraftChanges: [{path: 'settings.socks.proxy_authorization', value: true}],
+  }, true);
+  await page.goto('/');
+  await expect(page.getByText('Config: Ready')).toBeAttached();
+  const search = page.getByRole('searchbox', {name: 'Search'});
+  const results = page.getByRole('group', {name: 'Search results'});
+  const traffic = results.getByRole('button').filter({hasText: 'Traffic admission'});
+  await search.fill('proxy_authorization');
+  await expect(traffic).toContainText('Ingress methods');
+  await search.fill('accept_api');
+  await expect(traffic).toContainText('Management API listener');
+  for (const query of ['Require SOCKS authentication', 'settings.socks.proxy_authorization']) {
+    await search.fill(query);
+    await expect(traffic).toContainText('Require SOCKS authentication · Enabled');
+  }
+  await traffic.click();
+  const field = page.getByLabel('Require SOCKS authentication');
+  await expect(field).toHaveValue('true');
+  await expect(field).toBeInViewport({ratio: 1});
+});
+
 test('distinguishes TLS and DTLS worker searches and reveals the pending pool size', async ({page}) => {
   await page.setViewportSize({width: 390, height: 800});
   await mockSystemApi(page, {
