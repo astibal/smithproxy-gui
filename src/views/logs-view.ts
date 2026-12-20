@@ -5,7 +5,14 @@ import {displayState} from '../state/system-status';
 
 export interface EventFilters {
   category: 'all' | OperationalEvent['category'];
+  severity: 'all' | 'attention' | OperationalEvent['severity'];
   query: string;
+}
+
+export const defaultEventFilters: EventFilters = {category: 'all', severity: 'all', query: ''};
+
+export function needsAttention(event: OperationalEvent): boolean {
+  return event.severity === 'warning' || event.severity === 'error';
 }
 
 export interface AuditFilters {
@@ -50,11 +57,16 @@ export function renderEvents(
   }
   const allEvents = [...snapshot.events].reverse();
   const query = filters.query.trim().toLowerCase();
-  // Each category shows how many rows selecting it would reveal for this query.
-  const matches = query ? allEvents.filter(event =>
-    [event.message, event.code, event.source, event.severity]
-      .some(value => value.toLowerCase().includes(query)),
-  ) : allEvents;
+  // Category counts use the same search and severity constraints as the rows.
+  const matches = allEvents.filter(event => {
+    if (filters.severity === 'attention') {
+      if (!needsAttention(event)) return false;
+    } else if (filters.severity !== 'all' && event.severity !== filters.severity) {
+      return false;
+    }
+    return !query || [event.message, event.code, event.source, event.severity]
+      .some(value => value.toLowerCase().includes(query));
+  });
   const events = filters.category === 'all'
     ? matches : matches.filter(event => event.category === filters.category);
   const controlPlaneCount = matches.filter(event => event.category === 'control-plane').length;
@@ -63,7 +75,6 @@ export function renderEvents(
     <div class="section-head">
       <div>
         <h2>Operational events</h2>
-        <p>Recent connectivity and background-operation events.</p>
         <small class="log-safety-note">Sensitive configuration values are omitted.</small>
       </div>
       <span role="status" class=${error ? 'runtime-state danger' : 'list-filter-summary'}>
@@ -72,8 +83,21 @@ export function renderEvents(
     </div>
     <div class="list-filters">
       ${searchField('Message, code, source or severity', filters.query, query => update({...filters, query}))}
-      ${filters.query || filters.category !== 'all' ? html`
-        <button class="secondary" type="button" @click=${() => update({category: 'all', query: ''})}>
+      <label class="list-filter">Severity
+        <select .value=${filters.severity} @change=${(event: Event) => {
+          const severity = (event.currentTarget as HTMLSelectElement).value as EventFilters['severity'];
+          update({...filters, severity});
+        }}>
+          <option value="all">All severities</option>
+          <option value="attention">Warnings and errors</option>
+          <option value="error">Error</option>
+          <option value="warning">Warning</option>
+          <option value="notice">Notice</option>
+          <option value="info">Info</option>
+        </select>
+      </label>
+      ${filters.query || filters.category !== 'all' || filters.severity !== 'all' ? html`
+        <button class="secondary" type="button" @click=${() => update(defaultEventFilters)}>
           Clear filters
         </button>` : nothing}
     </div>

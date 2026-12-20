@@ -7890,6 +7890,37 @@ for (const status of [200, 503]) {
   });
 }
 
+test('combines operational severity with search and category counts', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready', jobFailure: true}, true);
+  await page.goto('/');
+  const click = (name: string) => page.getByRole('button', {name, exact: true}).click();
+  await click('Logs');
+  const logs = page.locator('.logs-content');
+  const severity = logs.getByRole('combobox', {name: 'Severity'});
+  const search = logs.getByRole('searchbox');
+  await severity.selectOption('attention');
+  await expect(logs.getByRole('listitem')).toHaveCount(1);
+  await expect(logs).toContainText('Configuration refresh did not converge');
+  await expect(logs).toContainText('Connectivity · 0');
+  await click('Background work · 1');
+  await search.fill('refresh');
+  await click('Management audit');
+  await click('Operational events');
+  await expect(severity).toHaveValue('attention');
+  await expect(search).toHaveValue('refresh');
+  await page.setViewportSize({width: 360, height: 740});
+  await expect.poll(() => logs.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await severity.selectOption('error');
+  await expect(logs).toContainText('No events match');
+  await expect(logs).toContainText('Background work · 0');
+  await severity.selectOption('warning');
+  await expect(logs.getByRole('listitem')).toHaveCount(1);
+  await click('Clear filters');
+  await expect(severity).toHaveValue('all');
+  await expect(search).toHaveValue('');
+  await expect(logs.getByRole('listitem')).toHaveCount(2);
+});
+
 test('filters logs by technical code, request ID, path and outcome independently', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready', jobFailure: true}, true);
   await page.goto('/');

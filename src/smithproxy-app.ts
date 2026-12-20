@@ -99,7 +99,7 @@ import {
   statusTone,
   type SystemStatus,
 } from './state/system-status';
-import {renderAudit, renderEvents, type AuditFilters, type EventFilters} from './views/logs-view';
+import {defaultEventFilters, needsAttention, renderAudit, renderEvents, type AuditFilters} from './views/logs-view';
 import {smithproxyAppStyles} from './app/smithproxy-app.styles';
 import {
   navigation,
@@ -470,7 +470,7 @@ export class SmithproxyApp extends LitElement {
   @state() private eventStreamLastMessageAtUnixMs: number | null = null;
   @state() private eventStreamLastDisconnectAtUnixMs: number | null = null;
   @state() private eventStreamReconnectCount = 0;
-  @state() private eventFilters: EventFilters = {category: 'all', query: ''};
+  @state() private eventFilters = defaultEventFilters;
   @state() private auditFilters: AuditFilters = {outcome: 'all', query: ''};
   @state() private policyListQuery = '';
   @state() private policyStatusFilter: PolicyStatusFilter = 'all';
@@ -16547,8 +16547,7 @@ export class SmithproxyApp extends LitElement {
     const jobTone = this.jobsError ? 'danger' : !this.jobsAvailable ? 'warning' :
       failedJobCount > 0 ? 'danger' : activeJobCount > 0 ? 'warning' : 'success';
     const attentionJobCount = activeJobCount + failedJobCount;
-    const attentionEventCount = this.operationalEvents.events.filter(event =>
-      event.severity === 'warning' || event.severity === 'error').length;
+    const attentionEventCount = this.operationalEvents.events.filter(needsAttention).length;
     const unmappedConfigurationCount = (this.snapshot?.unmappedSections.length ?? 0) +
       (this.snapshot?.unmappedPaths.length ?? 0);
     const gateway = this.gatewayStatus();
