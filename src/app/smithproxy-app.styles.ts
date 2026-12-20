@@ -642,6 +642,15 @@ export const smithproxyAppStyles = css`
   .archive-resource:last-child { border-bottom: 0; }
   .archive-resource code { overflow-wrap: anywhere; }
   .archive-resource span { color: var(--app-muted); font-variant-numeric: tabular-nums; }
+  .archive-removal {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    margin-top: 12px; overflow-wrap: anywhere;
+  }
+  .archive-removal span { flex: 1 1 280px; min-width: 0; }
+  .archive-removal .danger {
+    padding: 8px 13px; border-radius: 3px; cursor: pointer;
+    background: transparent; color: var(--app-danger); border: 1px solid currentColor;
+  }
   .archive-resource-actions { display: flex; gap: 6px; }
   .archive-resource-actions .secondary, .archive-resource-actions .danger { padding: 4px 8px; }
   .archive-resource-editor { display: grid; grid-template-columns: minmax(190px, 1fr) minmax(220px, 1fr) auto; gap: 8px; align-items: center; margin-top: 14px; }

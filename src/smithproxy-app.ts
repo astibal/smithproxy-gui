@@ -595,7 +595,7 @@ export class SmithproxyApp extends LitElement {
   @state() private archiveResourceFile: File | undefined;
   @state() private archiveResourceNotice: string | undefined;
   @state() private archiveResourceExecutable = false;
-  @state() private archiveResourceDeleteArmed: string | undefined;
+  @state() private archiveResourceDeleteArmed: {path: string; revision: string; archiveHash: string} | undefined;
   @state() private guiConfiguration: GuiConfiguration | undefined;
   @state() private guiConfigurationDraft: EditableGuiConfiguration | undefined;
   @state() private guiConfigurationBusy = false;
@@ -2206,15 +2206,32 @@ export class SmithproxyApp extends LitElement {
     await this.loadArchiveInventory();
   }
 
-  private async deleteArchiveResource(path: string): Promise<void> {
+  private async reviewResourceRemoval(path: string): Promise<void> {
     const revision = this.snapshot?.revision;
     const archiveHash = this.archiveInventory?.contentHash;
-    if (!this.systemClient || !this.configSaveAvailable || !revision || !archiveHash ||
+    if (this.archiveBusy || !this.configSaveAvailable || !revision || !archiveHash) return;
+
+    this.archiveResourceDeleteArmed = {path, revision, archiveHash};
+    await this.updateComplete;
+    this.renderRoot.querySelector<HTMLButtonElement>('.archive-removal .secondary')?.focus();
+  }
+
+  private async cancelResourceRemoval(path: string): Promise<void> {
+    this.archiveResourceDeleteArmed = undefined;
+    await this.updateComplete;
+    this.renderRoot.querySelector<HTMLButtonElement>(`[data-remove-resource="${CSS.escape(path)}"]`)?.focus();
+  }
+
+  private async deleteArchiveResource(path: string): Promise<void> {
+    const pending = this.archiveResourceDeleteArmed;
+    if (!pending || pending.path !== path || !this.systemClient || !this.configSaveAvailable ||
         this.archiveBusy) return;
-    if (this.archiveResourceDeleteArmed !== path) {
-      this.archiveResourceDeleteArmed = path;
-      return;
-    }
+
+    // Consume the confirmation even on failure. Never retarget it at a newer archive.
+    this.archiveResourceDeleteArmed = undefined;
+    const {revision, archiveHash} = pending;
+    if (revision !== this.snapshot?.revision || archiveHash !== this.archiveInventory?.contentHash) return;
+
     this.archiveResourceNotice = undefined;
     this.archiveOperation = 'delete';
     this.archiveError = undefined;
@@ -2222,7 +2239,7 @@ export class SmithproxyApp extends LitElement {
     try {
       await this.systemClient.deleteArchiveResource(path, revision, archiveHash);
       if (!this.configurationAccessIsCurrent(accessEpoch)) return;
-      this.archiveResourceDeleteArmed = undefined;
+      this.archiveResourceNotice = `${path} removed from the startup archive.`;
     } catch (error) {
       if (!this.configurationAccessIsCurrent(accessEpoch)) return;
       this.archiveError = error instanceof Error
@@ -4764,6 +4781,13 @@ export class SmithproxyApp extends LitElement {
     if (this.activeSection !== 'Draft') this.discardDraftArmed = false;
     if (this.activeSection !== 'System' || this.systemView !== 'administrators') {
       this.administratorActionArmed = undefined;
+    }
+
+    const removal = this.archiveResourceDeleteArmed;
+    if (removal && (this.activeSection !== 'System' || this.systemView !== 'configuration' ||
+        this.archiveBusy || !this.configSaveAvailable || changed.has('archiveInventory') ||
+        removal.revision !== this.snapshot?.revision)) {
+      this.archiveResourceDeleteArmed = undefined;
     }
 
     const viewingTraffic = this.activeSection === 'Dashboard' ||
@@ -12630,6 +12654,8 @@ export class SmithproxyApp extends LitElement {
       !this.archiveRestore && Boolean(this.snapshot?.revision);
     const selectedArchiveEntries = this.archiveValidation?.entries ?? [];
     const managedResources = this.archiveInventory?.resources ?? [];
+    const removingPath = this.archiveResourceDeleteArmed?.path;
+    const canRemoveResource = this.configSaveAvailable && !this.archiveBusy && Boolean(this.snapshot?.revision);
     const storedBytes = managedResources.reduce((total, entry) => total + entry.size, 0);
     const resourcePath = this.archiveResourcePath.trim();
     const validResourcePath = managedArchiveResourcePath(resourcePath);
@@ -12784,15 +12810,25 @@ export class SmithproxyApp extends LitElement {
                 ${managedResources.map(entry => html`<div class="archive-resource">
                   <code>${entry.path}</code><span>${this.formatBytes(entry.size)}${entry.executable ? ' · executable' : ''}</span>
                   <span class="archive-resource-actions">
-                    <a class="secondary" href=${this.systemClient?.archiveResourceUrl(entry.path) ?? '#'} download>Download</a>
-                    <button class="${this.archiveResourceDeleteArmed === entry.path ? 'danger' : 'secondary'}"
-                      type="button" ?disabled=${this.archiveBusy || !this.configSaveAvailable}
-                      @click=${() => { void this.deleteArchiveResource(entry.path); }}>
-                      ${this.archiveResourceDeleteArmed === entry.path ? 'Confirm remove' : 'Remove'}
-                    </button>
+                    <a class="secondary" href=${this.systemClient?.archiveResourceUrl(entry.path) ?? '#'}
+                      aria-label=${`Download ${entry.path}`} download>Download</a>
+                    <button class="secondary" type="button" data-remove-resource=${entry.path}
+                      ?disabled=${!canRemoveResource || removingPath === entry.path}
+                      aria-label=${`Remove ${entry.path}`}
+                      @click=${() => this.reviewResourceRemoval(entry.path)}>Remove</button>
                   </span>
                 </div>`)}
               </div>
+              ${removingPath ? html`
+                <div class="archive-removal" role="group" aria-labelledby="archive-remove-question">
+                  <span id="archive-remove-question">Remove <code>${removingPath}</code> from the saved startup archive?</span>
+                  <button class="secondary" type="button" aria-label=${`Cancel removal of ${removingPath}`}
+                    @click=${() => this.cancelResourceRemoval(removingPath)}>Cancel</button>
+                  <button class="danger" type="button" ?disabled=${!canRemoveResource}
+                    aria-label=${`Confirm removal of ${removingPath}`}
+                    @click=${() => { void this.deleteArchiveResource(removingPath); }}>Confirm removal</button>
+                </div>
+              ` : nothing}
             ` : this.archiveInventory ? html`
               <div class="metrics-message">No managed resources are stored in the current startup configuration.</div>
             ` : nothing}

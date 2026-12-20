@@ -8473,6 +8473,68 @@ test('distinguishes an unavailable GUI service configuration from an absent file
   await expect(gui).not.toContainText('started from this saved GUI configuration');
 });
 
+test('limits startup resource removal to the reviewed file and inventory', async ({page}) => {
+  const revision = `sha256:${'2'.repeat(64)}`;
+  const updated = `sha256:${'b'.repeat(64)}`;
+  await mockSystemApi(page, {
+    smithproxy: 'ready', configSaveReady: true,
+    configRevision: revision, savedConfigRevision: revision,
+  }, true);
+  const target = 'templates/maintenance.html';
+  const other = 'templates/notice.html';
+  let hash = revision;
+  let removed = false;
+  const attempts: string[] = [];
+  await page.route('**/api/v1/config/archive', route => route.fulfill({json: {
+    state: 'ready', content_hash: hash,
+    resources: (removed ? [other] : [target, other]).map(path => ({path, size: 15, executable: false})),
+  }}));
+  await page.route('**/api/v1/config/archive/resource/delete?*', route => {
+    const request = route.request();
+    expect(request.headers()['x-smithproxy-archive-sha256']).toBe(updated);
+    attempts.push(new URL(request.url()).searchParams.get('path')!);
+    if (attempts.length === 1) return route.fulfill({status: 503, json: {error: 'Unavailable'}});
+    removed = true;
+    return route.fulfill({json: {state: 'written', restart_required: true, content_hash: revision}});
+  });
+  await page.setViewportSize({width: 320, height: 800});
+  await page.goto('/');
+  const button = (name: string) => page.getByRole('button', {name, exact: true});
+  await button('System').click();
+  await button('Startup & backups').click();
+  const remove = button('Remove ' + target);
+  const confirm = button('Confirm removal of ' + target);
+  await remove.click();
+  await expect(confirm).toBeVisible();
+  await expect(button('Cancel removal of ' + target)).toBeFocused();
+  await expect(remove).toBeDisabled();
+  await button('Cancel removal of ' + target).press('Enter');
+  await expect(remove).toBeFocused();
+  await expect(confirm).toHaveCount(0);
+  await remove.click();
+  await button('Remove ' + other).click();
+  await expect(confirm).toHaveCount(0);
+  await button('GUI service').click();
+  await button('Startup & backups').click();
+  await expect(button('Remove ' + other)).toBeEnabled();
+  await remove.click();
+  hash = updated;
+  await button('Refresh resources').click();
+  await expect(remove).toBeEnabled();
+  await expect(confirm).toHaveCount(0);
+  expect(attempts).toEqual([]);
+  await remove.click();
+  await confirm.click();
+  await expect(page.getByRole('alert').filter({hasText: '503'})).toBeVisible();
+  await expect(confirm).toHaveCount(0);
+  await remove.click();
+  await confirm.click();
+  await expect(page.getByText(target + ' removed from the startup archive.')).toBeVisible();
+  await expect(remove).toHaveCount(0);
+  await expect(button('Remove ' + other)).toBeEnabled();
+  expect(attempts).toEqual([target, target]);
+});
+
 test('writes the selected startup resource and clears the file only after success', async ({page}) => {
   const revision = `sha256:${'2'.repeat(64)}`;
   await mockSystemApi(page, {
