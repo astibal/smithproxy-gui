@@ -4789,6 +4789,27 @@ test('blocks profile deletion for authentication identity references', async ({p
   await expectNoWcagViolations(page);
 });
 
+test('compares identity profile assignments in draft review', async ({page}) => {
+  await mockSystemApi(page, {
+    smithproxy: 'ready',
+    initialDraftChanges: [{
+      path: 'auth_profiles.[0].identities',
+      value: [{name: 'alice', tls_profile: 'inspect'}, {name: 'bob', detection_profile: 'detect'}],
+    }],
+  }, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Review draft · 1'}).click();
+  const row = page.getByRole('row').filter({hasText: 'auth_profiles.[0].identities'});
+  await expect(row).toBeVisible();
+  await expect(row).not.toContainText('[object Object]');
+  await expect(row.locator('.draft-transition-value')).toHaveText([
+    /Persistent.*alice.*Detection: detect.*bob.*TLS: inspect/s,
+    /Pending.*alice.*TLS: inspect.*bob.*Detection: detect/s,
+  ]);
+  await page.setViewportSize({width: 320, height: 740});
+  expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
 test('blocks profile deletion for identity references in the workspace draft', async ({page}) => {
   const state: MockState = {
     smithproxy: 'ready', validationReady: true, commitReady: true,

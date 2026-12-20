@@ -1,10 +1,47 @@
 import {html, nothing} from 'lit';
 import type {PolicySummary} from '../api/models';
-import type {DraftPreflight, DraftSnapshot, DraftStructuralOperation} from '../api/draft-client';
+import type {DraftAuthIdentity, DraftPreflight, DraftScalar, DraftSnapshot, DraftStructuralOperation} from '../api/draft-client';
 import type {RemovalBlocker} from '../state/draft-dependencies';
 import {displayState} from '../state/system-status';
 
 type RevealRow = (key: string) => void;
+
+export function draftValueSummary(value: DraftScalar): string {
+  if (value === '[redacted:clear]') return 'Cleared · redacted';
+  if (value === '[redacted:replace]') return 'Replaced · redacted';
+  if (typeof value === 'string') {
+    const redactedCollection = /^\[redacted:replace:(\d+)]$/.exec(value);
+    if (redactedCollection) {
+      const count = Number(redactedCollection[1]);
+      return `Replaced · redacted · ${count} item${count === 1 ? '' : 's'}`;
+    }
+  }
+  if (value === '' || (Array.isArray(value) && value.length === 0)) return 'Cleared';
+  if (Array.isArray(value)) {
+    const preview = value.slice(0, 3).map(item => typeof item === 'object' ? item.name : item).join(', ');
+    return `${value.length} item${value.length === 1 ? '' : 's'}${preview ? ` · ${preview}` : ''}${value.length > 3 ? ', …' : ''}`;
+  }
+  const text = String(value);
+  return text.length > 160 ? `${text.slice(0, 157)}…` : text;
+}
+
+function identityAssignment(identity: DraftAuthIdentity) {
+  const profiles = [
+    identity.detection_profile && `Detection: ${identity.detection_profile}`,
+    identity.content_profile && `Content: ${identity.content_profile}`,
+    identity.tls_profile && `TLS: ${identity.tls_profile}`,
+    identity.alg_dns_profile && `DNS: ${identity.alg_dns_profile}`,
+  ].filter(Boolean);
+  return html`<span class="draft-identity"><strong>${identity.name}</strong>
+    ${profiles.length ? profiles.join(' · ') : 'No profile overrides'}</span>`;
+}
+
+export function renderDraftValue(value: DraftScalar) {
+  if (Array.isArray(value) && value.length && value.every(item => typeof item === 'object')) {
+    return value.map(identityAssignment);
+  }
+  return draftValueSummary(value);
+}
 
 // Keep the identifier alongside the name: policy names need not be unique.
 export function draftPolicyNames(

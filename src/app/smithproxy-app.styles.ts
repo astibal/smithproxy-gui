@@ -797,6 +797,8 @@ export const smithproxyAppStyles = css`
   .draft-transition { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 9px; align-items: center; }
   .draft-transition-value { min-width: 0; overflow-wrap: anywhere; }
   .draft-transition-value small { display: block; margin-bottom: 2px; color: var(--app-muted); font-size: 10px; text-transform: uppercase; }
+  .draft-identity, .draft-identity strong { display: block; }
+  .draft-identity + .draft-identity { margin-top: 8px; }
   .draft-transition-arrow { color: var(--app-muted); }
   @container (max-width: 290px) {
     .draft-transition { grid-template-columns: minmax(0, 1fr); }

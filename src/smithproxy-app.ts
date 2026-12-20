@@ -132,7 +132,7 @@ import {systemWorkerFields} from './app/worker-fields';
 import {systemTuningFields} from './app/tuning-fields';
 import {renderSidebarNavigation, type ExpandableNavigationItem} from './views/sidebar-navigation';
 import {
-  draftOperationSummary, draftPolicyNames, renderDraftDependencies, renderDraftSections,
+  draftOperationSummary, draftPolicyNames, draftValueSummary, renderDraftDependencies, renderDraftSections, renderDraftValue,
 } from './views/draft-review';
 import {parsePlacement, placementValue, renderPlacementOptions} from './views/draft-placement';
 import {renderApplicationHeader, renderStatusBar} from './views/application-chrome';
@@ -3683,32 +3683,21 @@ export class SmithproxyApp extends LitElement {
     }
   }
 
-  private draftValueSummary(_path: string, value: DraftScalar): string {
-    if (value === '[redacted:clear]') return 'Cleared · redacted';
-    if (value === '[redacted:replace]') return 'Replaced · redacted';
-    if (typeof value === 'string') {
-      const redactedCollection = /^\[redacted:replace:(\d+)]$/.exec(value);
-      if (redactedCollection) {
-        const count = Number(redactedCollection[1]);
-        return `Replaced · redacted · ${count} item${count === 1 ? '' : 's'}`;
-      }
-    }
-    if (value === '' || (Array.isArray(value) && value.length === 0)) return 'Cleared';
-    if (Array.isArray(value)) {
-      const preview = value.slice(0, 3).join(', ');
-      return `${value.length} item${value.length === 1 ? '' : 's'}${preview ? ` · ${preview}` : ''}${value.length > 3 ? ', …' : ''}`;
-    }
-    const text = String(value);
-    return text.length > 160 ? `${text.slice(0, 157)}…` : text;
-  }
-
   private persistentDraftValueSummary(
     path: string,
     persistentValues: ReadonlyMap<string, ConfigValue>,
-  ): string {
+    target?: DrawerEntry,
+  ) {
+    // Identity assignments live on the profile, outside the scalar configuration map.
+    if (target?.kind === 'auth-identities') {
+      const auth = this.snapshot?.profiles.find(profile => profile.id === target.id)?.authentication;
+      if (!auth || auth.identityCount !== auth.identities.length) return 'Unavailable';
+      return auth.identities.length ? renderDraftValue(auth.identities) : 'None';
+    }
+
     const originValue = this.valueOrigin(path)?.persistentValue;
     const value = originValue ?? persistentValues.get(path);
-    return value === undefined ? 'Unavailable' : this.draftValueSummary(path, value);
+    return value === undefined ? 'Unavailable' : renderDraftValue(value);
   }
 
   private policyDisplayName(policy: PolicySummary): string {
@@ -8843,11 +8832,11 @@ export class SmithproxyApp extends LitElement {
                   <span class="draft-transition">
                     <span class="draft-transition-value">
                       <small>Persistent</small>
-                      ${this.persistentDraftValueSummary(change.path, persistentValues)}
+                      ${this.persistentDraftValueSummary(change.path, persistentValues, target)}
                     </span>
                     <span class="draft-transition-arrow" aria-hidden="true">→</span>
                     <span class="draft-transition-value">
-                      <small>Pending</small>${this.draftValueSummary(change.path, change.value)}
+                      <small>Pending</small>${renderDraftValue(change.value)}
                     </span>
                   </span>
                 </span>
@@ -14083,7 +14072,7 @@ export class SmithproxyApp extends LitElement {
             <span>${Array.isArray(operation?.fields['identities'])
               ? `${operation.fields['identities'].length} configured`
               : typeof operation?.fields['identities'] === 'string'
-                ? this.draftValueSummary('auth_profiles.[0].identities', operation.fields['identities'])
+                ? draftValueSummary(operation.fields['identities'])
                 : operation ? 'No mappings configured' : 'Save profile first'}</span><span>Edit →</span>
           </button>
         ` : type === 'content' ? html`
@@ -16199,7 +16188,7 @@ export class SmithproxyApp extends LitElement {
                 ${pending ? html`
                   <li class="origin-step pending">
                     <span class="origin-kind">Workspace draft</span>
-                    <strong class="origin-value">${this.draftValueSummary(pending.path, pending.value)}</strong>
+                    <strong class="origin-value">${draftValueSummary(pending.value)}</strong>
                     <span class="origin-active">Not active</span>
                   </li>
                 ` : nothing}
