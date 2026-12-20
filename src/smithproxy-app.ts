@@ -12984,8 +12984,10 @@ export class SmithproxyApp extends LitElement {
   }
 
   private renderLogs() {
-    // Keep the focus target mounted while an audit deep link loads the view.
-    return html`<div class="content dashboard logs-content" tabindex="0">${this.renderLogPanel()}</div>`;
+    // Start each tab at its filters, but keep focus and scroll on same-tab updates.
+    return html`${keyed(this.logsView, html`
+      <div class="content dashboard logs-content" tabindex="0">${this.renderLogPanel()}</div>
+    `)}`;
   }
 
   private renderLogPanel() {

@@ -12603,4 +12603,6 @@ test('keeps the oldest operational event reachable on short screens', async ({pa
   const logs = page.locator('.logs-content');
   await logs.evaluate(el => { el.scrollTop = el.scrollHeight; });
   await expect(list.getByRole('listitem').last()).toBeInViewport({ratio: 0.9});
+  await page.getByRole('button', {name: 'Management audit'}).click();
+  await expect(logs.getByRole('heading', {name: 'Management audit'})).toBeInViewport();
 });
