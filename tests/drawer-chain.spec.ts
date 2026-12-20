@@ -2705,7 +2705,7 @@ test('renders pending policy creates and moves in effective draft order', async 
 
 test('reviews relative policy positions in the same direction as the policy list', async ({page}) => {
   await mockSystemApi(page, {
-    smithproxy: 'ready', structuralDraftsReady: true, secondPolicy: true,
+    smithproxy: 'ready', commitReady: true, validationReady: true, structuralDraftsReady: true, secondPolicy: true,
     initialStructuralOperations: [{
       op: 'move', local_id: 'move-office', collection: 'policy',
       entity_id: 'policy-0', position: {after: 'policy-1'},
@@ -2720,6 +2720,10 @@ test('reviews relative policy positions in the same direction as the policy list
   const move = page.getByRole('row').filter({hasText: 'policy · move'});
   await expect(move).toContainText('After Policy 2 (policy-1)');
   await expect(move).toContainText('Policy 1 (policy-0)');
+  await move.getByRole('button', {name: 'Edit', exact: true}).click();
+  const order = page.getByRole('dialog', {name: 'Edit Policy 1'}).getByLabel('Draft order');
+  await expect(order).toHaveValue('after:policy-1');
+  await expect(order.locator('option:checked')).toHaveText('After Policy 2');
 });
 
 test('projects ordered draft operations in request order', async ({page}) => {
@@ -2752,13 +2756,18 @@ test('projects ordered draft operations in request order', async ({page}) => {
   await expect(rows.nth(3)).toContainText('Pending anchor');
 });
 
-test('chains ordered creates and moves through earlier client identifiers', async ({page}) => {
+for (const direction of ['before', 'after'] as const) {
+  test(`chains ordered creates and moves through earlier client identifiers (${direction})`, async ({page}) =>
+    exerciseOrderedChain(page, direction));
+}
+
+async function exerciseOrderedChain(page: Page, direction: 'before' | 'after') {
   const state: MockState = {
     smithproxy: 'ready', validationReady: true, commitReady: true, structuralDraftsReady: true,
     structuralMutationRequests: [],
     initialStructuralOperations: [{
       op: 'create', local_id: 'chain-policy', client_id: 'chain-policy', collection: 'policy',
-      position: {last: true},
+      position: {[direction]: 'policy-0'},
       fields: {
         name: 'pending-anchor', disabled: false, proto: 'tcp', src: ['office'], sport: [],
         dst: ['internet'], dport: [], features: [], action: 'accept', nat: '', routing: '',
@@ -2795,19 +2804,20 @@ test('chains ordered creates and moves through earlier client identifiers', asyn
   await page.getByRole('group', {name: 'Policies'}).getByRole('button')
     .filter({hasText: 'pending-anchor'}).click();
   let editor = page.getByRole('dialog', {name: 'Create policy'});
-  await expect(editor.getByLabel('Placement').locator('option[value="before:client:chain-policy-later"]'))
+  await expect(editor.getByLabel('Placement')).toHaveValue(`${direction}:policy-0`);
+  await expect(editor.getByLabel('Placement').locator(`option[value="${direction}:client:chain-policy-later"]`))
     .toHaveCount(0);
   await editor.getByRole('button', {name: 'Cancel'}).click();
   await page.getByRole('group', {name: 'Policies'}).getByRole('button', {name: /Policy 1/i}).click();
   editor = page.getByRole('dialog', {name: 'Edit Policy 1'});
-  await editor.getByLabel('Draft order').selectOption('before:client:chain-policy-later');
+  await editor.getByLabel('Draft order').selectOption(`${direction}:client:chain-policy-later`);
   await editor.getByRole('button', {name: 'Save order to draft'}).click();
   await expect(editor.getByText('Saved to draft')).toBeVisible();
   await editor.getByRole('button', {name: 'Cancel'}).click();
   await page.getByRole('button', {name: 'New policy'}).click();
   editor = page.getByRole('dialog', {name: 'Create policy'});
   await editor.getByLabel('Name').fill('before-pending-policy');
-  await editor.getByLabel('Placement').selectOption('before:client:chain-policy');
+  await editor.getByLabel('Placement').selectOption(`${direction}:client:chain-policy`);
   await editor.getByRole('button', {name: 'Save to draft'}).click();
   await expect(editor).not.toBeVisible();
 
@@ -2818,13 +2828,13 @@ test('chains ordered creates and moves through earlier client identifiers', asyn
   await parent.getByRole('group', {name: 'Content rules'})
     .getByRole('button', {name: /Rule 1/i}).click();
   editor = page.getByRole('dialog', {name: 'Edit Content rule 1'});
-  await editor.getByLabel('Draft order').selectOption('before:client:chain-rule');
+  await editor.getByLabel('Draft order').selectOption(`${direction}:client:chain-rule`);
   await editor.getByRole('button', {name: 'Save order to draft'}).click();
   await expect(editor.getByText('Saved to draft')).toBeVisible();
   await editor.getByRole('button', {name: 'Cancel'}).click();
   await parent.getByRole('button', {name: 'New content rule'}).click();
   editor = page.getByRole('dialog', {name: 'Create content rule'});
-  await editor.getByLabel('Placement', {exact: true}).selectOption('before:client:chain-rule');
+  await editor.getByLabel('Placement', {exact: true}).selectOption(`${direction}:client:chain-rule`);
   await editor.getByLabel('New content match expression').fill('CHAIN-RULE');
   await editor.getByRole('button', {name: 'Save to draft'}).click();
   await expect(editor).not.toBeVisible();
@@ -2835,27 +2845,27 @@ test('chains ordered creates and moves through earlier client identifiers', asyn
   parent = page.getByRole('dialog', {name: 'Edit smtp/starttls'});
   await parent.getByRole('button', {name: /1\. R · regex/i}).click();
   editor = page.getByRole('dialog', {name: 'Edit Flow R'});
-  await editor.getByLabel('Draft order').selectOption('before:client:chain-flow');
+  await editor.getByLabel('Draft order').selectOption(`${direction}:client:chain-flow`);
   await editor.getByRole('button', {name: 'Save order to draft'}).click();
   await expect(editor.getByText('Saved to draft')).toBeVisible();
   await editor.getByRole('button', {name: 'Cancel'}).click();
   await parent.getByRole('button', {name: 'New flow step'}).click();
   editor = page.getByRole('dialog', {name: 'Create signature flow step'});
-  await editor.getByLabel('Placement', {exact: true}).selectOption('before:client:chain-flow');
+  await editor.getByLabel('Placement', {exact: true}).selectOption(`${direction}:client:chain-flow`);
   await editor.getByLabel('New signature flow expression').fill('CHAIN-FLOW');
   await editor.getByRole('button', {name: 'Save to draft'}).click();
   await expect(editor).not.toBeVisible();
 
   expect(state.structuralMutationRequests).toHaveLength(6);
   expect(state.structuralMutationRequests!.map(request => request.operation.position)).toEqual([
-    {before: 'client:chain-policy-later'},
-    {before: 'client:chain-policy'},
-    {before: 'client:chain-rule'},
-    {before: 'client:chain-rule'},
-    {before: 'client:chain-flow'},
-    {before: 'client:chain-flow'},
+    {[direction]: 'client:chain-policy-later'},
+    {[direction]: 'client:chain-policy'},
+    {[direction]: 'client:chain-rule'},
+    {[direction]: 'client:chain-rule'},
+    {[direction]: 'client:chain-flow'},
+    {[direction]: 'client:chain-flow'},
   ]);
-});
+}
 
 test('shows and reopens pending security rules and flow creates in context', async ({page}) => {
   await mockSystemApi(page, {

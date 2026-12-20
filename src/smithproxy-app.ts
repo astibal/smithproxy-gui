@@ -130,6 +130,7 @@ import {renderSidebarNavigation, type ExpandableNavigationItem} from './views/si
 import {
   draftOperationSummary, draftPolicyNames, renderDraftDependencies, renderDraftSections,
 } from './views/draft-review';
+import {parsePlacement, placementValue, renderPlacementOptions} from './views/draft-placement';
 import {renderApplicationHeader, renderStatusBar} from './views/application-chrome';
 import {
   guiSectionDefaults,
@@ -2938,8 +2939,7 @@ export class SmithproxyApp extends LitElement {
     }, origin);
     if (operation.collection === 'content_profiles.content_rules' ||
         operation.collection.endsWith('_signatures.flow')) {
-      const placement = operation.position.reference === null
-        ? operation.position.kind : `${operation.position.kind}:${operation.position.reference}`;
+      const placement = placementValue(operation.position);
       void this.updateComplete.then(() => {
         const prefix = operation.collection === 'content_profiles.content_rules'
           ? 'content-rule' : 'signature-flow';
@@ -3271,11 +3271,7 @@ export class SmithproxyApp extends LitElement {
 
   private policyPlacementValue(entityId: string): string {
     const pending = this.pendingPolicyMove(entityId);
-    if (pending) {
-      return pending.position.reference === null
-        ? pending.position.kind
-        : `${pending.position.kind}:${pending.position.reference}`;
-    }
+    if (pending) return placementValue(pending.position);
     const policies = this.snapshot?.policies ?? [];
     const index = policies.findIndex(policy => policy.id === entityId);
     if (index <= 0) return 'first';
@@ -3299,11 +3295,13 @@ export class SmithproxyApp extends LitElement {
       return;
     }
     const existing = this.pendingPolicyMove(policy.id);
-    let position: DraftMoveOperation['position'];
-    if (placement.value === 'first' || placement.value === 'last') {
-      position = {kind: placement.value, reference: null};
-    } else if (placement.value.startsWith('before:')) {
-      const reference = placement.value.slice('before:'.length);
+    const position = parsePlacement(placement.value);
+    if (!position) {
+      this.drawerError = 'A valid policy placement is required.';
+      return;
+    }
+    if (position.reference !== null) {
+      const reference = position.reference;
       const pendingReference = this.precedingDraftCreates(existing?.localId ?? '', 'policy', null)
         .some(operation => `client:${operation.clientId}` === reference);
       if (reference === policy.id ||
@@ -3311,10 +3309,6 @@ export class SmithproxyApp extends LitElement {
         this.drawerError = 'The selected policy placement is no longer available.';
         return;
       }
-      position = {kind: 'before', reference};
-    } else {
-      this.drawerError = 'A valid policy placement is required.';
-      return;
     }
     const original = this.policyPositionIsOriginal(policy.id, position);
     if (!existing && original) {
@@ -3381,11 +3375,7 @@ export class SmithproxyApp extends LitElement {
 
   private contentRulePlacementValue(entityId: string): string {
     const pending = this.pendingContentRuleMove(entityId);
-    if (pending) {
-      return pending.position.reference === null
-        ? pending.position.kind
-        : `${pending.position.kind}:${pending.position.reference}`;
-    }
+    if (pending) return placementValue(pending.position);
     const context = this.contentRuleContext(entityId);
     if (!context || context.index <= 0) return 'first';
     if (context.index === context.rules.length - 1) return 'last';
@@ -3411,11 +3401,13 @@ export class SmithproxyApp extends LitElement {
       return;
     }
     const existing = this.pendingContentRuleMove(entry.id);
-    let position: DraftMoveOperation['position'];
-    if (placement.value === 'first' || placement.value === 'last') {
-      position = {kind: placement.value, reference: null};
-    } else if (placement.value.startsWith('before:')) {
-      const reference = placement.value.slice('before:'.length);
+    const position = parsePlacement(placement.value);
+    if (!position) {
+      this.drawerError = 'A valid content-rule placement is required.';
+      return;
+    }
+    if (position.reference !== null) {
+      const reference = position.reference;
       const pendingReference = this.precedingDraftCreates(
         existing?.localId ?? '', 'content_profiles.content_rules', context.profile.id,
       ).some(operation => `client:${operation.clientId}` === reference);
@@ -3424,10 +3416,6 @@ export class SmithproxyApp extends LitElement {
         this.drawerError = 'The selected content-rule placement is no longer available.';
         return;
       }
-      position = {kind: 'before', reference};
-    } else {
-      this.drawerError = 'A valid content-rule placement is required.';
-      return;
     }
     const original = this.contentRulePositionIsOriginal(entry.id, position);
     if (!existing && original) {
@@ -3494,10 +3482,7 @@ export class SmithproxyApp extends LitElement {
 
   private signatureFlowPlacementValue(entityId: string): string {
     const pending = this.pendingSignatureFlowMove(entityId);
-    if (pending) {
-      return pending.position.reference === null
-        ? pending.position.kind : `${pending.position.kind}:${pending.position.reference}`;
-    }
+    if (pending) return placementValue(pending.position);
     const context = this.signatureFlowContext(entityId);
     if (!context || context.index <= 0) return 'first';
     if (context.index === context.steps.length - 1) return 'last';
@@ -3523,11 +3508,13 @@ export class SmithproxyApp extends LitElement {
       return;
     }
     const existing = this.pendingSignatureFlowMove(entry.id);
-    let position: DraftMoveOperation['position'];
-    if (placement.value === 'first' || placement.value === 'last') {
-      position = {kind: placement.value, reference: null};
-    } else if (placement.value.startsWith('before:')) {
-      const reference = placement.value.slice('before:'.length);
+    const position = parsePlacement(placement.value);
+    if (!position) {
+      this.drawerError = 'A valid flow-step placement is required.';
+      return;
+    }
+    if (position.reference !== null) {
+      const reference = position.reference;
       const pendingReference = this.precedingDraftCreates(
         existing?.localId ?? '', collection, context.signature.id,
       ).some(operation => `client:${operation.clientId}` === reference);
@@ -3536,10 +3523,6 @@ export class SmithproxyApp extends LitElement {
         this.drawerError = 'The selected flow-step placement is no longer available.';
         return;
       }
-      position = {kind: 'before', reference};
-    } else {
-      this.drawerError = 'A valid flow-step placement is required.';
-      return;
     }
     const original = this.signatureFlowPositionIsOriginal(entry.id, position);
     if (!existing && original) {
@@ -5190,21 +5173,19 @@ export class SmithproxyApp extends LitElement {
       return;
     }
 
-    let position: DraftCreateOperation['position'];
-    if (placement.value === 'first' || placement.value === 'last') {
-      position = {kind: placement.value, reference: null};
-    } else if (placement.value.startsWith('before:')) {
-      const reference = placement.value.slice('before:'.length);
+    const position = parsePlacement(placement.value);
+    if (!position) {
+      this.drawerError = 'A valid policy placement is required.';
+      return;
+    }
+    if (position.reference !== null) {
+      const reference = position.reference;
       const pendingReference = this.precedingDraftCreates(entry.id, 'policy', null)
         .some(operation => `client:${operation.clientId}` === reference);
       if (!this.snapshot?.policies.some(policy => policy.id === reference) && !pendingReference) {
         this.drawerError = 'The selected policy placement is no longer available.';
         return;
       }
-      position = {kind: 'before', reference};
-    } else {
-      this.drawerError = 'A valid policy placement is required.';
-      return;
     }
     const fields: DraftCreateOperation['fields'] = {
       name: normalizedName,
@@ -5315,11 +5296,13 @@ export class SmithproxyApp extends LitElement {
       this.drawerError = 'The replacement interval must be a signed 32-bit integer.';
       return;
     }
-    let position: DraftCreateOperation['position'];
-    if (placement.value === 'first' || placement.value === 'last') {
-      position = {kind: placement.value, reference: null};
-    } else if (placement.value.startsWith('before:')) {
-      const reference = placement.value.slice('before:'.length);
+    const position = parsePlacement(placement.value);
+    if (!position) {
+      this.drawerError = 'A valid content-rule placement is required.';
+      return;
+    }
+    if (position.reference !== null) {
+      const reference = position.reference;
       const pendingReference = this.precedingDraftCreates(
         entry.id, 'content_profiles.content_rules', profile.id,
       ).some(operation => `client:${operation.clientId}` === reference);
@@ -5327,10 +5310,6 @@ export class SmithproxyApp extends LitElement {
         this.drawerError = 'The selected content-rule placement is no longer available.';
         return;
       }
-      position = {kind: 'before', reference};
-    } else {
-      this.drawerError = 'A valid content-rule placement is required.';
-      return;
     }
     const preservedTextareaValue = (element: HTMLTextAreaElement): string => {
       const original = decodeURIComponent(element.dataset.originalValue ?? '');
@@ -5535,21 +5514,19 @@ export class SmithproxyApp extends LitElement {
     }
     const collection: DraftCreateOperation['collection'] = signature.kind === 'starttls'
       ? 'starttls_signatures.flow' : 'detection_signatures.flow';
-    let position: DraftCreateOperation['position'];
-    if (placement.value === 'first' || placement.value === 'last') {
-      position = {kind: placement.value, reference: null};
-    } else if (placement.value.startsWith('before:')) {
-      const reference = placement.value.slice('before:'.length);
+    const position = parsePlacement(placement.value);
+    if (!position) {
+      this.drawerError = 'A valid flow-step placement is required.';
+      return;
+    }
+    if (position.reference !== null) {
+      const reference = position.reference;
       const pendingReference = this.precedingDraftCreates(entry.id, collection, signature.id)
         .some(operation => `client:${operation.clientId}` === reference);
       if (!signature.flow.some(step => step.id === reference) && !pendingReference) {
         this.drawerError = 'The selected flow-step placement is no longer available.';
         return;
       }
-      position = {kind: 'before', reference};
-    } else {
-      this.drawerError = 'A valid flow-step placement is required.';
-      return;
     }
     const originalExpression = decodeURIComponent(expression.dataset.originalValue ?? '');
     const normalizedOriginalExpression = originalExpression.replace(/\r\n?/gu, '\n');
@@ -12975,9 +12952,7 @@ export class SmithproxyApp extends LitElement {
     };
     const readOnly = !this.policyTransactionsAvailable() || !this.collectionPresent('policy');
     const initialPosition = operation?.position ?? prefill?.position;
-    const placement = initialPosition?.kind === 'before'
-      ? `before:${initialPosition.reference ?? ''}`
-      : initialPosition?.kind ?? 'last';
+    const placement = initialPosition ? placementValue(initialPosition) : 'last';
     const referenceField = (id: string, label: string, type: PolicyReferenceKind, field: string) => {
       const inputId = `policy-create-${id}-${entry.id}`;
       const value = text(field);
@@ -13004,21 +12979,7 @@ export class SmithproxyApp extends LitElement {
           autocomplete="off" .readOnly=${readOnly} />
         <label for="policy-create-placement-${entry.id}">Placement</label>
         <select id="policy-create-placement-${entry.id}" ?disabled=${readOnly}>
-          <option value="first" ?selected=${placement === 'first'}>First policy</option>
-          ${this.snapshot?.policies.map(policy => html`
-            <option value=${`before:${policy.id}`} ?selected=${placement === `before:${policy.id}`}>
-              Before ${policy.name}
-            </option>
-          `)}
-          ${precedingPolicies.map(policy => {
-            const reference = `client:${policy.clientId}`;
-            const name = typeof policy.fields['name'] === 'string' ? policy.fields['name'] : 'pending policy';
-            return html`<option value=${`before:${reference}`}
-              ?selected=${placement === `before:${reference}`}>
-              Before ${name} (pending)
-            </option>`;
-          })}
-          <option value="last" ?selected=${placement === 'last'}>Last policy</option>
+          ${renderPlacementOptions('policy', placement, this.snapshot?.policies ?? [], precedingPolicies)}
         </select>
         <label>Enabled</label>
         <label><input id="policy-create-enabled-${entry.id}" type="checkbox"
@@ -13191,21 +13152,7 @@ export class SmithproxyApp extends LitElement {
             <div class="reference-edit">
               <select id="policy-placement-${entry.id}" data-structural-control="true"
                 ?disabled=${!this.policyTransactionsAvailable()}>
-                <option value="first" ?selected=${placement === 'first'}>First policy</option>
-                ${this.snapshot?.policies.filter(item => item.id !== policy.id).map(item => html`
-                  <option value=${`before:${item.id}`} ?selected=${placement === `before:${item.id}`}>
-                    Before ${item.name}
-                  </option>
-                `)}
-                ${precedingPolicies.map(item => {
-                  const reference = `client:${item.clientId}`;
-                  const name = typeof item.fields['name'] === 'string' ? item.fields['name'] : 'pending policy';
-                  return html`<option value=${`before:${reference}`}
-                    ?selected=${placement === `before:${reference}`}>
-                    Before ${name} (pending)
-                  </option>`;
-                })}
-                <option value="last" ?selected=${placement === 'last'}>Last policy</option>
+                ${renderPlacementOptions('policy', placement, this.snapshot?.policies ?? [], precedingPolicies, policy.id)}
               </select>
               <button class="secondary" type="button" data-edit-control="true"
                 ?disabled=${!this.policyTransactionsAvailable() || this.draftSaving || this.draftCommitting ||
@@ -15605,20 +15552,7 @@ export class SmithproxyApp extends LitElement {
           <div class="reference-edit">
             <select id="content-rule-placement-${entry.id}" data-structural-control="true"
               ?disabled=${!this.contentRuleTransactionsAvailable()}>
-              <option value="first" ?selected=${placement === 'first'}>First rule</option>
-              ${rules.filter(item => item.id !== entry.id).map(item => html`
-                <option value=${`before:${item.id}`} ?selected=${placement === `before:${item.id}`}>
-                  Before rule ${rules.indexOf(item) + 1}
-                </option>
-              `)}
-              ${precedingRules.map((item, index) => {
-                const reference = `client:${item.clientId}`;
-                return html`<option value=${`before:${reference}`}
-                  ?selected=${placement === `before:${reference}`}>
-                  Before pending rule ${index + 1}
-                </option>`;
-              })}
-              <option value="last" ?selected=${placement === 'last'}>Last rule</option>
+              ${renderPlacementOptions('rule', placement, rules, precedingRules, entry.id)}
             </select>
             <button class="secondary" type="button" data-edit-control="true"
               ?disabled=${!this.contentRuleTransactionsAvailable() || this.draftSaving || this.draftCommitting ||
@@ -15661,10 +15595,7 @@ export class SmithproxyApp extends LitElement {
       entry.id, 'content_profiles.content_rules', profile.id,
     );
     const readOnly = !this.contentRuleTransactionsAvailable();
-    const position = operation
-      ? operation.position.reference === null
-        ? operation.position.kind : `${operation.position.kind}:${operation.position.reference}`
-      : 'last';
+    const position = operation ? placementValue(operation.position) : 'last';
     const replacement = operation?.fields['replace'];
     const pendingMatch = operation?.fields['match'];
     const matchExpression = typeof pendingMatch === 'string' && !pendingMatch.startsWith('[redacted:')
@@ -15680,20 +15611,7 @@ export class SmithproxyApp extends LitElement {
         <label>Content profile</label><span>${profile.name}</span>
         <label for="content-rule-create-placement-${entry.id}">Placement</label>
         <select id="content-rule-create-placement-${entry.id}" ?disabled=${readOnly}>
-          <option value="first" ?selected=${position === 'first'}>First rule</option>
-          ${profile.content.rules.map((rule, index) => html`
-            <option value=${`before:${rule.id}`} ?selected=${position === `before:${rule.id}`}>
-              Before rule ${index + 1}
-            </option>
-          `)}
-          ${precedingRules.map((rule, index) => {
-            const reference = `client:${rule.clientId}`;
-            return html`<option value=${`before:${reference}`}
-              ?selected=${position === `before:${reference}`}>
-              Before pending rule ${index + 1}
-            </option>`;
-          })}
-          <option value="last" ?selected=${position === 'last'}>Last rule</option>
+          ${renderPlacementOptions('rule', position, profile.content.rules, precedingRules)}
         </select>
         <label for="content-rule-create-fill-length-${entry.id}">Preserve matched length</label>
         ${this.renderBooleanSelect(
@@ -15850,20 +15768,7 @@ export class SmithproxyApp extends LitElement {
           <div class="reference-edit">
             <select id="signature-flow-placement-${entry.id}" data-structural-control="true"
               ?disabled=${!this.signatureTransactionsAvailable()}>
-              <option value="first" ?selected=${placement === 'first'}>First step</option>
-              ${signature.flow.filter(item => item.id !== entry.id).map(item => html`
-                <option value=${`before:${item.id}`} ?selected=${placement === `before:${item.id}`}>
-                  Before step ${signature.flow.indexOf(item) + 1}
-                </option>
-              `)}
-              ${precedingSteps.map((item, index) => {
-                const reference = `client:${item.clientId}`;
-                return html`<option value=${`before:${reference}`}
-                  ?selected=${placement === `before:${reference}`}>
-                  Before pending step ${index + 1}
-                </option>`;
-              })}
-              <option value="last" ?selected=${placement === 'last'}>Last step</option>
+              ${renderPlacementOptions('step', placement, signature.flow, precedingSteps, entry.id)}
             </select>
             <button class="secondary" type="button" data-edit-control="true"
               ?disabled=${!this.signatureTransactionsAvailable() || this.draftSaving || this.draftCommitting ||
@@ -16000,10 +15905,7 @@ export class SmithproxyApp extends LitElement {
       ? 'starttls_signatures.flow' : 'detection_signatures.flow';
     const precedingSteps = this.precedingDraftCreates(entry.id, collection, signature.id);
     const readOnly = !this.signatureTransactionsAvailable();
-    const position = operation
-      ? operation.position.reference === null
-        ? operation.position.kind : `${operation.position.kind}:${operation.position.reference}`
-      : 'last';
+    const position = operation ? placementValue(operation.position) : 'last';
     const side = operation?.fields['side'];
     const type = operation?.fields['type'];
     const start = operation?.fields['bytes_start'];
@@ -16014,20 +15916,7 @@ export class SmithproxyApp extends LitElement {
         <label>Signature</label><span>${signature.name}</span>
         <label for="signature-flow-create-placement-${entry.id}">Placement</label>
         <select id="signature-flow-create-placement-${entry.id}" ?disabled=${readOnly}>
-          <option value="first" ?selected=${position === 'first'}>First step</option>
-          ${signature.flow.map((step, index) => html`
-            <option value=${`before:${step.id}`} ?selected=${position === `before:${step.id}`}>
-              Before step ${index + 1}
-            </option>
-          `)}
-          ${precedingSteps.map((step, index) => {
-            const reference = `client:${step.clientId}`;
-            return html`<option value=${`before:${reference}`}
-              ?selected=${position === `before:${reference}`}>
-              Before pending step ${index + 1}
-            </option>`;
-          })}
-          <option value="last" ?selected=${position === 'last'}>Last step</option>
+          ${renderPlacementOptions('step', position, signature.flow, precedingSteps)}
         </select>
         <label for="signature-flow-create-side-${entry.id}">Direction</label>
         <select id="signature-flow-create-side-${entry.id}"
