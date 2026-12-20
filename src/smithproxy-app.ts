@@ -146,7 +146,7 @@ import {initialArchiveList, renderCoverageList} from './views/archive-list';
 import {renderBackup, renderManagedResources, renderRunningConfiguration, type ArchiveOperation} from './views/startup-configuration';
 import {renderInterfaceInventory} from './views/interface-inventory';
 import {defaultNeighborFilters, renderNeighbors} from './views/neighbors';
-import {sessionInsight} from './views/session-insight';
+import type {SessionSort, SessionStateFilter} from './views/session-view';
 import {renderListenerMetrics} from './views/listener-metrics';
 import {renderNetworkListeners} from './views/network-listeners';
 import {renderSystemSettingsView} from './views/system-settings-view';
@@ -155,6 +155,7 @@ import {
   renderDebugLoggingView,
 } from './views/system-diagnostics-view';
 
+type SessionView = typeof import('./views/session-view');
 type LogViews = typeof import('./views/logs-view');
 type ManagementViews = typeof import('./views/management-views');
 
@@ -172,8 +173,7 @@ type FqdnEvaluation = Pick<DnsLookup, 'name' | 'state' | 'addresses'> & {
   error?: string;
 };
 type PolicyStatusFilter = 'all' | 'enabled' | 'disabled';
-type SessionMetric = 'rate' | 'transferred';
-type SessionStateFilter = 'all' | 'active' | 'closed';
+
 type PolicyDensity = 'dense' | 'standard' | 'comfortable';
 type ObjectUsageFilter = 'all' | 'used' | 'unused';
 type SettingsResolutionList = 'nameservers' | 'udp-quick-ports';
@@ -465,7 +465,7 @@ export class SmithproxyApp extends LitElement {
   @state() private runtimeMetrics: RuntimeMetricsSnapshot = initialRuntimeMetrics;
   @state() private sessionActivity: SessionActivitySnapshot = initialSessionActivity;
   @state() private liveSessions: LiveSessionSnapshot = initialLiveSessions;
-  @state() private sessionSort: {metric: SessionMetric; direction: 'ascending' | 'descending'} | undefined;
+  @state() private sessionSort: SessionSort | undefined;
   @state() private sessionTransport = '';
   @state() private sessionListQuery = '';
   @state() private sessionStateFilter: SessionStateFilter = 'all';
@@ -593,6 +593,7 @@ export class SmithproxyApp extends LitElement {
   @state() private archiveResourceNotice: string | undefined;
   @state() private archiveResourceExecutable = false;
   @state() private archiveResourceDeleteArmed: {path: string; revision: string; archiveHash: string} | undefined;
+  @state() private sessionView: SessionView | 'idle' | 'loading' | 'failed' = 'idle';
   @state() private logViews: LogViews | 'idle' | 'loading' | 'failed' = 'idle';
   @state() private managementViews: ManagementViews | 'idle' | 'loading' | 'failed' = 'idle';
   @state() private guiConfiguration: GuiConfiguration | undefined;
@@ -1940,6 +1941,15 @@ export class SmithproxyApp extends LitElement {
       if (accessEpoch === this.administratorAccessEpoch) this.administratorInventoryBusy = false;
     }
     if (reload) await this.loadAdministratorInventory();
+  }
+
+  private async loadSessionView(): Promise<void> {
+    this.sessionView = 'loading';
+    try {
+      this.sessionView = await import('./views/session-view');
+    } catch {
+      this.sessionView = 'failed';
+    }
   }
 
   private async loadLogViews(): Promise<void> {
@@ -4847,6 +4857,8 @@ export class SmithproxyApp extends LitElement {
     if (this.showManagementView && this.managementViews === 'idle') {
       void this.loadManagementViews();
     }
+    const showingSessions = this.activeSection === 'Monitoring' && this.monitoringView === 'sessions';
+    if (showingSessions && this.sessionView === 'idle') void this.loadSessionView();
     if (this.activeSection === 'Logs' && this.logViews === 'idle') void this.loadLogViews();
     if (changed.has('runtimeMetrics')) this.samplePosition?.restore();
     this.revealMobileCategory();
@@ -11892,23 +11904,6 @@ export class SmithproxyApp extends LitElement {
     return minutes < 60 ? `${minutes}m ${remainder}s` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
   }
 
-  private sessionAgeLabel(entry: LiveSessionSnapshot['entries'][number], current: boolean): string {
-    if (entry.active && !current) {
-      return `Last seen ${this.durationLabel(Date.now() - entry.lastSeenAtUnixMs)} ago`;
-    }
-    if (entry.active) {
-      return `Active ${this.durationLabel(Date.now() - entry.firstSeenAtUnixMs)}`;
-    }
-    return `Closed ${this.durationLabel(Date.now() - (entry.closedAtUnixMs ?? entry.lastSeenAtUnixMs))} ago`;
-  }
-
-  /** Formats a session endpoint without making an IPv6 address ambiguous with its port. */
-  private sessionEndpointLabel(address: string, port: string): string {
-    const host = address.includes(':') && !(address.startsWith('[') && address.endsWith(']'))
-      ? `[${address}]` : address;
-    return `${host}:${port}`;
-  }
-
   private renderProbeIncidents() {
     const incidents = [...probeIncidents(this.systemStatus.history)].reverse().slice(0, 5);
     const active = incidents.filter(incident => incident.recoveredAtUnixMs === null).length;
@@ -12357,22 +12352,6 @@ export class SmithproxyApp extends LitElement {
     select?.scrollIntoView({block: 'center'});
   }
 
-  private renderSessionSort(metric: SessionMetric, label: string) {
-    const direction = this.sessionSort?.metric === metric ? this.sessionSort.direction : undefined;
-    const toggle = () => {
-      if (!direction) this.sessionSort = {metric, direction: 'descending'};
-      else if (direction === 'descending') this.sessionSort = {metric, direction: 'ascending'};
-      else this.sessionSort = undefined;
-    };
-    const icon = direction === 'ascending' ? '↑' : '↓';
-    return html`<th scope="col" aria-sort=${direction ?? nothing}>
-      <button type="button" class="session-sort" @click=${toggle}
-        title=${direction === 'ascending' ? 'Restore original order' : 'Sort by ' + label.toLowerCase()}>
-        ${label} <span aria-hidden="true">${direction ? icon : '↕'}</span>
-      </button>
-    </th>`;
-  }
-
   private renderSessionActivity() {
     if (!this.sessionActivityAvailable) {
       return this.renderUnavailableMonitoringSection(
@@ -12388,6 +12367,7 @@ export class SmithproxyApp extends LitElement {
     // Keep a selected transport available even after its last connection closes.
     const transports = new Set(this.liveSessions.entries.map(entry => entry.protocol));
     if (this.sessionTransport) transports.add(this.sessionTransport);
+    const canFilter = typeof this.sessionView !== 'string' && this.liveSessions.lastSuccessAtUnixMs !== null;
     const hasActivity = activity.lastSuccessAtUnixMs !== null;
     return html`
       <section class="runtime-summary" aria-label="Session activity">
@@ -12411,7 +12391,7 @@ export class SmithproxyApp extends LitElement {
                 ${activity.protocols.map(protocol => html`
                   <tr>
                     <td class="listener-name">
-                      ${transports.has(protocol.protocol) ? html`
+                      ${canFilter && transports.has(protocol.protocol) ? html`
                         <button type="button" class="transport-link"
                           aria-label=${`Filter connections by ${protocol.protocol}`}
                           @click=${() => this.focusSessionTransport(protocol.protocol)}>
@@ -12468,151 +12448,30 @@ export class SmithproxyApp extends LitElement {
     if (live.lastSuccessAtUnixMs === null) {
       return this.renderMissingSample('Observed connections', live.state);
     }
-    const closed = live.entries.filter(entry => !entry.active).length;
-    const retention = live.closedRetentionSeconds > 0
-      ? `Retained for ${this.durationLabel(live.closedRetentionSeconds * 1000)}`
-      : 'Retention window unavailable';
-    const livePresentation = this.collectorPresentation(
-      live.state, live.lastSuccessAtUnixMs, 10_000,
-    );
-    const activeLabel = livePresentation.current ? 'Active' : 'Last active';
-    const query = this.sessionListQuery.trim().toLocaleLowerCase();
-    const visibleSessions = live.entries.filter(entry => {
-      if (this.sessionTransport && entry.protocol !== this.sessionTransport) return false;
-      const stateMatches = this.sessionStateFilter === 'all' ||
-        (this.sessionStateFilter === 'active') === entry.active;
-      if (!stateMatches || query.length === 0) return stateMatches;
-      return this.searchMatches([
-        this.sessionEndpointLabel(entry.sourceAddress, entry.sourcePort),
-        this.sessionEndpointLabel(entry.destinationAddress, entry.destinationPort),
-        entry.protocol, entry.policy, entry.loredStatus,
-        ...entry.siftClassifications, ...entry.loredClassifications,
-      ], query);
-    });
-    if (this.sessionSort) {
-      // Sort the filtered copy by raw totals, keeping the collector order intact.
-      const {metric, direction} = this.sessionSort;
-      const total = (entry: LiveSessionSnapshot['entries'][number]) => metric === 'rate'
-        ? entry.speedUp + entry.speedDown
-        : entry.bytesUp + entry.bytesDown;
-      const sign = direction === 'descending' ? -1 : 1;
-      visibleSessions.sort((left, right) => sign * (total(left) - total(right)));
+    if (this.sessionView === 'failed') {
+      return html`<p role="alert">Could not load connections. Save any pending work, then reload the page.</p>`;
     }
-    return html`
-      <div class="runtime-heading">
-        <div>
-          <h3>Observed connections</h3>
-          <p>${(live.entries.length - closed).toLocaleString()} ${livePresentation.current ? 'active' : 'active at last check'} · ${closed.toLocaleString()} recently closed · ${retention}</p>
-        </div>
-        <span class="runtime-state ${livePresentation.tone}" aria-label="Observed connections status">
-          ● ${livePresentation.label}
-        </span>
-      </div>
-      ${this.renderCollectorNotice(livePresentation, live.lastSuccessAtUnixMs)}
-      <div class="list-filters" role="search" aria-label="Filter observed sessions">
-        <label class="list-filter">Endpoint, policy or application
-          <input type="search" aria-label="Filter observed sessions"
-            .value=${this.sessionListQuery}
-            @input=${(event: Event) => {
-              this.sessionListQuery = (event.currentTarget as HTMLInputElement).value.slice(0, 128);
-            }} />
-        </label>
-        <label class="list-filter">Transport
-          <select id="session-transport" aria-label="Filter sessions by transport"
-            @change=${(event: Event) => {
-              this.sessionTransport = (event.currentTarget as HTMLSelectElement).value;
-            }}>
-            <option value="" .selected=${!this.sessionTransport}>All transports</option>
-            ${[...transports].sort().map(protocol => html`
-              <option value=${protocol} .selected=${protocol === this.sessionTransport}>${protocol}</option>
-            `)}
-          </select>
-        </label>
-        <label class="list-filter">State
-          <select aria-label="Filter sessions by state" .value=${this.sessionStateFilter}
-            @change=${(event: Event) => {
-              this.sessionStateFilter =
-                (event.currentTarget as HTMLSelectElement).value as SessionStateFilter;
-            }}>
-            <option value="all">Active and closed</option>
-            <option value="active">Active only</option>
-            <option value="closed">Recently closed only</option>
-          </select>
-        </label>
-        ${this.sessionListQuery || this.sessionTransport || this.sessionStateFilter !== 'all' ? html`
-          <button type="button" class="secondary" @click=${() => {
-            this.sessionListQuery = '';
-            this.sessionTransport = '';
-            this.sessionStateFilter = 'all';
-          }}>Clear filters</button>
-        ` : nothing}
-        <span class="list-filter-summary" role="status">
-          Showing ${visibleSessions.length.toLocaleString()} of
-          ${live.entries.length.toLocaleString()}
-        </span>
-      </div>
-      <div class="table connection-list">
-        <table class="listener-table" aria-label="Observed proxy sessions">
-          <thead><tr><th>Status</th><th>Source</th><th>Destination</th><th>Protocol</th><th>Application insight</th><th>Policy</th>
-            ${this.renderSessionSort('rate', 'Rate')}
-            ${this.renderSessionSort('transferred', 'Transferred')}
-            <th>Seen</th><th>Details</th></tr></thead>
-          <tbody>
-            ${repeat(visibleSessions, entry => entry.id, entry => {
-              const inspected = this.inspectedSessionId === entry.id;
-              const activeNow = entry.active && livePresentation.current;
-              const stateLabel = entry.active ? activeLabel : 'Closed';
-              const sourceEndpoint = this.sessionEndpointLabel(entry.sourceAddress, entry.sourcePort);
-              const destinationEndpoint = this.sessionEndpointLabel(
-                entry.destinationAddress, entry.destinationPort,
-              );
-              return html`
-              <tr class=${entry.active ? '' : 'muted'}>
-                <td><span class="system-state ${activeNow ? 'success' : ''}">${stateLabel}</span></td>
-                <td data-label="Source"><code>${sourceEndpoint}</code></td>
-                <td data-label="Destination"><code>${destinationEndpoint}</code></td>
-                <td data-label="Protocol">${entry.protocol}</td>
-                <td data-label="Application">${sessionInsight(entry, query)}</td>
-                <td data-label="Policy">${entry.policy}</td>
-                <td data-label="Rate">${this.formatBytes(entry.speedUp + entry.speedDown)}/s</td>
-                <td data-label="Transferred">${this.formatBytes(entry.bytesUp + entry.bytesDown)}</td>
-                <td data-label="Seen" title=${entry.active
-                  ? `First observed ${this.timeLabel(entry.firstSeenAtUnixMs)} · Last observed ${this.timeLabel(entry.lastSeenAtUnixMs)}`
-                  : `First observed ${this.timeLabel(entry.firstSeenAtUnixMs)} · Closed ${this.timeLabel(entry.closedAtUnixMs)}`}>
-                  ${this.sessionAgeLabel(entry, livePresentation.current)}
-                </td>
-                <td><button class="session-inspect" type="button" aria-expanded=${inspected}
-                  aria-label=${`${inspected ? 'Hide' : 'Inspect'} session ${sourceEndpoint} to ${destinationEndpoint}`}
-                  @click=${() => this.toggleSessionDetails(entry.id)}>${inspected ? 'Hide' : 'Inspect'}</button></td>
-              </tr>
-              ${inspected ? html`<tr>
-                <td class="session-detail-cell" colspan="10">
-                  <dl class="session-detail" role="group" aria-label="Session details">
-                    <div class="session-context"><dt>Source endpoint</dt><dd><code>${sourceEndpoint}</code></dd></div>
-                    <div class="session-context"><dt>Destination endpoint</dt><dd><code>${destinationEndpoint}</code></dd></div>
-                    <div class="session-context"><dt>Policy</dt><dd>${entry.policy}</dd></div>
-                    <div class="session-context"><dt>Transport</dt><dd>${entry.protocol}</dd></div>
-                    <div><dt>Upload</dt><dd>${this.formatBytes(entry.bytesUp)} · ${this.formatBytes(entry.speedUp)}/s</dd></div>
-                    <div><dt>Download</dt><dd>${this.formatBytes(entry.bytesDown)} · ${this.formatBytes(entry.speedDown)}/s</dd></div>
-                    <div><dt>First observed</dt><dd>${this.timeLabel(entry.firstSeenAtUnixMs)}</dd></div>
-                    <div><dt>${entry.active ? 'Last observed' : 'Closed'}</dt>
-                      <dd>${this.timeLabel(entry.active ? entry.lastSeenAtUnixMs : entry.closedAtUnixMs)}</dd></div>
-                    <div><dt>SIFT classifications</dt><dd>${entry.siftClassifications.join(' · ') || 'Not reported'}</dd></div>
-                    <div><dt>LORED classifications</dt><dd>${entry.loredClassifications.join(' · ') || 'Not reported'}</dd></div>
-                    <div><dt>LORED status</dt><dd>${entry.loredStatus || 'Not reported'}</dd></div>
-                  </dl>
-                </td>
-              </tr>` : nothing}`;
-            })}
-            ${visibleSessions.length === 0 ? html`
-              <tr><td colspan="10">${live.entries.length === 0
-                ? 'No active or recently closed sessions are available.'
-                : 'No sessions match the current filters.'}</td></tr>
-            ` : nothing}
-          </tbody>
-        </table>
-      </div>
-    `;
+    if (typeof this.sessionView === 'string') return html`<p role="status">Loading connections…</p>`;
+
+    const presentation = this.collectorPresentation(live.state, live.lastSuccessAtUnixMs, 10_000);
+    return this.sessionView.renderConnections({
+      live, transports, presentation,
+      notice: this.renderCollectorNotice(presentation, live.lastSuccessAtUnixMs),
+      query: this.sessionListQuery,
+      transport: this.sessionTransport,
+      state: this.sessionStateFilter,
+      sort: this.sessionSort,
+      inspected: this.inspectedSessionId,
+      onQuery: value => { this.sessionListQuery = value; },
+      onTransport: value => { this.sessionTransport = value; },
+      onState: value => { this.sessionStateFilter = value; },
+      onSort: value => { this.sessionSort = value; },
+      onInspect: id => this.toggleSessionDetails(id),
+      durationLabel: ms => this.durationLabel(ms),
+      timeLabel: ms => this.timeLabel(ms),
+      formatBytes: bytes => this.formatBytes(bytes),
+      searchMatches: (values, query) => this.searchMatches(values, query),
+    });
   }
 
   private get showManagementView(): boolean {

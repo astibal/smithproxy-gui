@@ -7251,6 +7251,25 @@ test('keeps the policy decision inside the mobile table', async ({page}) => {
   await expect.poll(() => table.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
 });
 
+test('keeps session totals available if the connection table fails to load', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  let downloads = 0;
+  await page.route('**/assets/session-view-*.js', route => {
+    downloads++;
+    return route.abort();
+  });
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Monitoring', exact: true}).click();
+  const sessions = page.getByRole('button', {name: 'Sessions', exact: true});
+  await expect(sessions).toBeVisible();
+  expect(downloads).toBe(0);
+  await sessions.click();
+  const activity = page.getByRole('region', {name: 'Session activity'});
+  await expect(activity.getByRole('alert')).toContainText('Could not load connections');
+  await expect(activity.getByRole('table', {name: 'Session traffic by transport'})).toContainText('tls');
+  await expect(activity.getByRole('button', {name: /Filter connections by/})).toHaveCount(0);
+});
+
 test('narrows observed connections from a transport summary without losing local filters', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
   await page.goto('/');
