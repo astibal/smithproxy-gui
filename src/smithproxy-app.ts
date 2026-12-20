@@ -452,6 +452,7 @@ export class SmithproxyApp extends LitElement {
   @state() private sessionActivity: SessionActivitySnapshot = initialSessionActivity;
   @state() private liveSessions: LiveSessionSnapshot = initialLiveSessions;
   @state() private sessionSort: {metric: SessionMetric; direction: 'ascending' | 'descending'} | undefined;
+  @state() private sessionTransport = '';
   @state() private sessionListQuery = '';
   @state() private sessionStateFilter: SessionStateFilter = 'all';
   @state() private inspectedSessionId: string | undefined;
@@ -12124,6 +12125,14 @@ export class SmithproxyApp extends LitElement {
     `;
   }
 
+  private async focusSessionTransport(protocol: string) {
+    this.sessionTransport = protocol;
+    await this.updateComplete;
+    const select = this.renderRoot.querySelector<HTMLSelectElement>('#session-transport');
+    select?.focus({preventScroll: true});
+    select?.scrollIntoView({block: 'center'});
+  }
+
   private renderSessionSort(metric: SessionMetric, label: string) {
     const direction = this.sessionSort?.metric === metric ? this.sessionSort.direction : undefined;
     const toggle = () => {
@@ -12155,7 +12164,12 @@ export class SmithproxyApp extends LitElement {
       this.liveSessions.state, this.liveSessions.lastSuccessAtUnixMs, 10_000,
     );
     const query = this.sessionListQuery.trim().toLocaleLowerCase();
+    // The activity summary and connection list are sampled independently.
+    // Keep a selected transport available even after its last connection closes.
+    const transports = new Set(this.liveSessions.entries.map(entry => entry.protocol));
+    if (this.sessionTransport) transports.add(this.sessionTransport);
     const visibleSessions = this.liveSessions.entries.filter(entry => {
+      if (this.sessionTransport && entry.protocol !== this.sessionTransport) return false;
       const stateMatches = this.sessionStateFilter === 'all' ||
         (this.sessionStateFilter === 'active') === entry.active;
       if (!stateMatches || query.length === 0) return stateMatches;
@@ -12212,7 +12226,14 @@ export class SmithproxyApp extends LitElement {
             <tbody>
               ${activity.protocols.map(protocol => html`
                 <tr>
-                  <td class="listener-name">${protocol.protocol}</td>
+                  <td class="listener-name">
+                    ${transports.has(protocol.protocol) ? html`
+                      <button type="button" class="transport-link"
+                        aria-label=${`Filter connections by ${protocol.protocol}`}
+                        @click=${() => this.focusSessionTransport(protocol.protocol)}>
+                        ${protocol.protocol}
+                      </button>` : protocol.protocol}
+                  </td>
                   <td>${protocol.sessions.toLocaleString()}</td>
                   <td>${this.formatBytes(protocol.speedUp)}/s</td>
                   <td>${this.formatBytes(protocol.speedDown)}/s</td>
@@ -12231,12 +12252,23 @@ export class SmithproxyApp extends LitElement {
         </div>
         ${this.renderCollectorNotice(livePresentation, this.liveSessions.lastSuccessAtUnixMs)}
         <div class="list-filters" role="search" aria-label="Filter observed sessions">
-          <label class="list-filter">Endpoint, protocol, or policy
+          <label class="list-filter">Endpoint, policy or application
             <input type="search" aria-label="Filter observed sessions"
               .value=${this.sessionListQuery}
               @input=${(event: Event) => {
                 this.sessionListQuery = (event.currentTarget as HTMLInputElement).value.slice(0, 128);
               }} />
+          </label>
+          <label class="list-filter">Transport
+            <select id="session-transport" aria-label="Filter sessions by transport"
+              @change=${(event: Event) => {
+                this.sessionTransport = (event.currentTarget as HTMLSelectElement).value;
+              }}>
+              <option value="" ?selected=${!this.sessionTransport}>All transports</option>
+              ${[...transports].sort().map(protocol => html`
+                <option value=${protocol} ?selected=${protocol === this.sessionTransport}>${protocol}</option>
+              `)}
+            </select>
           </label>
           <label class="list-filter">State
             <select aria-label="Filter sessions by state" .value=${this.sessionStateFilter}
@@ -12249,9 +12281,10 @@ export class SmithproxyApp extends LitElement {
               <option value="closed">Recently closed only</option>
             </select>
           </label>
-          ${this.sessionListQuery || this.sessionStateFilter !== 'all' ? html`
+          ${this.sessionListQuery || this.sessionTransport || this.sessionStateFilter !== 'all' ? html`
             <button type="button" class="secondary" @click=${() => {
               this.sessionListQuery = '';
+              this.sessionTransport = '';
               this.sessionStateFilter = 'all';
             }}>Clear filters</button>
           ` : nothing}

@@ -323,6 +323,7 @@ export const smithproxyAppStyles = css`
     font: inherit; font-weight: 650; cursor: pointer; }
   .health-link::after { content: ' ›'; color: var(--app-muted); }
   .health-link:hover { color: var(--app-brand); }
+  .transport-link { padding: 3px 0; min-height: 28px; border: 0; background: transparent; color: var(--app-brand); font: inherit; text-decoration: underline; cursor: pointer; }
   .session-sort { padding: 2px 0; min-height: 28px; border: 0; background: transparent; font: inherit; white-space: nowrap; cursor: pointer; }
   .session-sort:hover, th[aria-sort] .session-sort { color: var(--app-text); text-decoration: underline; }
   .session-inspect { padding: 4px 8px; border: 1px solid var(--app-border); border-radius: 2px;

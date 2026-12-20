@@ -6229,6 +6229,31 @@ test('keeps the policy decision inside the mobile table', async ({page}) => {
   await expect.poll(() => table.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
 });
 
+test('narrows observed connections from a transport summary without losing local filters', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Monitoring', exact: true}).click();
+  await page.getByRole('button', {name: 'Sessions', exact: true}).click();
+  const table = page.getByRole('table', {name: 'Observed proxy sessions'});
+  const transport = page.getByRole('combobox', {name: 'Filter sessions by transport'});
+  const search = page.getByRole('searchbox', {name: 'Filter observed sessions'});
+  await search.fill('DNS');
+  await page.getByRole('button', {name: 'Filter connections by tls'}).click();
+  await expect(transport).toBeFocused();
+  await expect(transport).toHaveValue('tls');
+  await expect(search).toHaveValue('DNS');
+  await expect(table).toContainText('No sessions match');
+  await search.fill('');
+  await expect(table).toContainText('Policy 1');
+  await expect(table).not.toContainText('DNS');
+  await transport.selectOption('udp');
+  await expect(table).toContainText('DNS');
+  await expect(table).not.toContainText('Policy 1');
+  await page.getByRole('button', {name: 'Clear filters'}).click();
+  await expect(transport).toHaveValue('');
+  await expect(table.locator('tbody tr')).toHaveCount(2);
+});
+
 test('sorts session totals and keeps the inspected connection across reordering', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
   await page.goto('/');
