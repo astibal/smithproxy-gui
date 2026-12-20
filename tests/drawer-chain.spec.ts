@@ -12640,3 +12640,43 @@ test('reveals the object filters when switching to another long category', async
   await categories.getByRole('button', {name: 'Profiles and routing'}).click();
   await expect(search).toBeInViewport();
 });
+
+test('requires a fresh resource file after leaving the startup editor', async ({page}) => {
+  const revision = `sha256:${'2'.repeat(64)}`;
+  await mockSystemApi(page, {
+    smithproxy: 'ready', configSaveReady: true,
+    configRevision: revision, savedConfigRevision: revision,
+  }, true);
+  await page.route('**/api/v1/config/archive', route => route.fulfill({json: {
+    state: 'ready', content_hash: revision, resources: [],
+  }}));
+  await page.goto('/');
+  const select = (name: string) => page.getByRole('button', {name, exact: true}).click();
+  const open = async () => {
+    await select('System');
+    await page.getByText('Add or replace resource', {exact: true}).click();
+  };
+  await open();
+  const path = page.getByLabel('Managed resource path');
+  const picker = page.getByLabel('Managed resource file');
+  const add = page.getByRole('button', {name: 'Add resource', exact: true});
+  const file = {name: 'notice.html', mimeType: 'text/html', buffer: Buffer.from('notice')};
+  const executable = page.getByLabel('Store this resource as executable');
+  await executable.check();
+  await path.fill('templates/notice.html');
+  await picker.setInputFiles(file);
+  await expect(add).toBeEnabled();
+  await select('System settings');
+  await select('Startup & backups');
+  await expect(picker).toHaveValue(/notice.html$/);
+  await expect(add).toBeEnabled();
+  await expect(executable).toBeChecked();
+  await select('Dashboard');
+  await open();
+  await expect(picker).toHaveValue('');
+  await expect(path).toHaveValue('templates/notice.html');
+  await expect(executable).not.toBeChecked();
+  await expect(add).toBeDisabled();
+  await picker.setInputFiles(file);
+  await expect(add).toBeEnabled();
+});

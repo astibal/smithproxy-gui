@@ -4865,6 +4865,14 @@ export class SmithproxyApp extends LitElement {
       this.renderRoot.querySelector('.workspace .content')?.scrollTo({top: 0});
     }
 
+    // A remounted file picker cannot recover the local selection. Preserve the
+    // destination path but require a new file and an explicit executable flag.
+    const resourceSelected = Boolean(this.archiveResourceFile) || this.archiveResourceExecutable;
+    if (resourceSelected && !this.renderRoot.querySelector('#resource-picker')) {
+      this.archiveResourceFile = undefined;
+      this.archiveResourceExecutable = false;
+    }
+
     // Menu and status links share this entry point. Limit automatic reads
     // to navigation and access changes so a failed read cannot trigger a loop.
     const enteredView = changed.has('activeSection') || changed.has('systemView') || changed.has('configReadAvailable');
