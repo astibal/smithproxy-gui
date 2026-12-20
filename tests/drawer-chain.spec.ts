@@ -2471,8 +2471,19 @@ test('uses pending routing references for links and live previews', async ({page
   await addresses.getByLabel('Select value to add to Destination addresses').selectOption('internet');
   await addresses.getByRole('button', {name: 'Add to Destination addresses'}).click();
   await expect(addresses.getByLabel('Select value to add to Destination addresses')).toHaveValue('');
-  await addresses.getByLabel('Custom value for Destination addresses').fill('upstream-literal');
-  await addresses.getByRole('button', {name: 'Add custom value to Destination addresses'}).click();
+  const custom = addresses.getByLabel('Custom value for Destination addresses');
+  const add = addresses.getByRole('button', {name: 'Add custom value to Destination addresses'});
+  await custom.fill('upstream-literal, internet');
+  await add.click();
+  const duplicate = editor.getByText('Duplicate destination “internet”.', {exact: false});
+  await expect(duplicate).toBeVisible();
+  await expect(custom).toHaveValue('upstream-literal, internet');
+  await expect(custom).toBeFocused();
+  await expect(addresses.locator('.reference-advisory')).toHaveCount(0);
+  await custom.fill('upstream-literal');
+  await add.click();
+  await expect(duplicate).toHaveCount(0);
+  await expect(custom).toHaveValue('');
   await expect(addresses.getByRole('button', {name: 'internet', exact: true})).toBeVisible();
   await expect(addresses.locator('.reference-advisory'))
     .toContainText('upstream-literalLiteral or unresolved');
@@ -3462,6 +3473,11 @@ test('creates complete typed routing detection and DNS profiles', async ({page})
   const createPorts = editor.getByRole('group', {name: 'Destination ports'});
   await createPorts.getByLabel('Select value to add to Destination ports').selectOption('https');
   await createPorts.getByRole('button', {name: 'Add to Destination ports'}).click();
+  const port = createPorts.getByLabel('Custom value for Destination ports');
+  await port.fill('8443, 8443');
+  await createPorts.getByRole('button', {name: 'Add custom value to Destination ports'}).click();
+  await expect(editor.getByText(/Duplicate destination “8443”/)).toBeVisible();
+  await expect(port).toHaveValue('8443, 8443');
   await createPorts.getByLabel('Custom value for Destination ports').fill('8443');
   await createPorts.getByRole('button', {name: 'Add custom value to Destination ports'}).click();
   await editor.getByLabel('Load balancing').selectOption('sticky-l4');

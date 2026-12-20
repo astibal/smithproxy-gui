@@ -13352,15 +13352,36 @@ export class SmithproxyApp extends LitElement {
     entry: DrawerEntry, inputId: string, fallback: ReadonlyArray<string>, customInputId: string,
   ): void {
     const input = this.renderRoot.querySelector<HTMLInputElement>(`#${customInputId}`);
-    const value = input?.value.trim() ?? '';
-    const valid = value.length > 0 && value.length <= 128 && !/[\u0000-\u001f\u007f]/u.test(value);
-    if (!valid) {
-      this.drawerError = 'Custom routing destinations must be non-empty bounded values.';
+    if (!input || !this.drawerEditing(entry)) return;
+
+    const value = input.value.trim();
+    const destinations = value.split(',').map(item => item.trim());
+    const invalid = destinations.some(item => !item) || value.length > 128 || /[\u0000-\u001f\u007f]/u.test(value);
+    if (invalid) {
+      this.drawerError = 'Enter a destination without empty entries or control characters (128 characters maximum).';
+      input.focus();
       return;
     }
+
     const current = this.previewReferenceNames(entry, inputId, fallback);
-    if (!current.includes(value)) this.setReferenceList(entry, inputId, [...current, value]);
-    if (input) input.value = '';
+    const seen = new Set(current);
+    for (const destination of destinations) {
+      if (seen.has(destination)) {
+        this.drawerError = `Duplicate destination “${destination}”. Each value can appear only once.`;
+        input.focus();
+        return;
+      }
+      seen.add(destination);
+    }
+    if (current.length + destinations.length > 256) {
+      this.drawerError = 'A routing list can contain at most 256 destinations.';
+      input.focus();
+      return;
+    }
+
+    this.drawerError = undefined;
+    this.setReferenceList(entry, inputId, [...current, ...destinations]);
+    input.value = '';
   }
 
   private renderReferenceListEditor(
