@@ -2449,6 +2449,30 @@ test('selects only known policy references while editing', async ({page}) => {
   await expect(detection.locator('..').getByRole('button', {name: 'detect', exact: true})).toBeVisible();
 });
 
+test('keeps routing errors readable in an unchanged phone drawer', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Policy', exact: true}).click();
+  await page.getByRole('button', {name: /Policy 1 office internet accept/i}).click();
+  await page.getByRole('dialog', {name: 'Edit Policy 1'})
+    .getByRole('button', {name: 'main', exact: true}).click();
+  await page.setViewportSize({width: 360, height: 720});
+  const editor = page.getByRole('dialog', {name: 'Edit main'});
+  const add = editor.getByRole('button', {name: 'Add custom value to Destination addresses'});
+  const input = editor.getByLabel('Custom value for Destination addresses');
+  const status = editor.locator('.drawer-foot [role=status]');
+  await add.click();
+  await expect(status).toContainText('Enter a destination');
+  await expect(status).toHaveClass(/warning/);
+  const host = 'x'.repeat(60);
+  await input.fill(host + ', ' + host);
+  await add.click();
+  await expect(status).toContainText(host);
+  await expect.poll(() => editor.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await expect(input).toBeInViewport();
+  await expect(status).toBeInViewport({ratio: 1});
+});
+
 test('uses pending routing references for links and live previews', async ({page}) => {
   await mockSystemApi(page, {
     smithproxy: 'ready',

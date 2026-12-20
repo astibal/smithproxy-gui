@@ -735,7 +735,7 @@ export const smithproxyAppStyles = css`
   .drawer-body { --body-inset: 22px; overflow: auto; padding: var(--body-inset) 24px 32px; }
   .edit-lock-note { margin: 0 0 18px; padding: 10px 12px; border-left: 3px solid var(--app-brand); background: var(--app-canvas); color: var(--app-muted); }
   .drawer-foot { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px 18px; border-top: 1px solid var(--app-border); background: var(--app-raised); }
-  .drawer-foot .validation { flex: 1 1 150px; color: var(--app-success); }
+  .drawer-foot .validation { flex: 1 1 150px; overflow-wrap: anywhere; color: var(--app-success); }
   .drawer-foot .validation.warning { color: var(--app-warning); }
   .secondary { padding: 8px 13px; border: 1px solid var(--app-border-strong); border-radius: 3px; background: transparent; cursor: pointer; }
   .form-grid { display: grid; grid-template-columns: minmax(120px, 0.35fr) minmax(240px, 1fr); gap: 18px 24px; max-width: 920px; }
@@ -958,6 +958,7 @@ export const smithproxyAppStyles = css`
     .header-tools button { padding: 6px 9px; font-size: 12px; }
     .content { padding: 14px; }
     .drawer { inset: 0; }
+    .drawer-foot .validation[data-error] { flex-basis: 100%; }
     .workspace .drawer[data-depth] { inset: 0; left: 0; }
     .form-grid { grid-template-columns: 1fr; gap: 7px; }
     .form-grid.wide-form-grid { grid-template-columns: 1fr; }
