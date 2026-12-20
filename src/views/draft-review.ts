@@ -1,9 +1,44 @@
 import {html, nothing} from 'lit';
-import type {DraftPreflight, DraftSnapshot} from '../api/draft-client';
+import type {PolicySummary} from '../api/models';
+import type {DraftPreflight, DraftSnapshot, DraftStructuralOperation} from '../api/draft-client';
 import type {RemovalBlocker} from '../state/draft-dependencies';
 import {displayState} from '../state/system-status';
 
 type RevealRow = (key: string) => void;
+
+// Keep the identifier alongside the name: policy names need not be unique.
+export function draftPolicyNames(
+  policies: ReadonlyArray<PolicySummary>, operations: ReadonlyArray<DraftStructuralOperation>,
+): ReadonlyMap<string, string> {
+  const names = new Map<string, string>();
+  if (!operations.some(item => item.collection === 'policy')) return names;
+  for (const policy of policies) names.set(policy.id, policy.name);
+  for (const item of operations) {
+    if (item.collection !== 'policy' || item.op !== 'create') continue;
+    const name = item.fields['name'];
+    if (typeof name === 'string') names.set(`client:${item.clientId}`, name);
+  }
+  return names;
+}
+
+export function draftOperationSummary(operation: DraftStructuralOperation, policyNames: ReadonlyMap<string, string>) {
+  const describe = (id: string) => {
+    const name = operation.collection === 'policy' ? policyNames.get(id) : undefined;
+    return name && name !== id ? `${name} (${id})` : id;
+  };
+  if (operation.op === 'delete') return {before: describe(operation.entityId), after: 'Deleted'};
+
+  const {kind, reference} = operation.position;
+  const placement = reference === null ? displayState(kind) : `${displayState(kind)} ${describe(reference)}`;
+  if (operation.op === 'move') {
+    return {before: `${describe(operation.entityId)} · Current position`, after: placement};
+  }
+
+  const name = operation.fields['name'];
+  const label = typeof name === 'string' && name ? name : operation.clientId;
+  const count = Object.keys(operation.fields).length;
+  return {before: 'Does not exist', after: `${label} · ${count} ${count === 1 ? 'field' : 'fields'} · ${placement}`};
+}
 
 export function renderDraftSections(preflight: DraftPreflight, draft: DraftSnapshot | undefined, reveal: RevealRow) {
   if (!draft || preflight.sections.length < 2) return nothing;

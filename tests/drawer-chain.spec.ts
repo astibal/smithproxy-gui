@@ -2703,6 +2703,25 @@ test('renders pending policy creates and moves in effective draft order', async 
   await expect(editor.getByLabel('Draft order')).toHaveValue('last');
 });
 
+test('reviews relative policy positions in the same direction as the policy list', async ({page}) => {
+  await mockSystemApi(page, {
+    smithproxy: 'ready', structuralDraftsReady: true, secondPolicy: true,
+    initialStructuralOperations: [{
+      op: 'move', local_id: 'move-office', collection: 'policy',
+      entity_id: 'policy-0', position: {after: 'policy-1'},
+    }],
+  }, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Policy', exact: true}).click();
+  const rows = page.getByRole('group', {name: 'Policies'}).getByRole('button');
+  await expect(rows.nth(0)).toContainText('Policy 2');
+  await expect(rows.nth(1)).toContainText('Policy 1');
+  await page.getByRole('button', {name: 'Review draft · 1'}).click();
+  const move = page.getByRole('row').filter({hasText: 'policy · move'});
+  await expect(move).toContainText('After Policy 2 (policy-1)');
+  await expect(move).toContainText('Policy 1 (policy-0)');
+});
+
 test('projects ordered draft operations in request order', async ({page}) => {
   const fields = (name: string) => ({
     name, disabled: false, proto: 'tcp', src: ['office'], sport: [], dst: ['internet'], dport: [],
@@ -3126,6 +3145,7 @@ test('blocks removal of pending ordered anchors until position dependents are re
   await anchorRow.getByRole('button', {name: 'Move policy-0', exact: true}).click();
   await expect(dependentRow).toBeFocused();
   expect(state.structuralRemovalRequests).toHaveLength(0);
+  await expect(dependentRow).toContainText('Before pending-anchor (client:ordered-anchor)');
   await dependentRow.getByRole('button', {name: /Remove move operation/u}).click();
   await expect(anchorRemove).toBeEnabled();
   await anchorRemove.click();

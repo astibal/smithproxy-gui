@@ -127,7 +127,9 @@ import {listenerFields, maximumListenerPort} from './app/listener-fields';
 import {systemWorkerFields} from './app/worker-fields';
 import {systemTuningFields} from './app/tuning-fields';
 import {renderSidebarNavigation, type ExpandableNavigationItem} from './views/sidebar-navigation';
-import {renderDraftDependencies, renderDraftSections} from './views/draft-review';
+import {
+  draftOperationSummary, draftPolicyNames, renderDraftDependencies, renderDraftSections,
+} from './views/draft-review';
 import {renderApplicationHeader, renderStatusBar} from './views/application-chrome';
 import {
   guiSectionDefaults,
@@ -8475,6 +8477,7 @@ export class SmithproxyApp extends LitElement {
     const revealRow = (key: string) => this.revealDraftRow(key);
     const changes = this.workspaceDraft?.changes ?? [];
     const structuralOperations = this.workspaceDraft?.structuralOperations ?? [];
+    const policyNames = draftPolicyNames(this.snapshot?.policies ?? [], structuralOperations);
     const persistentValues = this.snapshot
       ? persistentConfigurationValues(this.snapshot) : new Map<string, ConfigValue>();
     const pendingCount = changes.length + structuralOperations.length;
@@ -8617,17 +8620,7 @@ export class SmithproxyApp extends LitElement {
             })}
             ${structuralOperations.map(operation => {
               const removalBlocker = pendingCreateRemovalBlocker(this.workspaceDraft, operation.localId);
-              const before = operation.op === 'create' ? 'Does not exist'
-                : operation.op === 'delete' ? operation.entityId : `${operation.entityId} · Current position`;
-              const position = operation.op === 'create' || operation.op === 'move'
-                ? operation.position.kind === 'first' ? 'First'
-                  : operation.position.kind === 'last' ? 'Last'
-                    : `Before ${operation.position.reference}`
-                : undefined;
-              const after = operation.op === 'create'
-                ? `${typeof operation.fields['name'] === 'string'
-                  ? operation.fields['name'] : operation.clientId} · ${Object.keys(operation.fields).length} fields · ${position}`
-                : operation.op === 'delete' ? 'Deleted' : position!;
+              const {before, after} = draftOperationSummary(operation, policyNames);
               return html`
               <div class="draft-row" role="row" tabindex="-1" data-draft-row=${`operation:${operation.localId}`}>
                 <div class="draft-path" role="cell">
