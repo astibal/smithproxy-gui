@@ -6229,6 +6229,31 @@ test('keeps the policy decision inside the mobile table', async ({page}) => {
   await expect.poll(() => table.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
 });
 
+test('sorts session totals and keeps the inspected connection across reordering', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Monitoring', exact: true}).click();
+  await page.getByRole('button', {name: 'Sessions', exact: true}).click();
+  const table = page.getByRole('table', {name: 'Observed proxy sessions'});
+  const first = table.locator('tbody tr').first();
+  const rate = table.getByRole('button', {name: 'Rate', exact: true});
+  const bytes = table.getByRole('button', {name: 'Transferred', exact: true});
+  await table.getByRole('button', {name: /^Inspect session 192/}).click();
+  await rate.click();
+  await expect(first).toContainText('Policy 1');
+  await rate.click();
+  await expect(first).toContainText('DNS');
+  await expect(table.getByRole('group', {name: 'Session details'})).toContainText('192.0.2.10');
+  await bytes.click();
+  await expect(table.locator('th[aria-sort]')).toHaveAttribute('aria-sort', 'descending');
+  await expect(first).toContainText('Policy 1');
+  await bytes.click();
+  await expect(first).toContainText('DNS');
+  await bytes.click();
+  await expect(table.locator('th[aria-sort]')).toHaveCount(0);
+  await expect(first).toContainText('Policy 1');
+});
+
 test('clears local filters without leaving the selected category', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
   await page.goto('/');

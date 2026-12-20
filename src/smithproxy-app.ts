@@ -141,6 +141,7 @@ type FqdnEvaluation = Pick<DnsLookup, 'name' | 'state' | 'addresses'> & {
 };
 type EventCategoryFilter = 'all' | 'control-plane' | 'backend-job';
 type PolicyStatusFilter = 'all' | 'enabled' | 'disabled';
+type SessionMetric = 'rate' | 'transferred';
 type SessionStateFilter = 'all' | 'active' | 'closed';
 type PolicyDensity = 'dense' | 'standard' | 'comfortable';
 type ObjectUsageFilter = 'all' | 'used' | 'unused';
@@ -451,6 +452,7 @@ export class SmithproxyApp extends LitElement {
   @state() private runtimeMetrics: RuntimeMetricsSnapshot = initialRuntimeMetrics;
   @state() private sessionActivity: SessionActivitySnapshot = initialSessionActivity;
   @state() private liveSessions: LiveSessionSnapshot = initialLiveSessions;
+  @state() private sessionSort: {metric: SessionMetric; direction: 'ascending' | 'descending'} | undefined;
   @state() private sessionListQuery = '';
   @state() private sessionStateFilter: SessionStateFilter = 'all';
   @state() private inspectedSessionId: string | undefined;
@@ -12122,6 +12124,22 @@ export class SmithproxyApp extends LitElement {
     `;
   }
 
+  private renderSessionSort(metric: SessionMetric, label: string) {
+    const direction = this.sessionSort?.metric === metric ? this.sessionSort.direction : undefined;
+    const toggle = () => {
+      if (!direction) this.sessionSort = {metric, direction: 'descending'};
+      else if (direction === 'descending') this.sessionSort = {metric, direction: 'ascending'};
+      else this.sessionSort = undefined;
+    };
+    const icon = direction === 'ascending' ? '↑' : '↓';
+    return html`<th scope="col" aria-sort=${direction ?? nothing}>
+      <button type="button" class="session-sort" @click=${toggle}
+        title=${direction === 'ascending' ? 'Restore original order' : 'Sort by ' + label.toLowerCase()}>
+        ${label} <span aria-hidden="true">${direction ? icon : '↕'}</span>
+      </button>
+    </th>`;
+  }
+
   private renderSessionActivity() {
     if (!this.sessionActivityAvailable) {
       return this.renderUnavailableMonitoringSection(
@@ -12146,6 +12164,15 @@ export class SmithproxyApp extends LitElement {
         ...entry.siftClassifications, ...entry.loredClassifications]
         .some(value => value.toLocaleLowerCase().includes(query));
     });
+    if (this.sessionSort) {
+      // Sort the filtered copy by raw totals, keeping the collector order intact.
+      const {metric, direction} = this.sessionSort;
+      const total = (entry: LiveSessionSnapshot['entries'][number]) => metric === 'rate'
+        ? entry.speedUp + entry.speedDown
+        : entry.bytesUp + entry.bytesDown;
+      const sign = direction === 'descending' ? -1 : 1;
+      visibleSessions.sort((left, right) => sign * (total(left) - total(right)));
+    }
     return html`
       <section class="runtime-summary" aria-label="Session activity">
         <div class="runtime-heading">
@@ -12235,7 +12262,10 @@ export class SmithproxyApp extends LitElement {
         </div>
         <div class="table">
           <table class="listener-table" aria-label="Observed proxy sessions">
-            <thead><tr><th>Status</th><th>Source</th><th>Destination</th><th>Protocol</th><th>Application insight</th><th>Policy</th><th>Rate</th><th>Transferred</th><th>Seen</th><th>Details</th></tr></thead>
+            <thead><tr><th>Status</th><th>Source</th><th>Destination</th><th>Protocol</th><th>Application insight</th><th>Policy</th>
+              ${this.renderSessionSort('rate', 'Rate')}
+              ${this.renderSessionSort('transferred', 'Transferred')}
+              <th>Seen</th><th>Details</th></tr></thead>
             <tbody>
               ${visibleSessions.map(entry => {
                 const inspected = this.inspectedSessionId === entry.id;
