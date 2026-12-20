@@ -146,6 +146,7 @@ import {initialArchiveList, renderCoverageList} from './views/archive-list';
 import {renderBackup, renderManagedResources, renderRunningConfiguration, type ArchiveOperation} from './views/startup-configuration';
 import {renderInterfaceInventory} from './views/interface-inventory';
 import {defaultNeighborFilters, renderNeighbors} from './views/neighbors';
+import {sessionInsight} from './views/session-insight';
 import {renderListenerMetrics} from './views/listener-metrics';
 import {renderNetworkListeners} from './views/network-listeners';
 import {renderSystemSettingsView} from './views/system-settings-view';
@@ -12547,7 +12548,6 @@ export class SmithproxyApp extends LitElement {
               const inspected = this.inspectedSessionId === entry.id;
               const activeNow = entry.active && livePresentation.current;
               const stateLabel = entry.active ? activeLabel : 'Closed';
-              const classifications = [...entry.siftClassifications, ...entry.loredClassifications];
               const sourceEndpoint = this.sessionEndpointLabel(entry.sourceAddress, entry.sourcePort);
               const destinationEndpoint = this.sessionEndpointLabel(
                 entry.destinationAddress, entry.destinationPort,
@@ -12558,9 +12558,7 @@ export class SmithproxyApp extends LitElement {
                 <td data-label="Source"><code>${sourceEndpoint}</code></td>
                 <td data-label="Destination"><code>${destinationEndpoint}</code></td>
                 <td data-label="Protocol">${entry.protocol}</td>
-                <td data-label="Application">${classifications.length > 0
-                  ? classifications.slice(0, 2).join(' · ')
-                  : entry.loredStatus || '—'}</td>
+                <td data-label="Application">${sessionInsight(entry, query)}</td>
                 <td data-label="Policy">${entry.policy}</td>
                 <td data-label="Rate">${this.formatBytes(entry.speedUp + entry.speedDown)}/s</td>
                 <td data-label="Transferred">${this.formatBytes(entry.bytesUp + entry.bytesDown)}</td>

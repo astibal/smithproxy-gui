@@ -125,6 +125,7 @@ type MockState = {
   now?: number;
   collectorLastSuccessAgeMs?: number;
   emptySessions?: boolean;
+  sessionClassifications?: string[];
   configFetches?: number;
   configFailuresRemaining?: number;
   configSnapshotDelayMs?: number;
@@ -433,7 +434,7 @@ async function mockSystemApi(
       entries: state.emptySessions ? [] : [
         {id: 'session-1', source_address: '192.0.2.10', source_port: '51342',
          destination_address: '198.51.100.20', destination_port: '443', protocol: 'tls', policy: 'Policy 1',
-         sift_classifications: ['HTTPS'], lored_classifications: ['Web browsing'], lored_status: 'classified',
+         sift_classifications: ['HTTPS'], lored_classifications: state.sessionClassifications ?? ['Web browsing'], lored_status: 'classified',
          speed_up: 512, speed_down: 256, bytes_up: 2048, bytes_down: 1024, active: true,
          first_seen_at_unix_ms: sampledAt - 30_000, last_seen_at_unix_ms: sampledAt,
          closed_at_unix_ms: null},
@@ -12550,6 +12551,30 @@ for (const missing of ['activity', 'connections']) {
       .toHaveCount(missing === 'connections' ? 1 : 0);
   });
 }
+
+test('reveals matching classifications and LORED status in compact session rows', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 800});
+  await mockSystemApi(page, {
+    smithproxy: 'ready', sessionClassifications: ['Web browsing', 'Cloud storage'],
+  }, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Monitoring', exact: true}).click();
+  await page.getByRole('button', {name: 'Sessions', exact: true}).click();
+  const table = page.getByRole('table', {name: 'Observed proxy sessions'});
+  const filter = page.getByRole('searchbox', {name: 'Filter observed sessions'});
+  const applications = table.locator('td[data-label="Application"]');
+  await expect(applications.first()).toHaveText('HTTPS · Web browsing');
+  await filter.fill('STORAGE');
+  await expect(applications).toHaveText(['HTTPS · Cloud storage']);
+  await table.getByRole('button', {name: /Inspect session/}).click();
+  const details = table.getByRole('group', {name: 'Session details'});
+  await expect(details).toContainText('Web browsing · Cloud storage');
+  await table.getByRole('button', {name: /Hide session/}).click();
+  await filter.fill('classified');
+  await expect(applications).toHaveText(['HTTPS · LORED: classified', 'DNS · LORED: classified']);
+  await filter.clear();
+  await expect(applications).toHaveText(['HTTPS · Web browsing', 'DNS']);
+});
 
 test('finds a connection by copying either displayed endpoint into the filter', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
