@@ -5920,8 +5920,10 @@ test('fails closed and diagnoses a rejected Saslik gateway handoff', async ({pag
   await page.getByRole('group', {name: 'Network categories'})
     .getByRole('button', {name: 'Interfaces'}).click();
   const interfaceSummary = page.getByRole('region', {name: 'Network interfaces'});
-  const interfaceCount = interfaceSummary.getByRole('article').filter({hasText: 'Interfaces'});
-  await expect(interfaceCount.getByText('3', {exact: true})).toBeVisible();
+  const interfaceCount = interfaceSummary.getByText(/3 interfaces · 5 addresses/);
+  const inventory = interfaceSummary.getByRole('table', {name: 'Observed network interfaces'});
+  await expect(interfaceCount).toBeVisible();
+  await expect(inventory).toContainText('192.0.2.10/24');
 
   const acceptedRequestCount = protectedRequests.length;
   state.gatewayAuthenticated = false;
@@ -5932,6 +5934,7 @@ test('fails closed and diagnoses a rejected Saslik gateway handoff', async ({pag
   await expect(interfaceSummary).toContainText('Unavailable');
   await expect(interfaceSummary).toContainText('does not provide interface monitoring');
   await expect(interfaceCount).toHaveCount(0);
+  await expect(inventory).toHaveCount(0);
   await page.waitForTimeout(200);
   expect(protectedRequests).toHaveLength(acceptedRequestCount);
 });
