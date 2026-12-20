@@ -2211,10 +2211,28 @@ export class SmithproxyApp extends LitElement {
     if (picker) picker.value = '';
   }
 
+  private async useResourcePath(path: string): Promise<void> {
+    if (this.archiveBusy || !this.configSaveAvailable) return;
+    this.archiveResourceDeleteArmed = undefined;
+    this.archiveResourceNotice = undefined;
+    // Never carry a local file or its executable flag over to a different target.
+    if (path !== this.archiveResourcePath) {
+      this.clearResourceEditor();
+      this.archiveResourcePath = path;
+    }
+    await this.updateComplete;
+    const picker = this.renderRoot.querySelector<HTMLInputElement>('#resource-picker');
+    const editor = picker?.closest('details');
+    if (!picker || !editor) return;
+    editor.open = true;
+    picker.focus({preventScroll: true});
+    editor.scrollIntoView({block: 'nearest'});
+  }
+
   private async writeArchiveResource(): Promise<void> {
     const revision = this.snapshot?.revision;
     const archiveHash = this.archiveInventory?.contentHash;
-    const path = this.archiveResourcePath.trim();
+    const path = this.archiveResourcePath;
     const executable = this.archiveResourceExecutable;
     const file = this.archiveResourceFile;
     const picker = this.renderRoot.querySelector<HTMLInputElement>('#resource-picker');
@@ -12842,6 +12860,7 @@ export class SmithproxyApp extends LitElement {
             notice: this.archiveResourceNotice,
             downloadUrl: path => this.systemClient?.archiveResourceUrl(path) ?? '#',
             refresh: () => { void this.loadArchiveInventory(); },
+            usePath: path => this.useResourcePath(path),
             review: path => this.reviewResourceRemoval(path),
             cancel: path => this.cancelResourceRemoval(path),
             remove: path => { void this.deleteArchiveResource(path); },

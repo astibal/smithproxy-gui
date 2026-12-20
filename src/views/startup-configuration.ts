@@ -187,6 +187,7 @@ interface ResourceView extends StartupState {
   notice: string | undefined;
   downloadUrl(path: string): string;
   refresh(): void;
+  usePath(path: string): void;
   review(path: string): void;
   cancel(path: string): void;
   remove(path: string): void;
@@ -203,9 +204,10 @@ export function renderManagedResources(model: ResourceView) {
   const canEdit = readOnlyReason === undefined;
   const canRemoveResource = canEdit && !model.busy;
   const storedBytes = managedResources.reduce((total, entry) => total + entry.size, 0);
-  const resourcePath = model.path.trim();
+  // Use the exact path even after a refresh. Trailing spaces can be part of a saved name.
+  const resourcePath = model.path;
+  const existing = managedResources.find(entry => entry.path === resourcePath);
   const validResourcePath = managedArchiveResourcePath(resourcePath);
-  const replacesResource = validResourcePath && managedResources.some(entry => entry.path === resourcePath);
   const canWriteResource = validResourcePath && model.hasFile && canEdit && !model.busy;
 
   return html`
@@ -233,6 +235,9 @@ export function renderManagedResources(model: ResourceView) {
               <a class="secondary" href=${model.downloadUrl(entry.path)}
                 aria-label=${`Download ${entry.path}`} download>Download</a>
               ${canEdit ? html`
+                <button class="secondary" type="button" ?disabled=${model.busy}
+                  aria-label=${`Use path ${entry.path}`}
+                  @click=${() => model.usePath(entry.path)}>Use path</button>
                 <button class="secondary" type="button" data-remove-resource=${entry.path}
                   ?disabled=${model.busy || removingPath === entry.path}
                   aria-label=${`Remove ${entry.path}`}
@@ -278,7 +283,7 @@ export function renderManagedResources(model: ResourceView) {
               </label>
               <button class="primary" type="button" ?disabled=${!canWriteResource}
                 @click=${model.write}>
-                ${model.operation === 'write' ? 'Saving…' : replacesResource ? 'Replace resource' : 'Add resource'}
+                ${model.operation === 'write' ? 'Saving…' : existing ? 'Replace resource' : 'Add resource'}
               </button>
             </div>
             ${resourcePath && !validResourcePath ? html`
@@ -291,6 +296,12 @@ export function renderManagedResources(model: ResourceView) {
                 }}>
               <span>Store this resource as executable</span>
             </label>
+            ${existing ? html`
+              <p class="metric-note" role="status">Replacing <code class="resource-target">"${existing.path}"</code>
+                · ${model.formatBytes(existing.size)} · ${existing.executable ? 'executable' : 'not executable'}</p>
+            ` : validResourcePath && resourcePath !== resourcePath.trim() ? html`
+              <p class="metric-note" role="status">New path ends in whitespace: <code class="resource-target">"${resourcePath}"</code></p>
+            ` : nothing}
             <p id="resource-path-help">Managed paths are <code>gui.cfg</code> or begin with <code>pki/</code>, <code>templates/</code>, or <code>commands/</code>. Resource changes replace only the saved startup archive. Prefer the typed GUI service editor for <code>gui.cfg</code>.</p>
           </div>
         </details>

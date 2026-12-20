@@ -8546,6 +8546,7 @@ test('loads startup resources directly from the status bar and reuses them on me
   await page.getByRole('button', {name: 'Startup & backups', exact: true}).click();
   await expect(download).toBeVisible();
   await expect(page.getByText('Read only. Saving startup configuration is unavailable.', {exact: false})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Use path templates/notice.html'})).toHaveCount(0);
   await expect(page.getByRole('button', {name: 'Remove templates/notice.html'})).toHaveCount(0);
   await expect(page.getByText('Add or replace resource')).toHaveCount(0);
   await page.getByLabel('Select backup to validate').setInputFiles({
@@ -12679,4 +12680,61 @@ test('requires a fresh resource file after leaving the startup editor', async ({
   await expect(add).toBeDisabled();
   await picker.setInputFiles(file);
   await expect(add).toBeEnabled();
+});
+
+test('prepares an exact startup resource path without retargeting a selected file', async ({page}) => {
+  const revision = `sha256:${'2'.repeat(64)}`;
+  await mockSystemApi(page, {
+    smithproxy: 'ready', configSaveReady: true,
+    configRevision: revision, savedConfigRevision: revision,
+  }, true);
+  const first = 'templates/branch notice.html';
+  const second = 'templates/head office.html ';
+  let available = [first, second];
+  const writes: string[] = [];
+  await page.route('**/api/v1/config/archive', route => route.fulfill({json: {
+    state: 'ready', content_hash: revision,
+    resources: available.map(path => ({path, size: 15, executable: path === second})),
+  }}));
+  await page.route('**/api/v1/config/archive/resource/write?*', route => {
+    writes.push(new URL(route.request().url()).searchParams.get('path')!);
+    return route.fulfill({json: {state: 'written', restart_required: true, content_hash: revision}});
+  });
+  await page.setViewportSize({width: 320, height: 800});
+  await page.goto('/');
+  const button = (name: string) => page.getByRole('button', {name, exact: true});
+  await button('System').click();
+  const picker = page.getByLabel('Managed resource file');
+  const path = page.getByLabel('Managed resource path');
+  const executable = page.getByLabel('Store this resource as executable');
+  const replace = button('Replace resource');
+  const file = {name: 'notice.html', mimeType: 'text/html', buffer: Buffer.from('new notice')};
+  await button('Remove ' + first).click();
+  await button('Use path ' + first).click();
+  await expect(button('Confirm removal of ' + first)).toHaveCount(0);
+  await expect(path).toHaveValue(first);
+  await expect(picker).toBeFocused();
+  await expect(picker).toBeInViewport();
+  await picker.setInputFiles(file);
+  await executable.check();
+  await button('Use path ' + first).click();
+  await expect(replace).toBeEnabled();
+  await button('Use path ' + second.trim()).click();
+  await expect(path).toHaveValue(second);
+  await expect(page.getByText('Replacing "templates/head office.html " · 15 B · executable')).toBeVisible();
+  await expect(picker).toHaveValue('');
+  await expect(executable).not.toBeChecked();
+  await expect(replace).toBeDisabled();
+  available = [first, second.trim()];
+  await button('Refresh resources').click();
+  await expect(page.getByText(/New path ends in whitespace/)).toBeVisible();
+  await expect(path).toHaveValue(second);
+  await expect(button('Add resource')).toBeDisabled();
+  available = [first, second];
+  await button('Refresh resources').click();
+  await expect(replace).toBeDisabled();
+  expect(writes).toEqual([]);
+  await picker.setInputFiles(file);
+  await replace.click();
+  await expect.poll(() => writes).toEqual([second]);
 });

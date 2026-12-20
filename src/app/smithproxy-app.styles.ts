@@ -658,6 +658,7 @@ export const smithproxyAppStyles = css`
   .archive-resource { display: grid; grid-template-columns: minmax(180px, 1fr) auto auto; gap: 12px; align-items: center; padding: 7px 10px; border-bottom: 1px solid var(--app-border); }
   .archive-resource:last-child { border-bottom: 0; }
   .archive-resource code { overflow-wrap: anywhere; }
+  .resource-target { white-space: pre-wrap; overflow-wrap: anywhere; }
   .archive-resource span { color: var(--app-muted); font-variant-numeric: tabular-nums; }
   .archive-removal {
     display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
