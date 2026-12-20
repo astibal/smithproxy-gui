@@ -5796,6 +5796,27 @@ test('shows live Smithproxy status transitions', async ({page}) => {
   await expect(health).toHaveCount(0);
 });
 
+test('opens stale listener alerts at the live traffic view from the status bar', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.route('**/api/v1/alerts', route => route.fulfill({json: {
+    source: 'gui-core', generated_at_unix_ms: Date.now(),
+    alerts: [{
+      id: 'listener-metrics-stale', severity: 'warning', title: 'Listener metrics are degraded',
+      detail: 'The last successful sample is older than the expected collection window.',
+    }],
+  }}));
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Policy', exact: true}).click();
+  await page.getByRole('button', {name: /Alerts: 1 active/}).click();
+  const alerts = page.getByRole('region', {name: 'Active operational alerts'});
+  await expect(alerts).toBeFocused();
+  await expect(alerts).toBeInViewport();
+  await alerts.getByRole('button', {name: 'Open details for Listener metrics are degraded'}).click();
+  await expect(page.getByRole('heading', {name: 'Traffic monitoring'})).toBeInViewport();
+  await expect(page.getByRole('button', {name: 'Traffic', exact: true})).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('.workspace .content')).toBeFocused();
+});
+
 test('opens every operational health subsystem from an actionable health matrix', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'unreachable'}, true);
   await page.goto('/');

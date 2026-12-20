@@ -11518,20 +11518,28 @@ export class SmithproxyApp extends LitElement {
   }
 
   /** Opens the administrator page that explains and controls a health-table subsystem. */
-  private openOperationalHealthDetails(target: string): void {
+  private async openOperationalHealthDetails(target: string): Promise<void> {
+    let section: ExpandableNavigationItem;
     if (target === 'traffic' || target === 'sessions' || target === 'tls') {
-      this.activeSection = 'Monitoring';
+      section = 'Monitoring';
       this.monitoringView = target;
       this.monitoringNavigationExpanded = true;
     } else if (target === 'neighborhood' || target === 'interfaces') {
-      this.activeSection = 'Network';
+      section = 'Network';
       this.networkView = target;
       this.networkNavigationExpanded = true;
     } else {
-      this.activeSection = 'System';
-      this.systemView = target === 'configuration' ? 'configuration' : 'control-plane';
+      section = 'System';
+      this.systemView = target === 'configuration' || target === 'operations' ? target : 'control-plane';
       this.systemNavigationExpanded = true;
     }
+
+    this.activeSection = section;
+    void this.fitSidebarNavigation(section);
+    await this.updateComplete;
+    const content = this.renderRoot.querySelector<HTMLElement>('.workspace .content');
+    content?.focus({preventScroll: true});
+    content?.scrollTo({top: 0});
   }
 
   private renderProbeAnalysis() {
@@ -11619,15 +11627,15 @@ export class SmithproxyApp extends LitElement {
     if (!this.alertsError && alerts.length === 0) return nothing;
 
     return html`
-      <section class="monitor-panel" aria-label="Active operational alerts">
+      <section class="monitor-panel" id="active-alerts" tabindex="-1" aria-label="Active operational alerts">
         <div class="runtime-heading">
           <div><h3>Active alerts</h3><p>Conditions requiring administrator attention</p></div>
           <span class="runtime-state ${this.alertsError || alerts.some(item => item.severity === 'critical')
-            ? 'danger' : alerts.length ? 'warning' : 'success'}">
-            ${this.alertsError ? 'Unavailable' : alerts.length === 0 ? '● Clear' : `${alerts.length} active`}
+            ? 'danger' : 'warning'}">
+            ${this.alertsError ? 'Unavailable' : `${alerts.length} active`}
           </span>
         </div>
-        ${this.alertsError ? html`<div class="metrics-message">${this.alertsError}</div>` : alerts.length === 0 ? nothing : html`
+        ${this.alertsError ? html`<div class="metrics-message">${this.alertsError}</div>` : html`
           <div class="alert-list" role="list">
             ${alerts.map(alert => html`
               <article class="alert-row ${alert.severity}" role="listitem">
@@ -11643,34 +11651,32 @@ export class SmithproxyApp extends LitElement {
       </section>`;
   }
 
-  /** Opens the administrator view that owns the subsystem named by an operational alert. */
+  private async openAlerts(): Promise<void> {
+    this.activeSection = 'Dashboard';
+    await this.updateComplete;
+    const panel = this.renderRoot.querySelector<HTMLElement>('#active-alerts');
+    panel?.focus({preventScroll: true});
+    panel?.scrollIntoView({block: 'nearest'});
+  }
+
   private openAlertDetails(id: string): void {
-    if (id.startsWith('listener-metrics')) {
-      this.activeSection = 'Network';
-      this.networkView = 'configuration';
-    } else if (id.startsWith('session-activity')) {
-      this.activeSection = 'Monitoring';
-      this.monitoringView = 'sessions';
-    } else if (id.startsWith('tls-cache')) {
-      this.activeSection = 'Monitoring';
-      this.monitoringView = 'tls';
-    } else if (id.startsWith('neighborhood')) {
-      this.activeSection = 'Network';
-      this.networkView = 'neighborhood';
-    } else if (id.startsWith('interfaces')) {
-      this.activeSection = 'Network';
-      this.networkView = 'interfaces';
-    } else if (id.startsWith('configuration-refresh')) {
-      this.activeSection = 'System';
-      this.systemView = 'operations';
-    } else if (id.startsWith('configuration')) {
-      this.activeSection = 'System';
-      this.systemView = 'configuration';
-    } else {
-      this.activeSection = 'System';
-      this.systemView = 'control-plane';
+    // Collector alerts use the same destinations as the health matrix.
+    // A stale sample belongs to the same collector as an unavailable one.
+    const collector = id.replace(/-stale$/, '');
+    let target: string;
+    switch (collector) {
+      case 'listener-metrics': target = 'traffic'; break;
+      case 'session-activity': target = 'sessions'; break;
+      case 'tls-cache': target = 'tls'; break;
+      case 'neighborhood':
+      case 'interfaces':
+      case 'configuration':
+        target = collector;
+        break;
+      case 'configuration-refresh-failed': target = 'operations'; break;
+      default: target = 'connectivity';
     }
-    window.scrollTo({top: 0, behavior: 'smooth'});
+    void this.openOperationalHealthDetails(target);
   }
 
   private timeLabel(value: number | null): string {
@@ -16732,7 +16738,7 @@ export class SmithproxyApp extends LitElement {
             this.systemView = 'configuration';
             this.systemNavigationExpanded = true;
           },
-          openDashboard: () => { this.activeSection = 'Dashboard'; },
+          openAlerts: () => { void this.openAlerts(); },
           openConnectivity: () => {
             this.activeSection = 'System';
             this.systemView = 'control-plane';

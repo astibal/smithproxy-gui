@@ -64,7 +64,7 @@ export interface StatusBarViewModel {
     label: string;
   };
   openStartupConfiguration(): void;
-  openDashboard(): void;
+  openAlerts(): void;
   openConnectivity(): void;
   openOperations(): void;
   openDraft(): void;
@@ -173,7 +173,7 @@ export function renderStatusBar(model: StatusBarViewModel): TemplateResult {
     </span>
     ${model.alertVisible ? html`
       <button class="status-action status-secondary system-state ${model.alertTone}" type="button"
-        title=${model.alertTitle} aria-live="polite" @click=${() => model.openDashboard()}>
+        title=${model.alertTitle} aria-live="polite" @click=${() => model.openAlerts()}>
         ● Alerts: ${model.alertLabel}
       </button>
     ` : nothing}
