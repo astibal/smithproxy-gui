@@ -8664,6 +8664,74 @@ test('writes the selected startup resource and clears the file only after succes
   expect(writes).toEqual(['second.html', 'second.html']);
 });
 
+test('requires fresh restore consent after navigation, archive changes and failed submissions', async ({page}) => {
+  const revision = `sha256:${'2'.repeat(64)}`;
+  const selected = `sha256:${'a'.repeat(64)}`;
+  let saved = revision;
+  let attempts = 0;
+  await mockSystemApi(page, {
+    smithproxy: 'ready', configSaveReady: true,
+    configRevision: revision, savedConfigRevision: revision,
+  }, true);
+  await page.route('**/api/v1/config/archive', route => route.fulfill({json: {
+    state: 'ready', content_hash: saved, resources: [],
+  }}));
+  await page.route('**/api/v1/config/archive/validate', route => route.fulfill({json: {
+    state: 'valid', content_hash: selected, archive_size: 128, payload_size: 64,
+    format_version: 1, entries: [{path: 'templates/restored.html', size: 64, executable: false}],
+  }}));
+  await page.route('**/api/v1/config/archive/restore', route => {
+    attempts += 1;
+    const request = route.request();
+    expect(request.headers()['x-smithproxy-expected-revision']).toBe(revision);
+    expect(request.headers()['x-smithproxy-archive-sha256']).toBe(selected);
+    expect(request.postDataBuffer()).toEqual(Buffer.alloc(128, 42));
+    if (attempts === 1) return route.fulfill({status: 503, json: {error: 'Unavailable'}});
+    saved = selected;
+    return route.fulfill({json: {
+      state: 'restored', revision, content_hash: selected, restart_required: true,
+    }});
+  });
+  await page.goto('/');
+  const button = (name: string) => page.getByRole('button', {name, exact: true});
+  await button('System').click();
+  await button('Startup & backups').click();
+  const card = page.getByRole('article').filter({has: page.getByRole('heading', {name: 'Configuration backups'})});
+  const consent = card.getByRole('checkbox');
+  const restore = button('Restore validated archive');
+  await card.getByLabel('Select backup to validate').setInputFiles({
+    name: 'startup.cftar', mimeType: 'application/x-tar', buffer: Buffer.alloc(128, 42),
+  });
+  await consent.check();
+  await button('GUI service').click();
+  await button('Startup & backups').click();
+  await expect(consent).not.toBeChecked();
+  await expect(restore).toBeDisabled();
+  await consent.check();
+  saved = `sha256:${'b'.repeat(64)}`;
+  await button('Refresh resources').click();
+  await expect(card).toContainText(saved);
+  await expect(consent).not.toBeChecked();
+  await expect(restore).toBeDisabled();
+  expect(attempts).toBe(0);
+  await consent.check();
+  await restore.click();
+  await expect(card.getByRole('alert')).toContainText('503');
+  await expect(consent).not.toBeChecked();
+  await expect(restore).toBeDisabled();
+  await consent.check();
+  await restore.click();
+  await expect(card).toContainText('Archive restored at revision');
+  await expect(card).toContainText('Matches the saved startup archive.');
+  await expect(restore).toHaveCount(0);
+  await expect(consent).toHaveCount(0);
+  await page.setViewportSize({width: 320, height: 800});
+  const result = card.getByRole('status').filter({hasText: 'Archive restored at revision'});
+  await expect(result).toContainText('Restart Smithproxy to activate it.');
+  expect(await result.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(attempts).toBe(2);
+});
+
 test('clears and revalidates the same startup backup without retaining consent', async ({page}) => {
   const revision = `sha256:${'2'.repeat(64)}`;
   await mockSystemApi(page, {

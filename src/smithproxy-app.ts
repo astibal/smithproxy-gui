@@ -591,7 +591,7 @@ export class SmithproxyApp extends LitElement {
   @state() private archiveRestore: ArchiveRestore | undefined;
   @state() private archiveFileName = '';
   @state() private archiveOperation: 'inventory' | 'validate' | 'restore' | 'write' | 'delete' | undefined;
-  @state() private archiveRestoreAcknowledged = false;
+  @state() private restoreConsent: {revision: string; savedHash: string | undefined; selectedHash: string} | undefined;
   @state() private archiveSelectionError: string | undefined;
   @state() private archiveError: string | undefined;
   @state() private archiveResourcePath = '';
@@ -2101,7 +2101,7 @@ export class SmithproxyApp extends LitElement {
     this.backupList = initialArchiveList;
     this.archivePayload = undefined;
     this.archiveValidation = undefined;
-    this.archiveRestoreAcknowledged = false;
+    this.restoreConsent = undefined;
     this.archiveSelectionError = undefined;
     this.archiveFileName = file?.name ?? '';
 
@@ -2139,11 +2139,29 @@ export class SmithproxyApp extends LitElement {
     }
   }
 
-  private async restoreSelectedArchive(): Promise<void> {
+  private acknowledgeRestore(checked: boolean): void {
     const revision = this.snapshot?.revision;
-    if (!this.systemClient || !this.configSaveAvailable || !this.archivePayload ||
-        !this.archiveValidation || !revision ||
-        !this.archiveRestoreAcknowledged || this.archiveBusy) return;
+    const selectedHash = this.archiveValidation?.contentHash;
+    this.restoreConsent = checked && revision && selectedHash
+      ? {revision, selectedHash, savedHash: this.archiveInventory?.contentHash}
+      : undefined;
+  }
+
+  private get restoreConsentCurrent(): boolean {
+    const consent = this.restoreConsent;
+    return consent !== undefined && this.configSaveAvailable &&
+      consent.revision === this.snapshot?.revision &&
+      consent.savedHash === this.archiveInventory?.contentHash &&
+      consent.selectedHash === this.archiveValidation?.contentHash;
+  }
+
+  private async restoreSelectedArchive(): Promise<void> {
+    const consent = this.restoreConsent;
+    if (!this.systemClient || !this.archivePayload || !consent || !this.restoreConsentCurrent ||
+        this.archiveRestore || this.archiveBusy) return;
+
+    // A retry requires explicit confirmation, even when the response was lost.
+    this.restoreConsent = undefined;
     this.archiveOperation = 'restore';
     this.archiveSelectionError = undefined;
     const accessEpoch = this.configurationAccessEpoch;
@@ -2151,8 +2169,8 @@ export class SmithproxyApp extends LitElement {
     try {
       const result = await this.systemClient.restoreArchive(
         this.archivePayload,
-        revision,
-        this.archiveValidation.contentHash,
+        consent.revision,
+        consent.selectedHash,
       );
       if (!this.configurationAccessIsCurrent(accessEpoch)) return;
       this.archiveRestore = result;
@@ -4788,9 +4806,11 @@ export class SmithproxyApp extends LitElement {
       this.administratorActionArmed = undefined;
     }
 
+    const viewingBackups = this.activeSection === 'System' && this.systemView === 'configuration';
+    if (!viewingBackups || !this.restoreConsentCurrent) this.restoreConsent = undefined;
+
     const removal = this.archiveResourceDeleteArmed;
-    if (removal && (this.activeSection !== 'System' || this.systemView !== 'configuration' ||
-        this.archiveBusy || !this.configSaveAvailable || changed.has('archiveInventory') ||
+    if (removal && (!viewingBackups || this.archiveBusy || !this.configSaveAvailable || changed.has('archiveInventory') ||
         removal.revision !== this.snapshot?.revision)) {
       this.archiveResourceDeleteArmed = undefined;
     }
@@ -12655,8 +12675,9 @@ export class SmithproxyApp extends LitElement {
     // Keep a selected backup separate from the current archive inventory. A
     // restore candidate must never look like an editable live resource list.
     const backupStatus = this.backupStatus();
-    const canRestore = this.archiveRestoreAcknowledged && !this.archiveBusy && this.configSaveAvailable &&
-      !this.archiveRestore && Boolean(this.snapshot?.revision);
+    const canAcknowledge = this.configSaveAvailable && Boolean(this.snapshot?.revision) &&
+      !this.archiveBusy && !this.archiveRestore;
+    const canRestore = canAcknowledge && this.restoreConsentCurrent;
     const selectedArchiveEntries = this.archiveValidation?.entries ?? [];
     const managedResources = this.archiveInventory?.resources ?? [];
     const removingPath = this.archiveResourceDeleteArmed?.path;
@@ -12761,13 +12782,13 @@ export class SmithproxyApp extends LitElement {
                 formatBytes: size => this.formatBytes(size),
               })}
             ` : nothing}
-            ${this.archiveValidation ? html`
+            ${this.archiveValidation && !this.archiveRestore ? html`
               <label class="archive-confirm">
-                <input type="checkbox" .checked=${this.archiveRestoreAcknowledged}
-                  ?disabled=${this.archiveBusy || Boolean(this.archiveRestore)}
+                <input type="checkbox" .checked=${this.restoreConsentCurrent}
+                  ?disabled=${!canAcknowledge}
                   @change=${(event: Event) => {
                     const input = event.currentTarget;
-                    if (input instanceof HTMLInputElement) this.archiveRestoreAcknowledged = input.checked;
+                    if (input instanceof HTMLInputElement) this.acknowledgeRestore(input.checked);
                   }}>
                 <span>
                   ${this.backupList.query.trim() ? html`
@@ -12779,7 +12800,7 @@ export class SmithproxyApp extends LitElement {
             ` : nothing}
             ${this.archiveFileName ? html`
               <div class="archive-actions">
-                ${this.archiveValidation ? html`
+                ${this.archiveValidation && !this.archiveRestore ? html`
                   <button class="danger" type="button"
                     ?disabled=${!canRestore}
                     @click=${() => { void this.restoreSelectedArchive(); }}>
@@ -12796,8 +12817,9 @@ export class SmithproxyApp extends LitElement {
             ${this.archiveSelectionError ? html`
               <div class="metrics-message danger" role="alert">${this.archiveSelectionError}</div>
             ` : nothing}
-            ${this.archiveRestore ? html`<div class="metrics-message warning" role="status">
-              Archive restored at revision ${this.archiveRestore.revision}. Restart Smithproxy to activate it.
+            ${this.archiveRestore ? html`<div class="metrics-message archive-restored" role="status">
+              Archive restored at revision <code>${this.archiveRestore.revision}</code>.
+              <strong>Restart Smithproxy to activate it.</strong>
             </div>` : nothing}
           </article>
           <article class="domain-card job-card" data-system-section="configuration">
