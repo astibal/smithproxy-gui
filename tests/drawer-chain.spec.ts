@@ -2419,7 +2419,11 @@ test('selects only known policy references while editing', async ({page}) => {
   await expect(sources.getByLabel('Select value to add to Sources')).toHaveValue('');
   await sources.getByRole('button', {name: 'Add to Sources'}).click();
   await expect(sources.getByRole('button', {name: 'internet', exact: true})).toHaveCount(0);
-  await setReferenceList(editor, 'Sources', ['any', 'internet']);
+  const picker = sources.getByLabel('Select value to add to Sources');
+  await picker.selectOption('internet');
+  await sources.getByRole('button', {name: 'Remove any6 from Sources'}).click();
+  await expect(picker).toHaveValue('internet');
+  await sources.getByRole('button', {name: 'Add to Sources'}).click();
   const summary = editor.locator('[aria-label="Policy at a glance"]');
   await expect(summary).toContainText('From any, internet to internet');
   const enabled = editor.getByLabel('Accept traffic for evaluation');

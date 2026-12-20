@@ -1,6 +1,7 @@
 import {LitElement, html, nothing} from 'lit';
 import {customElement, property, state} from 'lit/decorators.js';
 import {keyed} from 'lit/directives/keyed.js';
+import {repeat} from 'lit/directives/repeat.js';
 import {ApiConfigClient, MAXIMUM_CAPTURE_QUOTA_MIB} from './api/config-client';
 import {
   draftChangeRemovalBlocker, draftReferences, pendingCreateRemovalBlocker,
@@ -13342,7 +13343,6 @@ export class SmithproxyApp extends LitElement {
     const select = this.renderRoot.querySelector<HTMLSelectElement>(`#${selectId}`);
     if (!select || !select.value) return;
     const value = select.value;
-    // The next render reuses the option slot for another object.
     select.value = '';
     const current = this.previewReferenceNames(entry, inputId, fallback);
     if (!current.includes(value)) this.setReferenceList(entry, inputId, [...current, value]);
@@ -13394,7 +13394,9 @@ export class SmithproxyApp extends LitElement {
         <select id=${selectId} aria-label=${`Select value to add to ${label}`}
           data-structural-control="true" ?disabled=${readOnly || available.length === 0}>
           <option value="">${available.length === 0 ? 'No more values available' : 'Select a value…'}</option>
-          ${available.map(name => html`<option value=${name}>${this.referenceListOptionLabel(kind, name)}</option>`)}
+          ${repeat(available, name => name, name => html`
+            <option value=${name}>${this.referenceListOptionLabel(kind, name)}</option>
+          `)}
         </select>
         <button class="secondary" type="button" data-edit-control="true" aria-label=${`Add to ${label}`}
           title=${`Add to ${label}`} ?disabled=${readOnly || available.length === 0}
