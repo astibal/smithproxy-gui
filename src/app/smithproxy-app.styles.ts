@@ -360,6 +360,20 @@ export const smithproxyAppStyles = css`
   .runtime-state.success { color: var(--app-success); }
   .runtime-state.warning { color: var(--app-warning); }
   .runtime-state.danger { color: var(--app-danger); }
+  /* Keep the scrollable dashboard from shrinking the table below its rows. */
+  .dashboard:has(> .traffic-listeners) { grid-auto-rows: max-content; }
+  .traffic-listeners, .traffic-summary { container-type: inline-size; }
+  @container (max-width: 620px) {
+    .traffic-summary .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .traffic-summary .metric { min-height: 0; padding: 10px; overflow-wrap: anywhere; }
+    .traffic-summary .metric-value { font-size: 20px; }
+    .traffic-listeners thead { position: absolute; clip-path: inset(50%); }
+    .traffic-listeners tbody tr { display: grid; padding: 12px; gap: 6px; }
+    .traffic-listeners tbody tr + tr { border-top: 1px solid var(--app-border); }
+    .traffic-listeners tbody td { border: 0; padding: 0; overflow-wrap: anywhere; }
+    .traffic-listeners td[data-label] { display: flex; justify-content: space-between; gap: 8px; }
+    .traffic-listeners td[data-label]::before { content: attr(data-label); color: var(--app-muted); }
+  }
   .listener-table { width: 100%; border-collapse: collapse; }
   .listener-table th, .listener-table td { padding: 11px 13px; border-bottom: 1px solid var(--app-border); text-align: right; }
   .listener-table th:first-child, .listener-table td:first-child { text-align: left; }

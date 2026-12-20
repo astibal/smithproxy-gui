@@ -11324,8 +11324,7 @@ export class SmithproxyApp extends LitElement {
           <div><h2>Network activity</h2><p>Neighborhood, listener workload, and interface synchronization</p></div>
         </div>
         ${this.renderNeighborSummary()}
-        ${this.metricsAvailable ? html`
-        ${this.renderCollectorNotice(presentation, metrics.lastSuccessAtUnixMs)}
+        ${this.metricsAvailable && metrics.lastSuccessAtUnixMs !== null ? html`
         <section class="runtime-summary" aria-label="Listener workload">
           <div class="runtime-heading">
             <div><h3>Listener workload</h3><p>Active workloads first; unused listeners remain visible at the bottom</p></div>
@@ -11914,10 +11913,10 @@ export class SmithproxyApp extends LitElement {
   }
 
   /** Shows an honest capability boundary instead of rendering initialized counters as live zeroes. */
-  private renderMissingSample(title: string, state: string) {
+  private renderMissingSample(title: string, state: string, ariaLabel = title) {
     const starting = state === 'starting';
     const detail = starting ? 'Waiting for the first sample.' : 'No successful sample is available.';
-    return this.renderUnavailableMonitoringSection(title, title, detail, starting ? 'Starting' : 'Unavailable');
+    return this.renderUnavailableMonitoringSection(ariaLabel, title, detail, starting ? 'Starting' : 'Unavailable');
   }
 
   private renderUnavailableMonitoringSection(
@@ -11942,6 +11941,9 @@ export class SmithproxyApp extends LitElement {
       );
     }
     const metrics = this.runtimeMetrics;
+    if (metrics.lastSuccessAtUnixMs === null) {
+      return this.renderMissingSample('Runtime traffic', metrics.state, 'Runtime metrics summary');
+    }
     const presentation = this.collectorPresentation(
       metrics.state, metrics.lastSuccessAtUnixMs, 5_000,
     );
@@ -11952,18 +11954,21 @@ export class SmithproxyApp extends LitElement {
         @click=${() => this.openRuntimeMetricDetails(target)}>${content}</button>
     ` : html`<article class="metric">${content}</article>`;
     return html`
-      <section class="runtime-summary" aria-label="Runtime metrics summary">
+      <section class="runtime-summary ${interactive ? '' : 'traffic-summary'}" aria-label="Runtime metrics summary">
         <div class="runtime-heading">
           <div><h3>Runtime traffic</h3></div>
           <span class="runtime-state ${presentation.tone}">
             ● ${presentation.label}
           </span>
         </div>
+        ${this.renderCollectorNotice(presentation, metrics.lastSuccessAtUnixMs)}
         <div class="metric-grid">
           ${metric('sessions', 'Open active sessions', html`
             <span class="metric-label">Active sessions</span>
             <strong class="metric-value">${metrics.totals.sessionsActive.toLocaleString()}</strong>
-            <span class="metric-note">Current established proxy connections</span>
+            <span class="metric-note">
+              ${presentation.current ? 'Current established proxy connections' : 'At last successful sample'}
+            </span>
           `)}
           ${metric('traffic', 'Open total session traffic', html`
             <span class="metric-label">Total sessions</span>
@@ -11981,7 +11986,6 @@ export class SmithproxyApp extends LitElement {
             <span class="metric-note">Last success: ${this.timeLabel(metrics.lastSuccessAtUnixMs)}</span>
           `)}
         </div>
-        ${this.renderCollectorNotice(presentation, metrics.lastSuccessAtUnixMs)}
       </section>
     `;
   }
@@ -12001,7 +12005,7 @@ export class SmithproxyApp extends LitElement {
   }
 
   private renderRuntimeHistory() {
-    if (!this.metricsAvailable) return nothing;
+    if (!this.metricsAvailable || this.runtimeMetrics.lastSuccessAtUnixMs === null) return nothing;
     const history = this.runtimeMetrics.history;
     const ready = history.filter(sample => sample.state === 'ready');
     if (ready.length < 2) return nothing;
@@ -12316,25 +12320,25 @@ export class SmithproxyApp extends LitElement {
       <div class="content dashboard" tabindex="0">
         <div class="section-head">
           <div><h2>${traffic ? 'Traffic monitoring' : 'Monitoring overview'}</h2><p>${traffic
-            ? 'Current proxy traffic and connection totals'
+            ? 'Proxy traffic and connection totals'
             : 'Actionable health, freshness, and incident state'}</p></div>
         </div>
         ${traffic ? html`
           ${this.renderRuntimeSummary()}
-          ${this.metricsAvailable ? html`
+          ${this.metricsAvailable && metrics.lastSuccessAtUnixMs !== null ? html`
           ${this.renderRuntimeHistory()}
-          <div class="table">
-          <table class="listener-table">
+          <div class="table traffic-listeners">
+          <table class="listener-table" aria-label="Traffic by listener">
             <thead><tr><th>Listener</th><th>Workers</th><th>Active sessions</th><th>Total sessions</th><th>Up</th><th>Down</th></tr></thead>
             <tbody>
               ${metrics.listeners.map(listener => html`
                 <tr>
                   <td class="listener-name">${listener.name}</td>
-                  <td>${listener.workers.toLocaleString()}</td>
-                  <td>${listener.sessionsActive.toLocaleString()}</td>
-                  <td>${listener.sessionsTotal.toLocaleString()}</td>
-                  <td>${this.formatBytes(listener.bytesUp)}</td>
-                  <td>${this.formatBytes(listener.bytesDown)}</td>
+                  <td data-label="Workers">${listener.workers.toLocaleString()}</td>
+                  <td data-label="Active sessions">${listener.sessionsActive.toLocaleString()}</td>
+                  <td data-label="Total sessions">${listener.sessionsTotal.toLocaleString()}</td>
+                  <td data-label="Upload">${this.formatBytes(listener.bytesUp)}</td>
+                  <td data-label="Download">${this.formatBytes(listener.bytesDown)}</td>
                 </tr>
               `)}
               ${metrics.listeners.length === 0 ? html`<tr><td colspan="6">No listener samples are available yet.</td></tr>` : nothing}

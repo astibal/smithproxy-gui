@@ -7329,6 +7329,50 @@ test('loads independent monitoring surfaces concurrently', async ({page}) => {
     .not.toContainText('Never');
 });
 
+test('distinguishes the first traffic sample from zero measured sessions', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'});
+  const metrics = {
+    state: 'starting', detail: 'Waiting for first sample', checked_at_unix_ms: Date.now(),
+    last_success_at_unix_ms: null as number | null,
+    totals: {workers: 0, sessions_total: 0, sessions_active: 0, bytes_up: 0, bytes_down: 0},
+    listeners: [], history: [],
+  };
+  await page.route('**/api/v1/metrics/summary', route => route.fulfill({json: metrics}));
+  await page.goto('/');
+  const summary = page.getByRole('region', {name: 'Runtime metrics summary'});
+  await expect(summary).toContainText('Waiting for the first sample');
+  await expect(summary.locator('.metric-value')).toHaveCount(0);
+  await page.getByRole('button', {name: 'Network', exact: true}).click();
+  await expect(page.getByRole('region', {name: 'Listener workload'})).toHaveCount(0);
+  await page.getByRole('button', {name: 'Monitoring', exact: true}).click();
+  await page.getByRole('button', {name: 'Traffic', exact: true}).click();
+  await expect(summary).toContainText('Waiting for the first sample');
+  await expect(page.getByRole('table', {name: 'Traffic by listener'})).toHaveCount(0);
+
+  metrics.state = 'ready';
+  metrics.last_success_at_unix_ms = metrics.checked_at_unix_ms = Date.now();
+  await page.reload();
+  await expect(summary).toContainText('Ready · Fresh');
+  await expect(summary.locator('.metric-value').first()).toHaveText('0');
+});
+
+test('labels retained traffic before showing counters on mobile', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await mockSystemApi(page, {smithproxy: 'ready', collectorLastSuccessAgeMs: 200_000});
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Monitoring', exact: true}).click();
+  await page.getByRole('button', {name: 'Traffic', exact: true}).click();
+  const summary = page.getByRole('region', {name: 'Runtime metrics summary'});
+  await expect(summary.getByRole('status')).toBeInViewport({ratio: 1});
+  await expect(summary).not.toContainText('Current established');
+  const table = page.getByRole('table', {name: 'Traffic by listener'});
+  await table.evaluate(node => node.scrollIntoView({block: 'end'}));
+  await expect(table.getByRole('cell', {name: 'tls'})).toBeInViewport({ratio: 1});
+  expect(await table.evaluate(node => node.scrollHeight <= node.parentElement!.clientHeight)).toBe(true);
+  await expect(table.getByRole('cell', {name: 'tcp'})).toBeVisible();
+  expect(await table.evaluate(node => node.scrollWidth <= node.parentElement!.clientWidth)).toBe(true);
+});
+
 test('marks delayed aggregate collectors and retained values as stale', async ({page}) => {
   const now = Date.now();
   await mockSystemApi(page, {
