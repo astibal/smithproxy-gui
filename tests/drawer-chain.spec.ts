@@ -2859,7 +2859,7 @@ test('reviews and removes a structural draft operation', async ({page}) => {
   await page.goto('/');
   await page.getByRole('button', {name: 'Review draft · 1'}).click();
 
-  await expect(page.getByText('Version 1 · 1 pending operations')).toBeVisible();
+  await expect(page.getByText('Version 1 · 1 pending operation')).toBeVisible();
   const table = page.getByRole('table', {name: 'Pending draft changes'});
   await expect(table).toContainText('policy · move');
   await expect(table).toContainText('cfg:policy:second');
@@ -9491,4 +9491,35 @@ test('keeps mobile navigation in bounds when switching expanded groups', async (
   await nav.getByRole('button', {name: 'Policy', exact: true}).click();
   await expect(nav.getByRole('group')).toHaveCount(0);
   expect(await positions()).toEqual(initial);
+});
+
+test('limits discard confirmation to the reviewed draft version and visit', async ({page}) => {
+  await mockSystemApi(page, {
+    smithproxy: 'ready',
+    initialDraftChanges: [
+      {path: 'policy.[0].action', value: 'reject'},
+      {path: 'address_objects.[0].value', value: '10.5.0.0/16'},
+    ],
+  }, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Review draft · 2'}).click();
+  const discard = page.getByRole('button', {name: 'Discard draft', exact: true});
+  const confirm = page.getByRole('button', {name: /Confirm discard/});
+  await discard.click();
+  await expect(confirm).toBeVisible();
+  await page.getByRole('button', {name: 'Remove policy.[0].action from draft'}).click();
+  await expect(page.getByRole('button', {name: 'Review draft · 1'})).toBeVisible();
+  await expect(discard).toBeVisible();
+
+  await discard.click();
+  await page.getByRole('button', {name: 'Cancel discard'}).click();
+  await expect(discard).toBeFocused();
+  await discard.click();
+  await page.getByRole('button', {name: 'Policy', exact: true}).click();
+  await page.getByRole('navigation').getByRole('button', {name: 'Draft', exact: true}).click();
+  await expect(discard).toBeVisible();
+  await discard.click();
+  await confirm.click();
+  await expect(page.getByText('No pending changes')).toBeVisible();
+  await expect(discard).toHaveCount(0);
 });

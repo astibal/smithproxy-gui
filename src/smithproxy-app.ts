@@ -2410,7 +2410,7 @@ export class SmithproxyApp extends LitElement {
       this.draftCommitResult = undefined;
       this.draftRemovalArmedKey = undefined;
     }
-    if (operationCount === 0) this.discardDraftArmed = false;
+    if (previousVersion !== snapshot.version || operationCount === 0) this.discardDraftArmed = false;
     const objects = new Set<string>();
     for (const change of snapshot.changes) {
       const policy = /^policy\.\[(\d+)\]\./u.exec(change.path);
@@ -4732,6 +4732,9 @@ export class SmithproxyApp extends LitElement {
   }
 
   protected willUpdate(): void {
+    // A destructive confirmation belongs to one visit to the draft review.
+    if (this.activeSection !== 'Draft') this.discardDraftArmed = false;
+
     // Leaving results through navigation ends the search. Opening a drawer
     // over the results keeps the query for the return trip.
     if (this.activeSection !== 'Search' && this.searchQuery) this.searchQuery = '';
@@ -8436,6 +8439,8 @@ export class SmithproxyApp extends LitElement {
     const persistentValues = this.snapshot
       ? persistentConfigurationValues(this.snapshot) : new Map<string, ConfigValue>();
     const pendingCount = changes.length + structuralOperations.length;
+    const operationLabel = pendingCount === 1 ? 'operation' : 'operations';
+    const draftBusy = this.draftSaving || this.draftValidating || this.draftCommitting;
     const commitAvailable = !this.configRevisionDrift && this.draftPreflight?.commitAvailable &&
       this.draftPreflight.validationAvailable;
     return html`
@@ -8443,18 +8448,23 @@ export class SmithproxyApp extends LitElement {
         <div class="section-head">
           <div>
             <h2>Workspace draft</h2>
-            <p>Version ${this.draftVersion} · ${pendingCount} pending operations</p>
+            <p>Version ${this.draftVersion} · ${pendingCount} pending ${operationLabel}</p>
           </div>
-          <button class="secondary danger-button" type="button"
-            ?disabled=${pendingCount === 0 || this.draftSaving || this.draftValidating ||
-              this.draftCommitting}
-            @click=${() => this.discardDraft()}>
-            ${this.draftSaving
-              ? 'Discarding…'
-              : this.discardDraftArmed
-                ? `Confirm discard ${pendingCount} operations`
-                : 'Discard draft'}
-          </button>
+          ${pendingCount > 0 ? html`
+            <div class="preflight-actions">
+              ${this.discardDraftArmed ? html`
+                <button class="secondary" type="button" ?disabled=${draftBusy}
+                  @click=${() => {
+                    this.discardDraftArmed = false;
+                    this.renderRoot.querySelector<HTMLButtonElement>('#discard-draft')?.focus();
+                  }}>Cancel discard</button>
+              ` : nothing}
+              <button id="discard-draft" class="secondary danger-button" type="button"
+                ?disabled=${draftBusy} @click=${() => this.discardDraft()}>
+                ${this.discardDraftArmed ? `Confirm discard ${pendingCount} ${operationLabel}` : 'Discard draft'}
+              </button>
+            </div>
+          ` : nothing}
         </div>
         ${this.configRevisionDrift ? html`<div class="impact" role="alert">
           <strong>Live configuration changed.</strong>
@@ -8468,8 +8478,7 @@ export class SmithproxyApp extends LitElement {
               <h3>Review changes</h3>
               <div class="preflight-actions">
                 <button class="primary" type="button"
-                  ?disabled=${!commitAvailable || this.draftCommitting || this.draftSaving ||
-                    this.draftValidating}
+                  ?disabled=${!commitAvailable || draftBusy}
                   @click=${() => this.commitDraft()}>
                   ${this.draftCommitting || this.draftValidating ? 'Committing…' : 'Commit configuration'}
                 </button>
@@ -8498,11 +8507,12 @@ export class SmithproxyApp extends LitElement {
               ` : this.draftValidationError ? html`
                 <div class="metrics-message" role="alert">${this.draftValidationError}</div>
               ` : nothing}
-              <p class="metric-note">
-                ${this.draftPreflight.sensitiveChangeCount} of ${this.draftPreflight.changeCount}
-                changes contain protected values. Review shows their complete administrator-visible values;
-                audit and preflight summaries omit their contents.
-              </p>
+              ${this.draftPreflight.sensitiveChangeCount > 0 ? html`
+                <p class="metric-note">
+                  Protected changes: ${this.draftPreflight.sensitiveChangeCount} of ${pendingCount}.
+                  Full values appear here but are omitted from audit and preflight summaries.
+                </p>
+              ` : nothing}
             ` : !this.draftPreflightAvailable ? html`
               <div class="metrics-message">The management service cannot review these changes for commit.</div>
             ` : this.draftPreflightError ? html`
