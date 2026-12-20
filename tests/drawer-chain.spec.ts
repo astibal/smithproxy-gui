@@ -5778,7 +5778,12 @@ test('keeps the inspected system field in view after scrolling away from a short
     const control = editor.getByLabel(field, {exact: true});
     await control.evaluate(node => node.scrollIntoView({block: 'center'}));
     await expect(control).toBeInViewport({ratio: 1});
+    const shortcuts = editor.getByRole('navigation', {name: 'System settings sections'});
+    await shortcuts.evaluate(bar => { bar.scrollLeft = bar.scrollWidth; });
+    const lastShortcut = shortcuts.getByRole('button', {name: 'Diagnostics'});
+    await expect(lastShortcut).toBeInViewport({ratio: 1});
     await editor.getByRole('button', {name: 'Edit', exact: true}).click();
+    await expect(lastShortcut).toBeInViewport({ratio: 1});
     await expect(editor.getByRole('button', {name: 'Close System settings'})).toBeFocused();
     await expect(control).toBeInViewport({ratio: 1});
     await expect(diagnostics).toHaveAttribute('open', '');
@@ -9521,6 +9526,8 @@ test('opens the matching tuning field from a label, path or draft value on phone
     await expect(tuning).toContainText('Neighbor cache entries · 7654321');
   }
   await tuning.click();
+  const shortcuts = page.getByRole('navigation', {name: 'System settings sections'});
+  await expect(shortcuts.getByRole('button', {name: 'Tuning', exact: true})).toBeInViewport({ratio: 1});
   const field = page.getByLabel('Neighbor cache entries', {exact: true});
   await expect(field).toHaveValue('7654321');
   await expect(field).toBeInViewport({ratio: 1});

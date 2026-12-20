@@ -4511,6 +4511,14 @@ export class SmithproxyApp extends LitElement {
     if (!body || !target) return;
     if (target instanceof HTMLDetailsElement) target.open = true;
     const navigation = body.querySelector<HTMLElement>('.settings-section-nav');
+    // Reveal the shortcut without scrolling the surrounding drawer or moving focus.
+    const shortcut = navigation?.querySelector<HTMLElement>(`[data-jump="${destination.group}"]`);
+    if (navigation && shortcut) {
+      const left = shortcut.offsetLeft;
+      const right = left + shortcut.offsetWidth;
+      const clipped = left < navigation.scrollLeft || right > navigation.scrollLeft + navigation.clientWidth;
+      if (clipped) navigation.scrollLeft = left - (navigation.clientWidth - shortcut.offsetWidth) / 2;
+    }
     const bodyTop = body.getBoundingClientRect().top + (navigation?.offsetHeight ?? 0);
     // Keep the group heading in view when the requested control already fits.
     // For longer sections, align the label without focusing an editable field.
@@ -4614,6 +4622,7 @@ export class SmithproxyApp extends LitElement {
     const scrollTop = body?.scrollTop ?? 0;
     const settingsBody = entry.kind === 'settings' ? body : null;
     const anchor = settingsBody && this.settingsScrollAnchor(settingsBody);
+    const shortcutOffset = settingsBody?.querySelector('.settings-section-nav')?.scrollLeft;
     const diagnosticsSelector = 'details[data-settings-group="debug"]';
     const diagnosticsOpen = settingsBody?.querySelector<HTMLDetailsElement>(diagnosticsSelector)?.open;
     if (entry.kind === 'settings' && this.snapshot?.settings) {
@@ -4667,6 +4676,10 @@ export class SmithproxyApp extends LitElement {
     void this.updateComplete.then(() => {
       const nextBody = this.renderRoot.querySelector<HTMLElement>('.drawer:not([inert]) .drawer-body');
       if (nextBody) {
+        if (shortcutOffset !== undefined) {
+          const navigation = nextBody.querySelector('.settings-section-nav');
+          if (navigation) navigation.scrollLeft = shortcutOffset;
+        }
         if (diagnosticsOpen) {
           const diagnostics = nextBody.querySelector<HTMLDetailsElement>(diagnosticsSelector);
           if (diagnostics) diagnostics.open = true;
@@ -15123,9 +15136,10 @@ export class SmithproxyApp extends LitElement {
         ${settingsEditorSections
           .filter(section => section.group !== 'debug' || this.snapshot?.debug)
           .map(section => html`
-          <button type="button" @click=${() => this.scrollToSettingsGroup({group: section.group})}>
-            ${section.label}
-          </button>
+            <button type="button" data-jump=${section.group}
+              @click=${() => this.scrollToSettingsGroup({group: section.group})}>
+              ${section.label}
+            </button>
           `)}
       </nav>
       <div class="form-grid wide-form-grid">
