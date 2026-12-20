@@ -9508,6 +9508,41 @@ test('edits nested content rules with complete expressions', async ({page}) => {
   await expect(page.getByRole('dialog', {name: 'Edit Content rule 1'})).toBeVisible();
 });
 
+test('finds syslog settings without echoing destination values in results', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 800});
+  await mockSystemApi(page, {
+    smithproxy: 'ready',
+    initialDraftChanges: [
+      {path: 'settings.syslog_port', value: 6514},
+      {path: 'settings.syslog_server', value: 'audit.example.test'},
+    ],
+  }, true);
+  await page.goto('/');
+  await expect(page.getByText('Config: Ready')).toBeAttached();
+  const search = page.getByRole('searchbox', {name: 'Search'});
+  const results = page.getByRole('group', {name: 'Search results'});
+  for (const query of ['logging', 'syslog']) {
+    await search.fill(query);
+    await expect(results.getByText('Logging and payloads')).toBeVisible();
+  }
+  await search.fill('audit.example');
+  const server = results.getByRole('button').filter({hasText: 'settings.syslog_server'});
+  await expect(server).toContainText('Syslog server');
+  await expect(server).not.toContainText('audit.example.test');
+  await search.fill('Log level');
+  await expect(results.getByText('settings.log_level', {exact: true})).toBeVisible();
+  const port = results.getByRole('button').filter({hasText: 'settings.syslog_port'});
+  for (const query of ['Syslog port', 'settings.syslog_port', '6514']) {
+    await search.fill(query);
+    await expect(port).toContainText('Syslog port');
+  }
+  await port.click();
+  const field = page.getByLabel('Syslog port', {exact: true});
+  await expect(page.getByLabel('Syslog server', {exact: true})).toBeInViewport({ratio: 1});
+  await expect(field).toHaveValue('6514');
+  await expect(field).toBeInViewport({ratio: 1});
+});
+
 test('separates shared listener ports and opens the selected protocol on phones', async ({page}) => {
   await page.setViewportSize({width: 390, height: 800});
   await mockSystemApi(page, {

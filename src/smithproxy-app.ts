@@ -119,6 +119,7 @@ import {
   type SettingsGroup,
   type SystemView,
 } from './app/navigation';
+import {logNumbers, logText} from './app/logging-fields';
 import {listenerFields, maximumListenerPort} from './app/listener-fields';
 import {systemWorkerFields} from './app/worker-fields';
 import {systemTuningFields} from './app/tuning-fields';
@@ -202,10 +203,7 @@ const systemNumericFields = [
   ...listenerFields.map(({path, id, minimum}) => [path, id, minimum, maximumListenerPort] as const),
   ['ssl_ocsp_status_ttl', 'ocsp-status-ttl', 0, 2147483647],
   ['ssl_crl_status_ttl', 'crl-status-ttl', 0, 2147483647],
-  ['write_pcap_single_quota', 'logging-pcap-quota', 0, MAXIMUM_CAPTURE_QUOTA_MIB],
-  ['log_level', 'logging-level', 0, 8], ['syslog_port', 'logging-syslog-port', 0, 65535],
-  ['syslog_facility', 'logging-syslog-facility', 0, 32],
-  ['syslog_level', 'logging-syslog-level', 0, 8],
+  ...Object.values(logNumbers).map(({path, id, max}) => [path, id, 0, max] as const),
   ['cli.ssh.port', 'aux-cli-ssh-port', 1, 65535],
   ['webhook.ping_interval', 'webhook-ping-interval', 0, 2147483647],
   ['webhook.nbr_update_interval', 'webhook-neighbor-update-interval', 0, 2147483647],
@@ -4525,14 +4523,19 @@ export class SmithproxyApp extends LitElement {
     }
     const bodyTop = body.getBoundingClientRect().top + (navigation?.offsetHeight ?? 0);
     // Keep the group heading in view when the requested control already fits.
-    // For longer sections, align the label without focusing an editable field.
+    // Otherwise center the label and control together so adjacent settings stay visible.
     const label = destination.path
       ? target.querySelector<HTMLLabelElement>(`label[data-setting="${CSS.escape(destination.path)}"]`)
       : null;
     const groupTop = target.getBoundingClientRect().top;
     const available = body.getBoundingClientRect().bottom - bodyTop - 12;
     const controlBottom = label?.control?.getBoundingClientRect().bottom ?? groupTop;
-    const anchor = label && controlBottom - groupTop > available ? label.getBoundingClientRect().top : groupTop;
+    let anchor = groupTop;
+    if (label && controlBottom - groupTop > available) {
+      const labelTop = label.getBoundingClientRect().top;
+      const fieldHeight = controlBottom - labelTop;
+      anchor = labelTop - Math.max(0, available - fieldHeight) / 2;
+    }
     body.scrollTo({
       top: body.scrollTop + anchor - bodyTop - 12,
       behavior,
@@ -7481,16 +7484,14 @@ export class SmithproxyApp extends LitElement {
     }
     changes.push({path: 'settings.http_api.keys', value: [...keys]});
     const writeOnlyFields = [
-      ['webhook.url', 'webhook-url', 'url'], ['syslog_server', 'syslog-server', 'host'],
-      ['write_payload_dir', 'payload-directory', 'path'], ['log_file', 'log-file', 'path'],
-      ['sslkeylog_file', 'tls-key-log-file', 'path'], ['certs_path', 'certificates-path', 'path'],
+      ['webhook.url', 'webhook-url', 'url'],
+      ...Object.values(logText).map(({path, id, kind}) => [path, id, kind] as const),
+      ['certs_path', 'certificates-path', 'path'],
       ['certs_ca_key_password', 'certificate-password', 'secret'],
       ['certs_ctlog', 'certificate-transparency-log', 'file'],
       ['custom_cert_fallback_dir', 'custom-certificate-fallback-directory', 'path'],
       ['ca_bundle_path', 'ca-bundle-path', 'path'], ['ca_bundle_file', 'ca-bundle-file', 'file'],
       ['admin.group', 'admin-group', 'text'], ['messages_dir', 'messages-directory', 'path'],
-      ['write_payload_file_prefix', 'payload-prefix', 'filename'],
-      ['write_payload_file_suffix', 'payload-suffix', 'filename'],
       ['cli.ssh.address', 'cli-ssh-address', 'required-host'],
       ['cli.ssh.bind_interface', 'cli-ssh-bind-interface', 'host'],
       ['web_rating.wot_key', 'web-rating-key', 'secret'],
@@ -9873,14 +9874,6 @@ export class SmithproxyApp extends LitElement {
       flag('policy_access_request_fail_open', settings.accessRequestFailOpen),
       scalar('ssl_ocsp_status_ttl', settings.ocspStatusTtl),
       scalar('ssl_crl_status_ttl', settings.crlStatusTtl),
-      flag('default_write_payload', settings.logging.defaultWritePayload),
-      scalar('write_pcap_single_quota', settings.logging.pcapSingleQuota),
-      scalar('log_level', settings.logging.level),
-      flag('log_console', settings.logging.console),
-      scalar('syslog_port', settings.logging.syslogPort),
-      scalar('syslog_facility', settings.logging.syslogFacility),
-      scalar('syslog_level', settings.logging.syslogLevel),
-      scalar('syslog_family', settings.logging.syslogFamily),
       flag('cli.ssh.enabled', settings.auxiliary.cliSshEnabled),
       scalar('cli.ssh.address', settings.auxiliary.cliSshAddress),
       scalar('cli.ssh.port', settings.auxiliary.cliSshPort),
@@ -9925,10 +9918,6 @@ export class SmithproxyApp extends LitElement {
       Number(settings.webhook.urlConfigured), Number(settings.webhook.siftUrlConfigured),
       Number(settings.webhook.siftTenantConfigured), Number(settings.webhook.siftInstanceConfigured),
       Number(settings.webhook.hostIdConfigured), Number(settings.webhook.bindInterfaceConfigured),
-      scalar('write_payload_dir', settings.logging.payloadDirectory),
-      scalar('log_file', settings.logging.file),
-      scalar('sslkeylog_file', settings.logging.sslKeyFile),
-      scalar('syslog_server', settings.logging.syslogServer),
       scalar('certs_path', settings.auxiliary.certificatesPath),
       scalar('certs_ca_key_password', settings.auxiliary.certificatePassword),
       scalar('certs_ctlog', settings.auxiliary.certificateTransparencyLog),
@@ -9936,8 +9925,6 @@ export class SmithproxyApp extends LitElement {
       scalar('ca_bundle_path', settings.auxiliary.caBundlePath),
       scalar('ca_bundle_file', settings.auxiliary.caBundleFile),
       scalar('messages_dir', settings.auxiliary.messagesDirectory),
-      scalar('write_payload_file_prefix', settings.auxiliary.payloadFilePrefix),
-      scalar('write_payload_file_suffix', settings.auxiliary.payloadFileSuffix),
       scalar('web_rating.wot_key', settings.auxiliary.webRatingKey),
       scalar('admin.group', settings.auxiliary.adminGroup),
       ...strings('http_api.keys', settings.httpApi.keys),
@@ -9966,7 +9953,7 @@ export class SmithproxyApp extends LitElement {
     return values;
   }
 
-  private matchingSetting<T extends {path: string; label: string; value: number}>(
+  private matchingSetting<T extends {path: string; label: string; value: number | string}>(
     fields: ReadonlyArray<T>, query: string,
   ) {
     // Prefer "TLS workers" over the suffix match in "DTLS workers".
@@ -10002,6 +9989,27 @@ export class SmithproxyApp extends LitElement {
         this.presentedValue('settings.ssl_crl_status_ttl', settings.crlStatusTtl),
       ],
     }];
+  }
+
+  private loggingSearchGroup(settings: SystemSettings, query: string): SettingsSearchGroup {
+    const logging = settings.logging;
+    const fields = [
+      ...Object.values(logNumbers).map(({path, key, label}) => ({path, label, value: logging[key]})),
+      ...Object.values(logText).map(({path, label, read}) => ({path, label, value: read(settings)})),
+      {path: 'syslog_family', label: 'Syslog address family', value: logging.syslogFamily},
+      {path: 'default_write_payload', label: 'Default payload capture', value: logging.defaultWritePayload},
+      {path: 'log_console', label: 'Console logging', value: logging.console},
+    ].map(({path, label, value}) => {
+      const current = this.presentedValue(`settings.${path}`, value);
+      return {path: `settings.${path}`, label, value: typeof current === 'boolean' ? Number(current) : current};
+    });
+    const match = query === 'logging' ? undefined : this.matchingSetting(fields, query);
+    return {
+      group: 'logging', name: match?.label ?? 'Logging and payloads', path: match?.path,
+      detail: match?.path ?? 'Log destinations, syslog, key logs, and payload filenames',
+      values: ['logging', 'payload', 'syslog', 'pcap quota', 'tls key log',
+        ...fields.flatMap(field => [field.path, field.label, field.value])],
+    };
   }
 
   /** Groups searchable system values by the administrator task that owns their editor. */
@@ -10055,25 +10063,7 @@ export class SmithproxyApp extends LitElement {
         values: workerFields.flatMap(field => [field.path, field.label, field.value]),
       },
       ...this.listenerSearchGroups(settings, query),
-      {
-        group: 'logging', name: 'Logging and payloads',
-        detail: 'Log destinations, syslog, key logs, and payload filenames',
-        values: [
-          'logging', 'payload', 'syslog', 'pcap quota', 'tls key log',
-          flag('default_write_payload', settings.logging.defaultWritePayload),
-          scalar('write_pcap_single_quota', settings.logging.pcapSingleQuota),
-          scalar('log_level', settings.logging.level), flag('log_console', settings.logging.console),
-          scalar('syslog_port', settings.logging.syslogPort),
-          scalar('syslog_facility', settings.logging.syslogFacility),
-          scalar('syslog_level', settings.logging.syslogLevel),
-          scalar('syslog_family', settings.logging.syslogFamily),
-          scalar('write_payload_dir', settings.logging.payloadDirectory),
-          scalar('log_file', settings.logging.file), scalar('sslkeylog_file', settings.logging.sslKeyFile),
-          scalar('syslog_server', settings.logging.syslogServer),
-          scalar('write_payload_file_prefix', settings.auxiliary.payloadFilePrefix),
-          scalar('write_payload_file_suffix', settings.auxiliary.payloadFileSuffix),
-        ],
-      },
+      this.loggingSearchGroup(settings, query),
       {
         group: 'administration', name: 'Local administration',
         detail: 'Authenticated SSH access and local administrator identity',
@@ -15044,8 +15034,7 @@ export class SmithproxyApp extends LitElement {
       path, disabled || !this.settingsPathAvailable(path),
     );
     const writeOnlyPaths: ReadonlyMap<string, string> = new Map([
-      ['payload-directory', 'settings.write_payload_dir'], ['log-file', 'settings.log_file'],
-      ['tls-key-log-file', 'settings.sslkeylog_file'], ['syslog-server', 'settings.syslog_server'],
+      ...Object.values(logText).map(({id, path}) => [id, `settings.${path}`] as const),
       ['certificates-path', 'settings.certs_path'],
       ['cli-ssh-address', 'settings.cli.ssh.address'],
       ['cli-ssh-bind-interface', 'settings.cli.ssh.bind_interface'],
@@ -15054,8 +15043,6 @@ export class SmithproxyApp extends LitElement {
       ['custom-certificate-fallback-directory', 'settings.custom_cert_fallback_dir'],
       ['ca-bundle-path', 'settings.ca_bundle_path'], ['ca-bundle-file', 'settings.ca_bundle_file'],
       ['admin-group', 'settings.admin.group'], ['messages-directory', 'settings.messages_dir'],
-      ['payload-prefix', 'settings.write_payload_file_prefix'],
-      ['payload-suffix', 'settings.write_payload_file_suffix'],
       ['web-rating-key', 'settings.web_rating.wot_key'],
       ['api-bind-address', 'settings.http_api.bind_address'],
       ['api-bind-interface', 'settings.http_api.bind_interface'],
@@ -15066,8 +15053,7 @@ export class SmithproxyApp extends LitElement {
       ['webhook-bind-interface', 'settings.webhook.bind_interface'],
     ]);
     const currentTextValues: ReadonlyMap<string, string> = new Map([
-      ['payload-directory', settings.logging.payloadDirectory], ['log-file', settings.logging.file],
-      ['tls-key-log-file', settings.logging.sslKeyFile], ['syslog-server', settings.logging.syslogServer],
+      ...Object.values(logText).map(({id, read}) => [id, read(settings)] as const),
       ['cli-ssh-address', settings.auxiliary.cliSshAddress],
       ['cli-ssh-bind-interface', settings.auxiliary.cliSshBindInterface],
       ['certificates-path', settings.auxiliary.certificatesPath],
@@ -15077,8 +15063,6 @@ export class SmithproxyApp extends LitElement {
       ['ca-bundle-path', settings.auxiliary.caBundlePath], ['ca-bundle-file', settings.auxiliary.caBundleFile],
       ['admin-group', settings.auxiliary.adminGroup],
       ['messages-directory', settings.auxiliary.messagesDirectory],
-      ['payload-prefix', settings.auxiliary.payloadFilePrefix],
-      ['payload-suffix', settings.auxiliary.payloadFileSuffix],
       ['web-rating-key', settings.auxiliary.webRatingKey],
       ['api-bind-address', settings.httpApi.bindAddress],
       ['api-bind-interface', settings.httpApi.bindInterface],
@@ -15101,7 +15085,7 @@ export class SmithproxyApp extends LitElement {
       <input id="settings-${id}" type="number" min=${String(minimum)} max=${String(maximum)}
         .value=${String(scalar(numericPaths.get(id)!, value))} .readOnly=${locked(numericPaths.get(id)!)} />
     `;
-    const administratorValueField = (id: string, label: string, _configured: boolean, sensitive = false) => {
+    const administratorValueField = (id: string, label: string, sensitive = false) => {
       const fieldLocked = locked(writeOnlyPaths.get(id)!);
       return html`
       <label data-setting=${writeOnlyPaths.get(id)} for="settings-write-${id}-value">${label}</label>
@@ -15112,6 +15096,9 @@ export class SmithproxyApp extends LitElement {
           placeholder="Empty" autocomplete="off" .readOnly=${fieldLocked} />
     `;
     };
+    const logNumber = ({id, label, key, max}: typeof logNumbers[keyof typeof logNumbers]) =>
+      numericField(id, label, settings.logging[key], 0, max);
+    const logString = ({id, label}: typeof logText[keyof typeof logText]) => administratorValueField(id, label);
     const missingGroups: string[] = [
       'cli', 'web_rating', 'admin', 'tuning', 'socks', 'http_connect', 'http_api', 'webhook',
     ].filter(group => !settings.presentGroups.includes(group as (typeof settings.presentGroups)[number]));
@@ -15259,30 +15246,26 @@ export class SmithproxyApp extends LitElement {
         </fieldset>
         <fieldset class="editor-group" data-settings-group="logging">
           <legend>Logging and payloads</legend>
-          <p>Controls operational logs, syslog delivery, and default payload retention.</p>
           <div class="form-grid">
-        ${booleanField('logging-default-payload', 'Default payload capture', settings.logging.defaultWritePayload)}
-        ${numericField(
-          'logging-pcap-quota', 'Single PCAP quota (MiB)',
-          settings.logging.pcapSingleQuota, 0, MAXIMUM_CAPTURE_QUOTA_MIB,
-        )}
-        ${numericField('logging-level', 'Log level', settings.logging.level, 0, 8)}
-        ${booleanField('logging-console', 'Console logging', settings.logging.console)}
-        ${numericField('logging-syslog-port', 'Syslog port', settings.logging.syslogPort, 0, 65535)}
-        ${numericField('logging-syslog-facility', 'Syslog facility', settings.logging.syslogFacility, 0, 32)}
-        ${numericField('logging-syslog-level', 'Syslog level', settings.logging.syslogLevel, 0, 8)}
-        <label for="settings-logging-syslog-family">Syslog address family</label>
-        <select id="settings-logging-syslog-family"
-          .value=${String(scalar('settings.syslog_family', settings.logging.syslogFamily))}
-          ?disabled=${locked('settings.syslog_family')}>
-          <option value="4">IPv4</option><option value="6">IPv6</option>
-        </select>
-        ${administratorValueField('payload-directory', 'Payload directory', settings.logging.payloadDirectoryConfigured)}
-        ${administratorValueField('log-file', 'Log file', settings.logging.fileConfigured)}
-        ${administratorValueField('tls-key-log-file', 'TLS key log file', settings.logging.sslKeyFileConfigured)}
-        ${administratorValueField('syslog-server', 'Syslog server', settings.logging.syslogServerConfigured)}
-        ${administratorValueField('payload-prefix', 'Payload filename prefix', settings.auxiliary.payloadFilePrefixConfigured)}
-        ${administratorValueField('payload-suffix', 'Payload filename suffix', settings.auxiliary.payloadFileSuffixConfigured)}
+            ${logNumber(logNumbers.level)}
+            ${booleanField('logging-console', 'Console logging', settings.logging.console)}
+            ${logString(logText.file)}
+            ${logString(logText.tlsFile)}
+            ${logString(logText.server)}
+            ${logNumber(logNumbers.port)}
+            <label data-setting="settings.syslog_family" for="settings-logging-syslog-family">Syslog address family</label>
+            <select id="settings-logging-syslog-family"
+              .value=${String(scalar('settings.syslog_family', settings.logging.syslogFamily))}
+              ?disabled=${locked('settings.syslog_family')}>
+              <option value="4">IPv4</option><option value="6">IPv6</option>
+            </select>
+            ${logNumber(logNumbers.facility)}
+            ${logNumber(logNumbers.severity)}
+            ${booleanField('logging-default-payload', 'Default payload capture', settings.logging.defaultWritePayload)}
+            ${logNumber(logNumbers.quota)}
+            ${logString(logText.directory)}
+            ${logString(logText.prefix)}
+            ${logString(logText.suffix)}
           </div>
         </fieldset>
         <fieldset class="editor-group" data-settings-group="administration">
@@ -15290,10 +15273,10 @@ export class SmithproxyApp extends LitElement {
           <p>Configures authenticated SSH CLI access and the local administrator identity.</p>
           <div class="form-grid">
         ${booleanField('aux-cli-ssh-enabled', 'SSH CLI', settings.auxiliary.cliSshEnabled)}
-        ${administratorValueField('cli-ssh-address', 'SSH listen address', true)}
+        ${administratorValueField('cli-ssh-address', 'SSH listen address')}
         ${numericField('aux-cli-ssh-port', 'SSH port', settings.auxiliary.cliSshPort, 1, 65535)}
-        ${administratorValueField('cli-ssh-bind-interface', 'SSH bind interface', settings.auxiliary.cliSshBindInterfaceConfigured)}
-        ${administratorValueField('admin-group', 'Administration group', settings.auxiliary.adminGroupConfigured)}
+        ${administratorValueField('cli-ssh-bind-interface', 'SSH bind interface')}
+        ${administratorValueField('admin-group', 'Administration group')}
           </div>
         </fieldset>
         <fieldset class="editor-group" data-settings-group="resolution">
@@ -15320,23 +15303,22 @@ export class SmithproxyApp extends LitElement {
           <legend>Certificate resources</legend>
           <p>Locates certificate stores, trust bundles, and certificate-transparency data.</p>
           <div class="form-grid">
-        ${administratorValueField('certificates-path', 'Certificates path', settings.auxiliary.certificatesPathConfigured)}
-        ${administratorValueField('certificate-password', 'Certificate password', settings.auxiliary.certificatePasswordConfigured, true)}
-        ${administratorValueField('certificate-transparency-log', 'Certificate transparency log file', settings.auxiliary.certificateTransparencyLogConfigured)}
+        ${administratorValueField('certificates-path', 'Certificates path')}
+        ${administratorValueField('certificate-password', 'Certificate password', true)}
+        ${administratorValueField('certificate-transparency-log', 'Certificate transparency log file')}
         ${administratorValueField(
           'custom-certificate-fallback-directory', 'Custom certificate fallback directory',
-          settings.auxiliary.customCertificateFallbackDirectoryConfigured,
         )}
-        ${administratorValueField('ca-bundle-path', 'CA bundle path', settings.auxiliary.caBundlePathConfigured)}
-        ${administratorValueField('ca-bundle-file', 'CA bundle file', settings.auxiliary.caBundleFileConfigured)}
+        ${administratorValueField('ca-bundle-path', 'CA bundle path')}
+        ${administratorValueField('ca-bundle-file', 'CA bundle file')}
           </div>
         </fieldset>
         <fieldset class="editor-group" data-settings-group="assets">
           <legend>Supporting resources</legend>
           <p>Configures optional message templates and external reputation data.</p>
           <div class="form-grid">
-        ${administratorValueField('messages-directory', 'Message assets', settings.auxiliary.messagesDirectoryConfigured)}
-        ${administratorValueField('web-rating-key', 'Web rating key', settings.auxiliary.webRatingKeyConfigured, true)}
+        ${administratorValueField('messages-directory', 'Message assets')}
+        ${administratorValueField('web-rating-key', 'Web rating key', true)}
           </div>
         </fieldset>
         <fieldset class="editor-group" data-settings-group="tuning">
@@ -15366,8 +15348,8 @@ export class SmithproxyApp extends LitElement {
         ${booleanField('api-loopback', 'API loopback only', settings.httpApi.loopbackOnly)}
         ${booleanField('api-pam', 'API PAM login', settings.httpApi.pamLogin)}
         ${booleanField('api-header', 'API header access', settings.httpApi.allowApiHeader)}
-        ${administratorValueField('api-bind-address', 'API bind address', settings.httpApi.bindAddressConfigured)}
-        ${administratorValueField('api-bind-interface', 'API bind interface', settings.httpApi.bindInterfaceConfigured)}
+        ${administratorValueField('api-bind-address', 'API bind address')}
+        ${administratorValueField('api-bind-interface', 'API bind interface')}
         <label>HTTP API keys</label>
         <div class="reference-list-editor" role="group" aria-label="HTTP API keys">
           <div class="reference-list-values">
@@ -15446,12 +15428,12 @@ export class SmithproxyApp extends LitElement {
         ${numericField('webhook-neighbor-tag-refresh-age', 'Neighbor tag refresh age (seconds)', settings.webhook.neighborTagRefreshAge, 0, 2147483647)}
         ${booleanField('webhook-task-debug', 'Webhook task diagnostics', settings.webhook.taskDebug)}
         ${booleanField('webhook-task-debug-dump', 'Webhook task dump diagnostics', settings.webhook.taskDebugDump)}
-        ${administratorValueField('webhook-url', 'Webhook URL', settings.webhook.urlConfigured)}
-        ${administratorValueField('webhook-sift-url', 'Sift URL', settings.webhook.siftUrlConfigured)}
-        ${administratorValueField('webhook-sift-tenant', 'Sift tenant ID', settings.webhook.siftTenantConfigured)}
-        ${administratorValueField('webhook-sift-instance', 'Sift instance ID', settings.webhook.siftInstanceConfigured)}
-        ${administratorValueField('webhook-host-id', 'Webhook host ID', settings.webhook.hostIdConfigured)}
-        ${administratorValueField('webhook-bind-interface', 'Webhook bind interface', settings.webhook.bindInterfaceConfigured)}
+        ${administratorValueField('webhook-url', 'Webhook URL')}
+        ${administratorValueField('webhook-sift-url', 'Sift URL')}
+        ${administratorValueField('webhook-sift-tenant', 'Sift tenant ID')}
+        ${administratorValueField('webhook-sift-instance', 'Sift instance ID')}
+        ${administratorValueField('webhook-host-id', 'Webhook host ID')}
+        ${administratorValueField('webhook-bind-interface', 'Webhook bind interface')}
           </div>
         </fieldset>
         ${this.snapshot?.debug ? html`
