@@ -1464,7 +1464,7 @@ function validArchiveEntryPath(path: string): boolean {
     !path.split('/').some(part => part.length === 0 || part === '.' || part === '..');
 }
 
-function managedArchiveResourcePath(path: string): boolean {
+export function managedArchiveResourcePath(path: string): boolean {
   return validArchiveEntryPath(path) && (path === 'gui.cfg' || ['pki/', 'templates/', 'commands/']
     .some(prefix => path.startsWith(prefix) && path.length > prefix.length));
 }

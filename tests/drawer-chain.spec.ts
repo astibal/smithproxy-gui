@@ -8473,6 +8473,63 @@ test('distinguishes an unavailable GUI service configuration from an absent file
   await expect(gui).not.toContainText('started from this saved GUI configuration');
 });
 
+test('writes the selected startup resource and clears the file only after success', async ({page}) => {
+  const revision = `sha256:${'2'.repeat(64)}`;
+  await mockSystemApi(page, {
+    smithproxy: 'ready', configSaveReady: true,
+    configRevision: revision, savedConfigRevision: revision,
+  }, true);
+  const target = 'templates/maintenance.html';
+  const writes: string[] = [];
+  await page.route('**/api/v1/config/archive', route => route.fulfill({json: {
+    state: 'ready', content_hash: revision,
+    resources: [{path: target, size: 15, executable: false}],
+  }}));
+  await page.route('**/api/v1/config/archive/resource/write?*', route => {
+    const request = route.request();
+    expect(new URL(request.url()).searchParams.get('path')).toBe(target);
+    expect(request.headers()['x-smithproxy-executable']).toBe('false');
+    writes.push(request.postDataBuffer()!.toString());
+    if (writes.length === 1) return route.fulfill({status: 503, json: {error: 'Unavailable'}});
+    return route.fulfill({json: {state: 'written', restart_required: true, content_hash: revision}});
+  });
+  await page.setViewportSize({width: 390, height: 800});
+  await page.goto('/');
+  await page.getByRole('button', {name: 'System', exact: true}).click();
+  await page.getByRole('button', {name: 'Startup & backups'}).click();
+  const card = page.getByRole('article').filter({has: page.getByRole('heading', {name: 'Managed resources'})});
+  await card.getByText('Add or replace resource', {exact: true}).click();
+  const path = card.getByLabel('Managed resource path');
+  const picker = card.getByLabel('Managed resource file');
+  const file = (name: string) => ({name, mimeType: 'text/html', buffer: Buffer.from(name)});
+  await picker.setInputFiles(file('first.html'));
+  await path.fill('other/notice.html');
+  await expect(path).toHaveAttribute('aria-invalid', 'true');
+  await expect(card.getByRole('button', {name: 'Add resource'})).toBeDisabled();
+  await path.fill('templates/new.html');
+  await expect(card.getByRole('button', {name: 'Add resource'})).toBeEnabled();
+  await path.fill(target);
+  const replace = card.getByRole('button', {name: 'Replace resource', exact: true});
+  await picker.evaluate(element => {
+    const selected = (element as HTMLInputElement).files!.item(0)!;
+    selected.arrayBuffer = async () => { throw new Error('Local file unavailable'); };
+  });
+  await replace.click();
+  await expect(card.getByRole('alert')).toContainText('Local file unavailable');
+  expect(writes).toEqual([]);
+
+  await picker.setInputFiles(file('second.html'));
+  await replace.click();
+  await expect(card.getByRole('alert')).toContainText('503');
+  await expect(picker).toHaveValue(/second.html$/);
+  await expect(path).toHaveValue(target);
+  await replace.click();
+  await expect(card.getByRole('status')).toContainText(target + ' saved');
+  await expect(picker).toHaveValue('');
+  await expect(path).toHaveValue('');
+  expect(writes).toEqual(['second.html', 'second.html']);
+});
+
 test('clears and revalidates the same startup backup without retaining consent', async ({page}) => {
   const revision = `sha256:${'2'.repeat(64)}`;
   await mockSystemApi(page, {

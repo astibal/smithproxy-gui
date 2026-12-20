@@ -631,8 +631,8 @@ export const smithproxyAppStyles = css`
   .system-grid[data-view='integrations'] > [data-system-section~='integrations'],
   .system-grid[data-view='operations'] > [data-system-section~='operations'] { display: block; }
   .archive-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 16px; }
-  .archive-actions a.secondary { color: var(--app-text); text-decoration: none; }
-  .archive-actions a.secondary:hover { text-decoration: underline; }
+  :is(.archive-actions, .archive-resource-actions) a.secondary { color: var(--app-text); text-decoration: none; }
+  :is(.archive-actions, .archive-resource-actions) a.secondary:hover { text-decoration: underline; }
   .backup-picker { display: grid; gap: 5px; min-width: 0; max-width: 100%; }
   .archive-actions input[type='file'] { max-width: 100%; min-width: min(100%, 280px); color: var(--app-muted); }
   .archive-confirm { display: flex; gap: 8px; align-items: start; margin-top: 14px; color: var(--app-muted); }
@@ -645,6 +645,12 @@ export const smithproxyAppStyles = css`
   .archive-resource-actions { display: flex; gap: 6px; }
   .archive-resource-actions .secondary, .archive-resource-actions .danger { padding: 4px 8px; }
   .archive-resource-editor { display: grid; grid-template-columns: minmax(190px, 1fr) minmax(220px, 1fr) auto; gap: 8px; align-items: center; margin-top: 14px; }
+  .archive-resource-editor:not(.gui-config-editor) { align-items: end; }
+  .archive-resource-editor:not(.gui-config-editor) label { display: grid; min-width: 0; gap: 5px; }
+  .archive-resource-editor:not(.gui-config-editor) input { width: 100%; min-width: 0; }
+  .archive-resource-editor:not(.gui-config-editor) input[type=text] {
+    background: var(--app-input); color: var(--app-text); padding: 8px; border: 1px solid var(--app-border);
+  }
   .gui-config-editor { grid-template-columns: repeat(2, minmax(240px, 1fr)); align-items: end; }
   .gui-config-editor label { display: grid; gap: 6px; min-width: 0; }
   .gui-config-editor input { width: 100%; min-width: 0; }

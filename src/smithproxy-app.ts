@@ -43,6 +43,7 @@ import type {
 } from './api/models';
 import {
   SystemClient,
+  managedArchiveResourcePath,
   type ArchiveInventory,
   type AdministratorInventory,
   type AdministratorRecord,
@@ -591,6 +592,8 @@ export class SmithproxyApp extends LitElement {
   @state() private archiveSelectionError: string | undefined;
   @state() private archiveError: string | undefined;
   @state() private archiveResourcePath = '';
+  @state() private archiveResourceFile: File | undefined;
+  @state() private archiveResourceNotice: string | undefined;
   @state() private archiveResourceExecutable = false;
   @state() private archiveResourceDeleteArmed: string | undefined;
   @state() private guiConfiguration: GuiConfiguration | undefined;
@@ -641,7 +644,6 @@ export class SmithproxyApp extends LitElement {
   private readonly authorityCreatePrefills = new Map<string, AuthorityCreatePrefill>();
   private readonly signatureCreatePrefills = new Map<string, SignatureCreatePrefill>();
   private archivePayload: ArrayBuffer | undefined;
-  private archiveResourcePayload: ArrayBuffer | undefined;
   private pendingReturnFocus: HTMLElement | undefined;
   private searchReturnSection = 'Dashboard';
   private managementApiAvailable = false;
@@ -1208,11 +1210,10 @@ export class SmithproxyApp extends LitElement {
     this.archiveInventory = undefined;
     this.resetArchiveSelection();
     this.archiveRestore = undefined;
-    this.archiveResourcePayload = undefined;
+    this.clearResourceEditor();
+    this.archiveResourceNotice = undefined;
     this.archiveOperation = undefined;
     this.archiveError = undefined;
-    this.archiveResourcePath = '';
-    this.archiveResourceExecutable = false;
     this.archiveResourceDeleteArmed = undefined;
     this.guiConfiguration = undefined;
     this.guiConfigurationDraft = undefined;
@@ -1588,6 +1589,7 @@ export class SmithproxyApp extends LitElement {
     } catch (error) {
       if (!this.configurationAccessIsCurrent(accessEpoch)) return;
       this.archiveInventory = undefined;
+      this.archiveResourceFile = undefined;
       this.archiveError = error instanceof Error
         ? error.message : 'Configuration archive inventory is unavailable.';
     } finally {
@@ -2160,37 +2162,39 @@ export class SmithproxyApp extends LitElement {
     if (restored) await this.loadArchiveInventory();
   }
 
-  private async selectArchiveResource(event: Event): Promise<void> {
-    const input = event.currentTarget;
-    if (!(input instanceof HTMLInputElement)) return;
-    const file = input.files?.item(0);
-    const accessEpoch = this.configurationAccessEpoch;
-    const payload = file ? await file.arrayBuffer() : undefined;
-    if (!this.configurationAccessIsCurrent(accessEpoch)) return;
-    this.archiveResourcePayload = payload;
-    this.archiveError = undefined;
+  private clearResourceEditor(): void {
+    this.archiveResourceFile = undefined;
+    this.archiveResourcePath = '';
+    this.archiveResourceExecutable = false;
+    const picker = this.renderRoot?.querySelector<HTMLInputElement>('#resource-picker');
+    if (picker) picker.value = '';
   }
 
   private async writeArchiveResource(): Promise<void> {
     const revision = this.snapshot?.revision;
     const archiveHash = this.archiveInventory?.contentHash;
-    if (!this.systemClient || !this.configSaveAvailable || !this.archiveResourcePayload ||
-        !revision || !archiveHash || this.archiveBusy) return;
+    const path = this.archiveResourcePath.trim();
+    const executable = this.archiveResourceExecutable;
+    const file = this.archiveResourceFile;
+    const picker = this.renderRoot.querySelector<HTMLInputElement>('#resource-picker');
+    if (!this.systemClient || !this.configSaveAvailable || !file || file !== picker?.files?.item(0) ||
+        !managedArchiveResourcePath(path) || !revision || !archiveHash || this.archiveBusy) return;
+
     this.archiveOperation = 'write';
+    this.archiveResourceDeleteArmed = undefined;
+    this.archiveResourceNotice = undefined;
     this.archiveError = undefined;
     const accessEpoch = this.configurationAccessEpoch;
     try {
-      await this.systemClient.writeArchiveResource(
-        this.archiveResourcePath.trim(),
-        this.archiveResourcePayload,
-        revision,
-        archiveHash,
-        this.archiveResourceExecutable,
-      );
+      // Read only the file selected at submission. An earlier selection cannot finish later.
+      const payload = await file.arrayBuffer();
       if (!this.configurationAccessIsCurrent(accessEpoch)) return;
-      this.archiveResourcePayload = undefined;
-      this.archiveResourcePath = '';
-      this.archiveResourceExecutable = false;
+
+      await this.systemClient.writeArchiveResource(path, payload, revision, archiveHash, executable);
+      if (!this.configurationAccessIsCurrent(accessEpoch)) return;
+
+      this.clearResourceEditor();
+      this.archiveResourceNotice = `${path} saved. Restart Smithproxy to activate the change.`;
     } catch (error) {
       if (!this.configurationAccessIsCurrent(accessEpoch)) return;
       this.archiveError = error instanceof Error
@@ -2211,6 +2215,7 @@ export class SmithproxyApp extends LitElement {
       this.archiveResourceDeleteArmed = path;
       return;
     }
+    this.archiveResourceNotice = undefined;
     this.archiveOperation = 'delete';
     this.archiveError = undefined;
     const accessEpoch = this.configurationAccessEpoch;
@@ -12625,6 +12630,12 @@ export class SmithproxyApp extends LitElement {
       !this.archiveRestore && Boolean(this.snapshot?.revision);
     const selectedArchiveEntries = this.archiveValidation?.entries ?? [];
     const managedResources = this.archiveInventory?.resources ?? [];
+    const storedBytes = managedResources.reduce((total, entry) => total + entry.size, 0);
+    const resourcePath = this.archiveResourcePath.trim();
+    const validResourcePath = managedArchiveResourcePath(resourcePath);
+    const replacesResource = validResourcePath && managedResources.some(entry => entry.path === resourcePath);
+    const canWriteResource = validResourcePath && this.archiveResourceFile && this.configSaveAvailable &&
+      this.snapshot?.revision && !this.archiveBusy;
     // A system page reports only drafts belonging to the task shown on that page.
     // Trust and signature drafts live exclusively in their dedicated object views.
     const pendingGroups = pendingSettingsGroups(this.workspaceDraft?.changes ?? []);
@@ -12690,8 +12701,8 @@ export class SmithproxyApp extends LitElement {
               ` : nothing}
             </header>
             <dl>
-              <dt>Current backup</dt><dd title=${this.archiveInventory?.contentHash ?? ''}>
-                ${this.archiveInventory ? `${this.archiveInventory.resources.length} managed resources` : 'Inventory unavailable'}
+              <dt>Current SHA-256</dt><dd title=${this.archiveInventory?.contentHash ?? ''}>
+                ${this.archiveInventory ? `${this.archiveInventory.contentHash.slice(0, 22)}…` : 'Inventory unavailable'}
               </dd>
               ${this.archiveFileName ? html`
                 <dt>Selected file</dt><dd>${this.archiveFileName}</dd>
@@ -12700,7 +12711,7 @@ export class SmithproxyApp extends LitElement {
                 <dt>Format</dt><dd>CFtar v${this.archiveValidation.formatVersion} ·
                   ${selectedArchiveEntries.length} ${selectedArchiveEntries.length === 1 ? 'entry' : 'entries'}</dd>
                 <dt>Archive size</dt><dd>${this.formatBytes(this.archiveValidation.archiveSize)}</dd>
-                <dt>Content SHA-256</dt><dd title=${this.archiveValidation.contentHash}>
+                <dt>Selected SHA-256</dt><dd title=${this.archiveValidation.contentHash}>
                   ${this.archiveValidation.contentHash.slice(0, 22)}…
                 </dd>
               ` : nothing}
@@ -12755,29 +12766,20 @@ export class SmithproxyApp extends LitElement {
             ${this.archiveRestore ? html`<div class="metrics-message warning" role="status">
               Archive restored at revision ${this.archiveRestore.revision}. Restart Smithproxy to activate it.
             </div>` : nothing}
-            ${this.archiveError ? html`<div class="metrics-message danger" role="alert">${this.archiveError}</div>` : nothing}
           </article>
           <article class="domain-card job-card" data-system-section="configuration">
             <header>
-              <div><h3>Managed resources</h3><p>Certificates, templates, and commands stored with startup configuration</p></div>
-              <span class="runtime-state ${this.archiveInventory ? 'success' : 'warning'}">
-                ● ${this.archiveInventory ? 'Ready' : 'Not loaded'}
-              </span>
-            </header>
-            <dl>
-              <dt>Resources</dt><dd>${this.archiveInventory
-                ? managedResources.length.toLocaleString() : 'Inventory unavailable'}</dd>
-              <dt>Stored size</dt><dd>${this.archiveInventory
-                ? this.formatBytes(managedResources.reduce((total, entry) => total + entry.size, 0)) : 'Unavailable'}</dd>
-              <dt>Activation</dt><dd>Changes take effect after restart</dd>
-            </dl>
-            <div class="archive-actions">
+              <div><h3>Managed resources</h3>
+                <p>Changes to startup files take effect after restart.</p>
+              </div>
               <button class="secondary" type="button" ?disabled=${this.archiveBusy}
                 @click=${() => { void this.loadArchiveInventory(); }}>
                 ${this.archiveOperation === 'inventory' ? 'Loading…' : 'Refresh resources'}
               </button>
-            </div>
+            </header>
             ${managedResources.length > 0 ? html`
+              <p class="metric-note">${managedResources.length.toLocaleString()}
+                ${managedResources.length === 1 ? 'file' : 'files'} · ${this.formatBytes(storedBytes)}</p>
               <div class="archive-resources" aria-label="Managed startup resources">
                 ${managedResources.map(entry => html`<div class="archive-resource">
                   <code>${entry.path}</code><span>${this.formatBytes(entry.size)}${entry.executable ? ' · executable' : ''}</span>
@@ -12797,35 +12799,50 @@ export class SmithproxyApp extends LitElement {
             ${this.archiveInventory ? html`
               <details class="diagnostic-section">
                 <summary>
-                  <div><h4>Add or replace resource</h4><p>Advanced startup configuration maintenance</p></div>
-                  <span class="runtime-state warning">Restart required</span>
+                  <div><h4>Add or replace resource</h4></div>
                 </summary>
                 <div class="diagnostic-content">
                   <div class="archive-resource-editor">
-                    <input type="text" maxlength="1024" placeholder="templates/replacement/notice.html"
-                      aria-label="Managed resource path" .value=${this.archiveResourcePath}
-                      @input=${(event: Event) => {
-                        const input = event.currentTarget;
-                        if (input instanceof HTMLInputElement) this.archiveResourcePath = input.value;
-                      }}>
-                    <input type="file" ?disabled=${this.archiveBusy}
-                      aria-label="Managed resource file"
-                      @change=${(event: Event) => { void this.selectArchiveResource(event); }}>
-                    <button class="primary" type="button"
-                      ?disabled=${this.archiveBusy || !this.configSaveAvailable || !this.archiveResourcePayload || !this.archiveResourcePath.trim() || !this.snapshot?.revision}
-                      @click=${() => { void this.writeArchiveResource(); }}>Add or replace resource</button>
+                    <label>Managed resource path
+                      <input type="text" maxlength="1024" placeholder="templates/notice.html"
+                        ?disabled=${this.archiveBusy} .value=${this.archiveResourcePath}
+                        aria-invalid=${resourcePath && !validResourcePath ? 'true' : 'false'}
+                        aria-describedby="resource-path-help"
+                        @input=${(event: Event) => {
+                          this.archiveResourceNotice = undefined;
+                          this.archiveResourcePath = (event.currentTarget as HTMLInputElement).value;
+                        }}>
+                    </label>
+                    <label>Managed resource file
+                      <input id="resource-picker" type="file" ?disabled=${this.archiveBusy}
+                        @change=${(event: Event) => {
+                          const picker = event.currentTarget as HTMLInputElement;
+                          this.archiveResourceNotice = undefined;
+                          this.archiveResourceFile = picker.files?.item(0) ?? undefined;
+                        }}>
+                    </label>
+                    <button class="primary" type="button" ?disabled=${!canWriteResource}
+                      @click=${() => { void this.writeArchiveResource(); }}>
+                      ${this.archiveOperation === 'write' ? 'Saving…' : replacesResource ? 'Replace resource' : 'Add resource'}
+                    </button>
                   </div>
+                  ${resourcePath && !validResourcePath ? html`
+                    <p class="runtime-state danger" role="alert">Use a managed path without empty, . or .. segments.</p>
+                  ` : nothing}
                   <label class="archive-confirm">
-                    <input type="checkbox" .checked=${this.archiveResourceExecutable}
+                    <input type="checkbox" ?disabled=${this.archiveBusy} .checked=${this.archiveResourceExecutable}
                       @change=${(event: Event) => {
-                        const input = event.currentTarget;
-                        if (input instanceof HTMLInputElement) this.archiveResourceExecutable = input.checked;
+                        this.archiveResourceExecutable = (event.currentTarget as HTMLInputElement).checked;
                       }}>
-                    <span>Preserve this resource as executable. Stored files are never executed by the archive layer itself.</span>
+                    <span>Store this resource as executable</span>
                   </label>
-                  <p>Managed paths are <code>gui.cfg</code> or begin with <code>pki/</code>, <code>templates/</code>, or <code>commands/</code>. Resource changes replace only the saved startup archive. Prefer the typed GUI service editor for <code>gui.cfg</code>.</p>
+                  <p id="resource-path-help">Managed paths are <code>gui.cfg</code> or begin with <code>pki/</code>, <code>templates/</code>, or <code>commands/</code>. Resource changes replace only the saved startup archive. Prefer the typed GUI service editor for <code>gui.cfg</code>.</p>
                 </div>
               </details>
+            ` : nothing}
+            ${this.archiveError ? html`<div class="metrics-message danger" role="alert">${this.archiveError}</div>` : nothing}
+            ${this.archiveResourceNotice ? html`
+              <div class="metrics-message success" role="status">${this.archiveResourceNotice}</div>
             ` : nothing}
           </article>
           ${this.renderGuiConfigurationCard()}
