@@ -12301,6 +12301,40 @@ test('suggests the same draft roles in new and existing policies without changin
   }
 });
 
+test('opens matching interface rules by draft priority when roles repeat', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 720});
+  await mockSystemApi(page, {
+    smithproxy: 'ready', secondInterfaceRole: true,
+    initialStructuralOperations: [
+      {op: 'create', local_id: 'edge', client_id: 'edge', collection: 'settings.interfaces',
+        position: {first: true}, fields: {description: 'Backup', match_type: 'if_name', match: 'wan1', role: 'Outside'}},
+    ],
+  }, true);
+  await page.goto('/');
+  await expect(page.getByText('Config: Ready')).toBeAttached();
+  const search = page.getByRole('searchbox', {name: 'Search', exact: true});
+  await search.fill('outside');
+  const results = page.getByRole('group', {name: 'Search results'});
+  const rules = results.getByRole('button').filter({hasText: 'Interface roles'});
+  await expect(rules).toHaveCount(2);
+  await expect(rules.first()).toContainText('Rule 1 · if_name wan1 → Outside · Backup');
+  await expect(rules.first().locator('.pending-badge')).toHaveText('Pending');
+  await expect(rules.last()).toContainText('Rule 3 · if_name wan0 → Outside · WAN');
+  await expect(rules.last().locator('.pending-badge')).toHaveCount(0);
+  const editor = page.getByRole('dialog', {name: 'Edit System settings'});
+  for (const [result, index] of [[rules.last(), 2], [rules.first(), 0]] as const) {
+    await result.click();
+    const role = editor.getByLabel('Assigned role', {exact: true}).nth(index);
+    await expect(role).toHaveValue('Outside');
+    await expect(role).toBeInViewport({ratio: 1});
+    await page.keyboard.press('Escape');
+    await expect(result).toBeFocused();
+  }
+  await search.fill('wan0');
+  await expect(rules).toHaveCount(1);
+  await expect(rules).toContainText('Rule 3');
+});
+
 test('finds interface roles in staged selectors and new policies by direction', async ({page}) => {
   await mockSystemApi(page, {
     smithproxy: 'ready', structuralDraftsReady: true, commitReady: true,

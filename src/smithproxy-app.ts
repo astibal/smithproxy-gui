@@ -10194,6 +10194,34 @@ export class SmithproxyApp extends LitElement {
     };
   }
 
+  private interfaceSearchGroups(query: string): SettingsSearchGroup[] {
+    const matches: SettingsSearchGroup[] = [];
+    this.interfaceRoleRows().forEach((row, index) => {
+      const rule = this.interfaceRoleValues(row);
+      const values = [rule.description, rule.matchType, rule.match, rule.role];
+      if (!this.searchMatches(values, query)) return;
+
+      // Display the preview priority but navigate by stable rule identity.
+      const pending = row.kind === 'create' || rule.description !== row.item.description ||
+        rule.matchType !== row.item.matchType || rule.match !== row.item.match || rule.role !== row.item.role ||
+        this.workspaceDraft?.structuralOperations.some(operation =>
+          operation.collection === 'settings.interfaces' && operation.op === 'move' && operation.entityId === row.id);
+      const selector = [rule.matchType, rule.match].filter(Boolean).join(' ') || 'Incomplete';
+      const detail = [`Rule ${index + 1}`, `${selector} → ${rule.role || 'Unassigned'}`, rule.description]
+        .filter(Boolean).join(' · ');
+      matches.push({
+        group: 'interfaces', name: 'Interface roles', path: this.interfaceRoleDestination(row),
+        detail, pending, values,
+      });
+    });
+    if (matches.length) return matches;
+    return [{
+      group: 'interfaces', name: 'Interface roles',
+      detail: 'Ordered interface name and address classification',
+      values: ['interface', 'role', 'inside', 'outside'],
+    }];
+  }
+
   /** Groups searchable system values by the administrator task that owns their editor. */
   private systemSearchGroups(
     settings: SystemSettings, debug: DebugSettings | null, query: string,
@@ -10214,14 +10242,7 @@ export class SmithproxyApp extends LitElement {
     const tuningMatch = this.matchingSetting(tuningFields, query);
     const workerMatch = this.matchingSetting(workerFields, query);
     const groups: SettingsSearchGroup[] = [
-      {
-        group: 'interfaces', name: 'Interface roles',
-        detail: 'Ordered interface name and address classification',
-        values: ['interface', 'role', 'inside', 'outside', ...this.interfaceRoleRows().flatMap(row => {
-          const rule = this.interfaceRoleValues(row);
-          return [rule.description, rule.matchType, rule.match, rule.role];
-        })],
-      },
+      ...this.interfaceSearchGroups(query),
       {
         group: 'traffic', name: 'Traffic admission', path: trafficMatch?.path,
         pending: trafficMatch?.pending,
