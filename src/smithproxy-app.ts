@@ -170,7 +170,12 @@ type ObjectUsageFilter = 'all' | 'used' | 'unused';
 type SettingsResolutionList = 'nameservers' | 'udp-quick-ports';
 type NetworkingList = 'interfaces' | 'tcp-ports' | 'tls-ports' | 'udp-ports' |
   'dtls-ports' | 'drop-udp-ports' | 'redirect-exempt-uids' | 'tenant-ranges';
-const unfinishedRoleMessage = 'Use Add interface role or clear the new rule before saving settings.';
+const newRuleActions = {settings: 'Add interface role', networking: 'Add bypass rule'} as const;
+type RuleEditor = keyof typeof newRuleActions;
+
+function unfinishedRuleMessage(kind: RuleEditor): string {
+  return `Use ${newRuleActions[kind]} or clear the new rule before saving settings.`;
+}
 
 type SettingsDestination = {group: SettingsGroup; path?: string | undefined};
 type SettingsSearchGroup = SettingsDestination & {
@@ -4782,7 +4787,7 @@ export class SmithproxyApp extends LitElement {
 
   // Keep the discard confirmation for an unfinished role without treating a
   // successful Add as a save of unrelated settings in the same drawer.
-  private roleOnlyEdit: WeakRef<HTMLElement> | undefined;
+  private newRuleOnlyEdit: WeakRef<HTMLElement> | undefined;
 
   private markDrawerDirty(entry: DrawerEntry, event: Event): void {
     if (!this.drawerEditing(entry)) return;
@@ -4796,9 +4801,9 @@ export class SmithproxyApp extends LitElement {
       return;
     }
     const key = this.drawerKey(entry);
-    if (entry.kind === 'settings') {
-      const form = target.closest<HTMLElement>('[data-new-role]');
-      if (!form || !this.dirtyDrawerKeys.has(key)) this.roleOnlyEdit = form ? new WeakRef(form) : undefined;
+    if (entry.kind === 'settings' || entry.kind === 'networking') {
+      const form = target.closest<HTMLElement>('[data-new-rule]');
+      if (!form || !this.dirtyDrawerKeys.has(key)) this.newRuleOnlyEdit = form ? new WeakRef(form) : undefined;
     }
     if (this.draftRemovalArmedKey === key) this.draftRemovalArmedKey = undefined;
     if (this.structuralDeleteArmedKey === key) this.structuralDeleteArmedKey = undefined;
@@ -6250,7 +6255,9 @@ export class SmithproxyApp extends LitElement {
       return;
     }
     if (!this.draftAvailable || !this.draftClient || this.draftCommitting) return;
-    if (entry.kind === 'settings' && this.hasUnfinishedInterfaceRole()) return;
+    const {kind} = entry;
+    const editingRules = kind === 'settings' || kind === 'networking';
+    if (editingRules && this.hasUnfinishedRule(kind)) return;
     const proposedChanges = this.draftChanges(entry);
     if (!proposedChanges) return;
     const changes = this.writableDraftChanges(proposedChanges);
@@ -7813,7 +7820,7 @@ export class SmithproxyApp extends LitElement {
   }
 
   private markSettingsListDirty(): void {
-    this.roleOnlyEdit = undefined;
+    this.newRuleOnlyEdit = undefined;
     const key = this.drawerKey({kind: 'settings', id: 'settings'});
     if (!this.dirtyDrawerKeys.has(key)) {
       this.dirtyDrawerKeys = new Set(this.dirtyDrawerKeys).add(key);
@@ -7904,6 +7911,7 @@ export class SmithproxyApp extends LitElement {
 
   /** Marks repeatable Networkd fields dirty after a structural row change. */
   private markNetworkingListsDirty(): void {
+    this.newRuleOnlyEdit = undefined;
     const key = this.drawerKey({kind: 'networking', id: 'networking'});
     if (!this.dirtyDrawerKeys.has(key)) this.dirtyDrawerKeys = new Set(this.dirtyDrawerKeys).add(key);
   }
@@ -8221,14 +8229,14 @@ export class SmithproxyApp extends LitElement {
   }
 
   // The settings save only writes existing fields. New rules are staged separately.
-  private hasUnfinishedInterfaceRole(): boolean {
-    const form = this.renderRoot.querySelector<HTMLElement>('[data-new-role]');
-    if (this.drawerError === unfinishedRoleMessage) this.drawerError = undefined;
+  private hasUnfinishedRule(kind: RuleEditor): boolean {
+    const form = this.renderRoot.querySelector<HTMLElement>(`[data-new-rule=${kind}]`);
+    if (this.drawerError === unfinishedRuleMessage(kind)) this.drawerError = undefined;
     if (!form) return false;
     const fields = Array.from(form.querySelectorAll('input'));
-    if (!fields.some(input => input.value.trim())) return false;
+    if (!fields.some(input => input.value.trim() !== input.defaultValue)) return false;
 
-    this.drawerError = unfinishedRoleMessage;
+    this.drawerError = unfinishedRuleMessage(kind);
     const missing = fields.find(input => input.required && !input.value.trim());
     const target = missing ?? form.querySelector('button');
     target?.focus({preventScroll: true});
@@ -8236,26 +8244,58 @@ export class SmithproxyApp extends LitElement {
     return true;
   }
 
-  private clearNewInterfaceRole(form: HTMLElement): void {
-    for (const input of form.querySelectorAll('input')) input.value = '';
+  private clearNewRule(form: HTMLElement, kind: RuleEditor): void {
+    for (const input of form.querySelectorAll('input')) input.value = input.defaultValue;
     const type = form.querySelector('select');
     if (type) type.selectedIndex = 0;
-    if (this.drawerError === unfinishedRoleMessage) this.drawerError = undefined;
-    if (this.roleOnlyEdit?.deref() !== form) return;
+    if (this.drawerError === unfinishedRuleMessage(kind)) this.drawerError = undefined;
+    if (this.newRuleOnlyEdit?.deref() !== form) return;
 
     const dirty = new Set(this.dirtyDrawerKeys);
-    dirty.delete(this.drawerKey({kind: 'settings', id: 'settings'}));
+    dirty.delete(this.drawerKey({kind, id: kind}));
     this.dirtyDrawerKeys = dirty;
-    this.roleOnlyEdit = undefined;
+    this.newRuleOnlyEdit = undefined;
   }
 
-  private async createInterfaceRole(button: HTMLButtonElement): Promise<void> {
+  private renderNewRuleActions(kind: RuleEditor) {
+    const busy = this.draftSaving || this.draftCommitting;
+    return html`<span></span><span class="inline-actions">
+      <button class="secondary" type="button" ?disabled=${busy}
+        @click=${(event: MouseEvent) => this.submitNewRule(kind, event.currentTarget as HTMLButtonElement)}>
+        ${newRuleActions[kind]}
+      </button>
+      <button class="secondary" type="button" ?disabled=${busy}
+        @click=${(event: MouseEvent) => {
+          const form = (event.currentTarget as HTMLElement).closest<HTMLElement>('[data-new-rule]');
+          if (form) this.clearNewRule(form, kind);
+        }}>Clear new rule</button>
+    </span>`;
+  }
+
+  private async submitNewRule(kind: RuleEditor, button: HTMLButtonElement): Promise<void> {
+    if (this.drawerError === unfinishedRuleMessage(kind)) this.drawerError = undefined;
+    const form = button.closest<HTMLElement>('[data-new-rule]');
+    if (!form) return;
+    // Keep edits made while the server was staging this specific rule.
+    const fields = Array.from(form.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select'));
+    const submitted = fields.map(field => field.value);
+    const clearSubmitted = () => {
+      const unchanged = fields.every((field, index) => field.value === submitted[index]);
+      if (form.isConnected && unchanged) this.clearNewRule(form, kind);
+    };
+    if (kind === 'settings') await this.createInterfaceRole(clearSubmitted);
+    if (kind === 'networking') await this.createNetworkingBypass(clearSubmitted);
+    await this.updateComplete;
+    // A disabled submit button loses keyboard focus while the request is in flight.
+    if (button.isConnected && document.activeElement === document.body) button.focus();
+  }
+
+  private async createInterfaceRole(onStaged: () => void): Promise<void> {
     if (!this.draftClient || !this.collectionTransactionsAvailable('settings.interfaces') ||
         this.draftSaving || this.draftCommitting) return;
     const input = (field: string) => this.renderRoot.querySelector<HTMLInputElement>(
       `#settings-new-interface-role-${field}`,
     );
-    if (this.drawerError === unfinishedRoleMessage) this.drawerError = undefined;
     const note = input('description');
     const selector = input('match');
     const assignment = input('role');
@@ -8283,11 +8323,7 @@ export class SmithproxyApp extends LitElement {
         fields: {description, match_type: matchType, match, role},
       });
       if (!this.draftAccessIsCurrent(accessEpoch)) return;
-      // Preserve any edits made while the server was staging this rule.
-      const unchanged = type.value === matchType && note.value.trim() === description &&
-        selector.value.trim() === match && assignment.value.trim() === role;
-      const form = button.closest<HTMLElement>('[data-new-role]');
-      if (unchanged && form?.isConnected) this.clearNewInterfaceRole(form);
+      onStaged();
       this.applyDraft(draft);
       await this.loadDraftPreflight();
     } catch (error) {
@@ -8295,12 +8331,7 @@ export class SmithproxyApp extends LitElement {
       this.draftError = error instanceof Error ? error.message : 'The interface role could not be staged.';
       await this.loadDraft();
     } finally {
-      if (accessEpoch === this.configurationAccessEpoch) {
-        this.draftSaving = false;
-        await this.updateComplete;
-        // A disabled submit button loses keyboard focus while the request is in flight.
-        if (button.isConnected && document.activeElement === document.body) button.focus();
-      }
+      if (accessEpoch === this.configurationAccessEpoch) this.draftSaving = false;
     }
   }
 
@@ -8403,7 +8434,7 @@ export class SmithproxyApp extends LitElement {
   }
 
   /** Stages a new ordered Networkd bypass rule. */
-  private async createNetworkingBypass(): Promise<void> {
+  private async createNetworkingBypass(onStaged: () => void): Promise<void> {
     if (!this.draftClient || !this.collectionTransactionsAvailable('networking.bypass') ||
         this.draftSaving || this.draftCommitting) return;
     const input = (field: string) => this.renderRoot.querySelector<HTMLInputElement>(
@@ -8423,6 +8454,7 @@ export class SmithproxyApp extends LitElement {
       this.draftError = 'A bypass rule requires valid source and destination networks from the same IP family.';
       return;
     }
+    this.draftError = undefined;
     this.draftSaving = true;
     const accessEpoch = this.configurationAccessEpoch;
     try {
@@ -8433,6 +8465,7 @@ export class SmithproxyApp extends LitElement {
         fields: {source, destination, port},
       });
       if (!this.draftAccessIsCurrent(accessEpoch)) return;
+      onStaged();
       this.applyDraft(draft);
       await this.loadDraftPreflight();
     } catch (error) {
@@ -14933,15 +14966,14 @@ export class SmithproxyApp extends LitElement {
             </span>
           </div>`;
         }) : html`<div class="metrics-message">No interception bypass rules are configured.</div>`}
-        ${this.collectionTransactionsAvailable('networking.bypass') ? html`<div class="form-grid section">
+        ${this.collectionTransactionsAvailable('networking.bypass') ? html`<div class="form-grid section" data-new-rule="networking">
           <label for="networking-new-bypass-source">New source</label>
-          <input id="networking-new-bypass-source" maxlength="128" placeholder="10.0.0.0/8" />
+          <input id="networking-new-bypass-source" required maxlength="128" placeholder="10.0.0.0/8" />
           <label for="networking-new-bypass-destination">New destination</label>
-          <input id="networking-new-bypass-destination" maxlength="128" placeholder="192.0.2.10" />
+          <input id="networking-new-bypass-destination" required maxlength="128" placeholder="192.0.2.10" />
           <label for="networking-new-bypass-port">New destination port</label>
-          <input id="networking-new-bypass-port" type="number" min="1" max="65535" step="1" value="443" />
-          <span></span><span><button class="secondary" type="button" @click=${() => this.createNetworkingBypass()}>
-            Add bypass rule</button></span>
+          <input id="networking-new-bypass-port" required type="number" min="1" max="65535" step="1" value="443" />
+          ${this.renderNewRuleActions('networking')}
         </div>` : html`<div class="privacy-note section">The connected Smithproxy version does not advertise
           structural Networkd bypass changes.</div>`}
       </fieldset>
@@ -15118,7 +15150,7 @@ export class SmithproxyApp extends LitElement {
               </span>
             </div>`;
           }) : html`<div class="metrics-message">No interface role rules are configured.</div>`}
-          ${interfaceRoleStructural ? html`<div class="form-grid section" data-new-role>
+          ${interfaceRoleStructural ? html`<div class="form-grid section" data-new-rule="settings">
             <strong class="role-priority">New role rule</strong>
             <label for="settings-new-interface-role-description">Description</label>
             <input id="settings-new-interface-role-description" maxlength="128"
@@ -15133,17 +15165,7 @@ export class SmithproxyApp extends LitElement {
               placeholder="Exact name, address, or CIDR" />
             <label for="settings-new-interface-role-role">New assigned role</label>
             <input id="settings-new-interface-role-role" maxlength="128" required placeholder="Required role" />
-            <span></span><span class="inline-actions">
-              <button class="secondary" type="button" ?disabled=${this.draftSaving || this.draftCommitting}
-                @click=${(event: MouseEvent) => this.createInterfaceRole(event.currentTarget as HTMLButtonElement)}>
-                Add interface role
-              </button>
-              <button class="secondary" type="button" ?disabled=${this.draftSaving || this.draftCommitting}
-                @click=${(event: MouseEvent) => {
-                  const form = (event.currentTarget as HTMLElement).closest<HTMLElement>('[data-new-role]');
-                  if (form) this.clearNewInterfaceRole(form);
-                }}>Clear new rule</button>
-            </span>
+            ${this.renderNewRuleActions('settings')}
           </div>` : html`<div class="privacy-note section">
             The connected Smithproxy version does not advertise structural interface-role changes.
           </div>`}

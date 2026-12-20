@@ -9689,6 +9689,51 @@ test('shows pending numeric Networkd lists when the persistent lists are empty',
   await expect(dtlsPorts.getByText('None configured')).toHaveCount(0);
 });
 
+test('protects unfinished Networkd rules and resets only staged fields', async ({page}) => {
+  const state: MockState = {
+    smithproxy: 'ready', commitReady: true, draftMutationBatches: [],
+    structuralCollections: ['networking.bypass'], structuralMutationRequests: [],
+  };
+  await mockSystemApi(page, state, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Network', exact: true}).click();
+  await page.getByRole('button', {name: 'Interception', exact: true}).click();
+  await page.getByRole('button', {name: 'Edit interception'}).click();
+  const editor = page.getByRole('dialog', {name: 'Edit Network interception'});
+  const source = editor.getByLabel('New source');
+  const destination = editor.getByLabel('New destination', {exact: true});
+  const port = editor.getByLabel('New destination port');
+  const save = editor.getByRole('button', {name: 'Save to draft'});
+  await port.fill('8443');
+  await save.click();
+  await expect(source).toBeFocused();
+  await expect(port).toHaveValue('8443');
+  await editor.getByRole('button', {name: 'Clear new rule'}).click();
+  await expect(port).toHaveValue('443');
+  await editor.getByLabel('Routing priority').fill('9000');
+  await source.fill('10.1.0.0/16');
+  await destination.fill('192.0.2.20');
+  await save.click();
+  const add = editor.getByRole('button', {name: 'Add bypass rule'});
+  await expect(add).toBeFocused();
+  expect(state.draftMutationBatches).toEqual([]);
+  expect(state.structuralMutationRequests).toEqual([]);
+  await add.click();
+  await expect(source).toHaveValue('');
+  await expect(destination).toHaveValue('');
+  await expect(port).toHaveValue('443');
+  await expect(add).toBeFocused();
+  expect(state.structuralMutationRequests).toHaveLength(1);
+  expect(state.structuralMutationRequests![0]!.operation).toMatchObject({
+    op: 'create', collection: 'networking.bypass',
+    fields: {source: '10.1.0.0/16', destination: '192.0.2.20', port: 443},
+  });
+  await expect(editor.getByText('Unsaved changes', {exact: true})).toBeVisible();
+  await save.click();
+  await expect(editor).toHaveCount(0);
+  expect(state.draftMutationBatches).toEqual([[{path: 'networking.routing_priority', value: 9000}]]);
+});
+
 test('preserves Networkd rule edits across reordering and removal of another rule', async ({page}) => {
   const state: MockState = {
     smithproxy: 'ready', commitReady: true, draftMutationBatches: [], secondBypassRule: true,
