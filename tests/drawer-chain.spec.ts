@@ -8488,6 +8488,7 @@ test('persists the exact running revision with one explicit save action', async 
   await expect(running).toContainText('Use Save startup');
   await expect(running.locator('details')).toHaveCount(2);
   await page.getByRole('button', {name: 'Save startup'}).click();
+  await expect(page.locator('.topbar')).not.toContainText('No draft changes');
   await expect(page.getByText('Running configuration saved')).toBeVisible();
   await expect(running.locator('details')).toHaveCount(1);
   await running.getByText('Running and saved revision').click();

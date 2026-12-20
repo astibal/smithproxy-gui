@@ -77,23 +77,14 @@ export interface StatusBarViewModel {
 
 /** Renders application-wide controls without owning configuration workflow state. */
 export function renderApplicationHeader(model: ApplicationHeaderViewModel): TemplateResult {
-  const hasActions = model.runningUnsaved || model.draftChangeCount > 0 || model.guiRestartPending;
   return html`<header class="topbar">
     <h1>${model.title}</h1>
     <p>${model.description}</p>
     ${model.liveConfiguration ? html`
-      <div class="config-workflow ${hasActions ? 'actionable' : ''}" aria-label="Configuration changes">
-        ${!hasActions ? html`
-          <span class="config-saved" title="Running configuration saved · No draft changes">Saved</span>
+      <div class="config-workflow" aria-label="Configuration changes">
+        ${!model.runningUnsaved && !model.draftChangeCount && !model.guiRestartPending ? html`
+          <span class="config-saved"><span>Running configuration </span>saved</span>
         ` : nothing}
-        <span class="config-state ${model.runningUnsaved ? 'danger' : ''}">
-          ${model.runningUnsaved ? '● Running configuration unsaved' : 'Running configuration saved'}
-        </span>
-        <span class="config-state ${model.draftChangeCount > 0 ? 'warning' : ''}">
-          ${model.draftChangeCount > 0
-            ? `${model.draftChangeCount} draft change${model.draftChangeCount === 1 ? '' : 's'}`
-            : 'No draft changes'}
-        </span>
         ${model.draftChangeCount > 0 && !model.reviewingDraft ? html`
           <button class="primary" type="button"
             ?disabled=${model.editorOpen}
