@@ -7493,6 +7493,36 @@ test('reloads the running revision after a concurrent startup save conflict', as
   await expect(running.getByTitle(currentRevision)).toHaveText('sha256:33333333…');
 });
 
+test('distinguishes an unavailable GUI service configuration from an absent file', async ({page}) => {
+  const revision = 'sha256:' + '2'.repeat(64);
+  await mockSystemApi(page, {
+    smithproxy: 'ready', configSaveReady: true,
+    configRevision: revision, savedConfigRevision: revision,
+  }, true);
+  await page.route('**/api/v1/config/archive', route => route.fulfill({json: {
+    state: 'ready', content_hash: revision, resources: [],
+  }}));
+  let available = false;
+  await page.route('**/api/v1/config/gui', route => route.fulfill(available
+    ? {json: {state: 'absent', restart_required: false}}
+    : {status: 503, json: {error: 'Unavailable'}}));
+  await page.goto('/');
+  await page.getByRole('button', {name: 'System', exact: true}).click();
+  await page.getByRole('button', {name: 'GUI service', exact: true}).click();
+  const gui = page.locator('[data-system-section="gui-service"]');
+  await expect(gui.getByRole('alert')).toBeVisible();
+  await expect(gui.locator('header')).toContainText('Unavailable');
+  await expect(gui.getByRole('button', {name: 'Configure GUI service'})).toHaveCount(0);
+  await expect(gui).not.toContainText('Running listener');
+
+  available = true;
+  await gui.getByRole('button', {name: 'Refresh'}).click();
+  await expect(gui.locator('header')).toContainText('Not configured');
+  await expect(gui.getByRole('alert')).toHaveCount(0);
+  await expect(gui.getByRole('button', {name: 'Configure GUI service'})).toBeEnabled();
+  await expect(gui).not.toContainText('started from this saved GUI configuration');
+});
+
 test('edits gui.cfg through the core archive API without exposing boot credentials', async ({page}) => {
   const revision = `sha256:${'2'.repeat(64)}`;
   const archiveHash = `sha256:${'a'.repeat(64)}`;
@@ -7571,7 +7601,18 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
   await gui.getByLabel('Frontend asset root').fill('/srv/smithproxy-gui/assets');
   await gui.getByLabel('Require a trusted frontend gateway for browser access').uncheck();
   await expect(gui.getByText('Direct standalone browser authentication is used')).toBeVisible();
-  await gui.getByLabel('Require a trusted frontend gateway for browser access').check();
+  await gui.getByLabel('Bind address').fill('0.0.0.0');
+  const gateway = gui.getByLabel('Require a trusted frontend gateway for browser access');
+  await expect(gateway).toHaveAttribute('aria-invalid', 'true');
+  await expect(gateway).toHaveAccessibleDescription(/non-loopback bind/);
+  await expect(gui.getByLabel('Override the packaged frontend asset directory'))
+    .not.toHaveAttribute('aria-invalid', 'true');
+  await gateway.check();
+  const credential = gui.getByLabel('Expose the rotating browser gateway credential');
+  await credential.uncheck();
+  await expect(credential).toHaveAccessibleDescription(/non-loopback bind/);
+  await expect(gateway).not.toHaveAttribute('aria-invalid', 'true');
+  await credential.check();
   await gui.getByLabel('Gateway credential file', {exact: true})
     .fill('/run/credentials/gui.gateway.next');
   await gui.getByLabel('Previous gateway credential file', {exact: true})

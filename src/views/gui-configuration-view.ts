@@ -49,6 +49,8 @@ function renderEditor(
   validationError: string | undefined,
   valid: boolean,
 ) {
+  const gatewayRequired = validationIssue?.field === 'gateway.enabled';
+
   return html`
     <div class="archive-resource-editor gui-config-editor">
       <fieldset class="gui-config-section"><legend>GUI listener and frontend</legend>
@@ -73,8 +75,6 @@ function renderEditor(
       <fieldset class="gui-config-section"><legend>Frontend assets</legend>
         <div class="gui-config-fields">
           <label class="gui-config-toggle"><input type="checkbox"
-            aria-invalid=${validationIssue?.field === 'gateway.enabled' ? 'true' : 'false'}
-            aria-describedby=${validationIssue?.field === 'gateway.enabled' ? 'gui-configuration-error' : nothing}
             .checked=${draft.frontend !== undefined}
             @change=${(event: Event) => {
               const input = event.currentTarget;
@@ -162,6 +162,8 @@ function renderEditor(
       <fieldset class="gui-config-section"><legend>Browser gateway</legend>
         <div class="gui-config-fields">
           <label class="gui-config-toggle"><input type="checkbox"
+            aria-invalid=${gatewayRequired && !draft.gateway ? 'true' : 'false'}
+            aria-describedby=${gatewayRequired && !draft.gateway ? 'gui-configuration-error' : nothing}
             .checked=${draft.gateway !== undefined}
             @change=${(event: Event) => {
               const input = event.currentTarget;
@@ -177,6 +179,8 @@ function renderEditor(
             }}><span>Require a trusted frontend gateway for browser access</span></label>
           ${draft.gateway ? html`
             <label class="gui-config-toggle"><input type="checkbox"
+              aria-invalid=${gatewayRequired ? 'true' : 'false'}
+              aria-describedby=${gatewayRequired ? 'gui-configuration-error' : nothing}
               .checked=${draft.gateway.credentialEnabled}
               @change=${(event: Event) => {
                 const input = event.currentTarget;
@@ -234,9 +238,20 @@ function renderEditor(
 
 function renderSummary(model: GuiConfigurationViewModel) {
   const value = model.value;
-  const activeBackend = value?.activeBackend;
-  const activeRuntime = value?.activeRuntime;
-  const savedBackend = value?.backend;
+  if (!value) {
+    return html`<div class="archive-actions">
+      <button class="secondary" type="button" ?disabled=${model.busy}
+        @click=${model.refresh}>Refresh</button>
+    </div>`;
+  }
+
+  const activeBackend = value.activeBackend;
+  const activation = value.state === 'absent'
+    ? value.restartRequired ? 'Removal takes effect after a controlled restart.' : 'No saved GUI configuration.'
+    : value.restartRequired ? 'Saved startup settings activate after a controlled restart.'
+      : 'The running process was started from this saved GUI configuration.';
+  const activeRuntime = value.activeRuntime;
+  const savedBackend = value.backend;
   const backendRestartPending = activeBackend !== undefined && savedBackend !== undefined &&
     (activeBackend.bindAddress !== savedBackend.bindAddress ||
       activeBackend.port !== savedBackend.port || activeBackend.basePath !== savedBackend.basePath);
@@ -249,7 +264,7 @@ function renderSummary(model: GuiConfigurationViewModel) {
       <dt>Saved startup listener</dt><dd>${savedBackend ? backendEndpoint(savedBackend) : 'Not configured'}
         ${backendRestartPending ? html` <span class="runtime-state warning">● differs from running</span>` :
           activeBackend && savedBackend ? html` <span class="runtime-state success">● active</span>` : nothing}</dd>
-      <dt>Smithproxy API</dt><dd>${value?.smithproxy?.apiUrl ?? 'Not configured'}</dd>
+      <dt>Smithproxy API</dt><dd>${value.smithproxy?.apiUrl ?? 'Not configured'}</dd>
       <dt>Management credential</dt><dd>${activeRuntime
         ? html`<span class="runtime-state ${activeRuntime.smithproxyApiCredentialLoaded
           ? 'success' : activeRuntime.smithproxyApiCredentialConfigured ? 'warning' : ''}">
@@ -264,24 +279,22 @@ function renderSummary(model: GuiConfigurationViewModel) {
             ● ${activeRuntime.browserGatewayCredentialLoaded ? 'Loaded'
               : activeRuntime.browserGatewayCredentialConfigured ? 'Configured, not loaded' : 'Disabled'}
           </span>` : 'Not reported'}</dd>
-      <dt>Activation</dt><dd>${value?.restartRequired
-        ? 'Saved startup settings activate after a controlled restart.'
-        : 'The running process was started from this saved GUI configuration.'}</dd>
+      <dt>Activation</dt><dd>${activation}</dd>
     </dl>
     <details class="diagnostic-section">
       <summary>Technical configuration details</summary>
       <dl>
-        <dt>Configuration schema</dt><dd>${value?.schemaVersion ?? 'Not configured'}</dd>
-        <dt>Frontend assets</dt><dd>${value?.frontend?.assetRoot ?? 'Packaged default'}</dd>
-        <dt>Smithproxy API CA certificate</dt><dd>${value?.smithproxy?.caCert || 'System trust store'}</dd>
-        <dt>Saved API credential reference</dt><dd>${value?.smithproxy?.apiTokenFile ?? 'Not configured'}</dd>
+        <dt>Configuration schema</dt><dd>${value.schemaVersion ?? 'Not configured'}</dd>
+        <dt>Frontend assets</dt><dd>${value.frontend?.assetRoot ?? 'Packaged default'}</dd>
+        <dt>Smithproxy API CA certificate</dt><dd>${value.smithproxy?.caCert || 'System trust store'}</dd>
+        <dt>Saved API credential reference</dt><dd>${value.smithproxy?.apiTokenFile ?? 'Not configured'}</dd>
         <dt>Previous API credential</dt><dd>${activeRuntime
           ? activeRuntime.previousSmithproxyApiCredentialLoaded ? 'Loaded for rotation overlap'
             : activeRuntime.smithproxyApiCredentialConfigured ? 'No overlap credential loaded' : 'Disabled'
           : 'Not reported'}</dd>
-        <dt>Saved CLI broker</dt><dd>${value?.smithproxy?.cliSocket || 'Disabled'}</dd>
-        <dt>Saved browser gateway</dt><dd>${value?.gateway?.secretFile ?? 'Not configured'}</dd>
-        <dt>Saved previous gateway credential</dt><dd>${value?.gateway?.previousSecretFile || 'Not configured'}</dd>
+        <dt>Saved CLI broker</dt><dd>${value.smithproxy?.cliSocket || 'Disabled'}</dd>
+        <dt>Saved browser gateway</dt><dd>${value.gateway?.secretFile ?? 'Not configured'}</dd>
+        <dt>Saved previous gateway credential</dt><dd>${value.gateway?.previousSecretFile || 'Not configured'}</dd>
         <dt>Previous gateway credential</dt><dd>${activeRuntime
           ? activeRuntime.previousBrowserGatewayCredentialLoaded ? 'Loaded for rotation overlap'
             : activeRuntime.browserGatewayCredentialConfigured ? 'No overlap credential loaded' : 'Disabled'
@@ -290,7 +303,7 @@ function renderSummary(model: GuiConfigurationViewModel) {
     </details>
     <div class="archive-actions">
       <button class="primary" type="button" ?disabled=${model.busy || !model.canPublish}
-        @click=${model.edit}>${value?.state === 'ready'
+        @click=${model.edit}>${value.state === 'ready'
           ? 'Edit GUI startup settings' : 'Configure GUI service'}</button>
       <button class="secondary" type="button" ?disabled=${model.busy}
         @click=${model.refresh}>Refresh</button>
@@ -326,7 +339,7 @@ export function renderGuiConfigurationCard(model: GuiConfigurationViewModel) {
     <header>
       <div><h3>GUI service</h3><p>Boot settings published with the Smithproxy configuration archive</p></div>
       <span class="runtime-state ${value?.state === 'ready' && !value.restartRequired ? 'success' : 'warning'}">
-        ● ${model.busy ? 'Loading' : value?.state === 'ready'
+        ● ${model.busy ? 'Loading' : !value ? 'Unavailable' : value.state === 'ready'
           ? value.restartRequired ? 'Restart pending' : 'Active'
           : value?.restartRequired ? 'Removal pending restart' : 'Not configured'}
       </span>
