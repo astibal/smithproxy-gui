@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {reviewAdministratorKeys} from './administrator-view';
+import {reviewAdministratorKeys} from '../app/administrator-editor';
 
 describe('administrator key editor', () => {
   const inventory = {

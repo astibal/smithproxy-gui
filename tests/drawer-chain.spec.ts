@@ -8511,6 +8511,53 @@ test('reloads the running revision after a concurrent startup save conflict', as
   await expect(running.getByTitle(currentRevision)).toHaveText('sha256:33333333…');
 });
 
+test('loads management editors once and only on their own pages', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  let downloads = 0;
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/assets/management-views-*.js', async route => {
+    downloads++;
+    await pending;
+    await route.continue();
+  });
+  const button = (name: string) => page.getByRole('button', {name, exact: true});
+  await page.goto('/');
+  await button('System').click();
+  await expect(page.getByRole('heading', {name: 'Configuration backups'})).toBeVisible();
+  expect(downloads).toBe(0);
+  await button('GUI service').click();
+  try {
+    await expect(page.getByText('Loading management tools…')).toBeVisible();
+    await expect.poll(() => downloads).toBe(1);
+    await button('Administrators').click();
+    await expect(page.getByText('Loading management tools…')).toBeVisible();
+  } finally {
+    release();
+  }
+  await expect(page.getByRole('heading', {name: 'Configured accounts'})).toBeVisible();
+  await button('GUI service').click();
+  await expect(page.getByRole('heading', {name: 'Startup settings'})).toBeVisible();
+  expect(downloads).toBe(1);
+  await button('Administrators').click();
+  await expect(page.getByRole('heading', {name: 'Configured accounts'})).toBeVisible();
+  expect(downloads).toBe(1);
+});
+
+test('keeps startup backups usable when management tools fail to load', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.route('**/assets/management-views-*.js', route => route.abort());
+  const button = (name: string) => page.getByRole('button', {name, exact: true});
+  await page.goto('/');
+  await button('System').click();
+  await button('GUI service').click();
+  const failure = page.getByText('Could not load management tools.', {exact: false});
+  await expect(failure).toBeVisible();
+  await button('Startup & backups').click();
+  await expect(failure).toHaveCount(0);
+  await expect(page.getByRole('heading', {name: 'Configuration backups'})).toBeVisible();
+});
+
 test('distinguishes an unavailable GUI service configuration from an absent file', async ({page}) => {
   const revision = 'sha256:' + '2'.repeat(64);
   await mockSystemApi(page, {

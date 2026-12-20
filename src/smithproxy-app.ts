@@ -85,10 +85,9 @@ import './console/smithproxy-console';
 import {
   defaultAdministratorFilters,
   reviewAdministratorKeys,
-  renderAdministratorView,
   type AdministratorEditor,
   type AdministratorKeysEditor,
-} from './views/administrator-view';
+} from './app/administrator-editor';
 import {
   renderAdministratorLogin as renderAdministratorLoginView,
   renderBackendTrustFailure as renderBackendTrustFailureView,
@@ -135,13 +134,9 @@ import {
   draftOperationSummary, draftPolicyNames, renderDraftDependencies, renderDraftSections,
 } from './views/draft-review';
 import {parsePlacement, placementValue, renderPlacementOptions} from './views/draft-placement';
-import {guiStartupChanges} from './app/gui-startup-changes';
 import {renderApplicationHeader, renderStatusBar} from './views/application-chrome';
-import {
-  guiSectionDefaults,
-  renderGuiConfigurationCard as renderGuiConfigurationCardView,
-  type EditableGuiConfiguration,
-} from './views/gui-configuration-view';
+import {guiStartupChanges} from './app/gui-startup-changes';
+import type {EditableGuiConfiguration} from './views/gui-configuration-view';
 import {renderTrafficHistory, SamplePosition} from './views/traffic-history';
 import {initialArchiveList, renderCoverageList} from './views/archive-list';
 import {renderBackup, renderManagedResources, renderRunningConfiguration, type ArchiveOperation} from './views/startup-configuration';
@@ -154,6 +149,8 @@ import {
   renderCapturePostureView,
   renderDebugLoggingView,
 } from './views/system-diagnostics-view';
+
+type ManagementViews = typeof import('./views/management-views');
 
 const policyActions = ['accept', 'deny', 'reject'] as const;
 const builtInReferences = {
@@ -602,6 +599,7 @@ export class SmithproxyApp extends LitElement {
   @state() private archiveResourceNotice: string | undefined;
   @state() private archiveResourceExecutable = false;
   @state() private archiveResourceDeleteArmed: {path: string; revision: string; archiveHash: string} | undefined;
+  @state() private managementViews: ManagementViews | 'idle' | 'loading' | 'failed' = 'idle';
   @state() private guiConfiguration: GuiConfiguration | undefined;
   @state() private guiConfigurationDraft: EditableGuiConfiguration | undefined;
   @state() private guiConfigurationBusy = false;
@@ -1927,14 +1925,25 @@ export class SmithproxyApp extends LitElement {
     if (reload) await this.loadAdministratorInventory();
   }
 
+  private async loadManagementViews(): Promise<void> {
+    this.managementViews = 'loading';
+    try {
+      this.managementViews = await import('./views/management-views');
+    } catch {
+      // Browsers can cache a failed module import until the document reloads.
+      this.managementViews = 'failed';
+    }
+  }
+
   private editGuiConfiguration(): void {
+    if (typeof this.managementViews === 'string') return;
     const current = this.guiConfiguration?.state === 'ready' ? this.guiConfiguration : undefined;
     this.guiConfigurationDraft = {
       backend: current?.backend ? {...current.backend} : {
         bindAddress: '127.0.0.1', port: 18082, basePath: '/smithproxy-gui',
       },
       frontend: current?.frontend ? {...current.frontend} : undefined,
-      smithproxy: current ? current.smithproxy : guiSectionDefaults.smithproxy,
+      smithproxy: current ? current.smithproxy : this.managementViews.guiSectionDefaults.smithproxy,
       gateway: current?.gateway ? {...current.gateway} : undefined,
     };
     this.guiConfigurationError = undefined;
@@ -4842,6 +4851,10 @@ export class SmithproxyApp extends LitElement {
   }
 
   protected updated(changed: PropertyValues): void {
+    // Both the sidebar and the restart indicator can open this page.
+    if (this.showManagementView && this.managementViews === 'idle') {
+      void this.loadManagementViews();
+    }
     if (changed.has('runtimeMetrics')) this.samplePosition?.restore();
     this.revealMobileCategory();
     this.syncDrawerEditLocks();
@@ -12593,8 +12606,22 @@ export class SmithproxyApp extends LitElement {
     `;
   }
 
-  private renderGuiConfigurationCard() {
-    return renderGuiConfigurationCardView({
+  private get showManagementView(): boolean {
+    return this.activeSection === 'System' &&
+      (this.systemView === 'gui-service' || this.systemView === 'administrators');
+  }
+
+  private renderManagementView() {
+    if (!this.showManagementView) return nothing;
+    if (typeof this.managementViews === 'string') {
+      return html`<article class="domain-card job-card" data-system-section=${this.systemView}>
+        ${this.managementViews === 'failed' ? html`
+          <p role="alert">Could not load management tools. Save any pending work, then reload the page.</p>
+        ` : html`<p role="status">Loading management tools…</p>`}
+      </article>`;
+    }
+    if (this.systemView === 'administrators') return this.renderAdministratorCard(this.managementViews);
+    return this.managementViews.renderGuiConfigurationCard({
       value: this.guiConfiguration,
       draft: this.guiConfigurationDraft,
       busy: this.guiConfigurationBusy,
@@ -12607,8 +12634,8 @@ export class SmithproxyApp extends LitElement {
     });
   }
 
-  private renderAdministratorCard() {
-    return renderAdministratorView({
+  private renderAdministratorCard(views: ManagementViews) {
+    return views.renderAdministratorView({
       inventory: this.administratorInventory,
       filters: this.administratorFilters,
       filter: filters => {
@@ -12757,8 +12784,7 @@ export class SmithproxyApp extends LitElement {
             setExecutable: enabled => { this.archiveResourceExecutable = enabled; },
             write: () => { void this.writeArchiveResource(); },
           })}
-          ${this.renderGuiConfigurationCard()}
-          ${this.renderAdministratorCard()}
+          ${this.renderManagementView()}
           <details class="domain-card management-diagnostics" data-system-section="operations">
             <summary>
               <div><h3>Management diagnostics</h3><p>Event delivery, GUI core, capability, trust, and gateway internals</p></div>
