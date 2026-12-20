@@ -7110,10 +7110,10 @@ test('diagnoses an invalid event stream and recovers only after an explicit retr
 
   const statusbar = page.getByRole('contentinfo', {name: 'System status'});
   await expect(statusbar).toContainText('Events: Invalid');
-  await page.getByRole('button', {name: 'System', exact: true}).click();
-  await page.getByRole('button', {name: 'Operations', exact: true}).click();
-  await page.getByRole('heading', {name: 'Management diagnostics'}).click();
+  await statusbar.getByRole('button', {name: /Events: Invalid/}).click();
   const transport = page.getByRole('region', {name: 'Operational event delivery'});
+  await expect(transport).toBeFocused();
+  await expect(transport).toBeInViewport();
   await expect(transport).toContainText('Invalid');
   await expect(transport.getByRole('article').filter({hasText: 'Last update'}))
     .toContainText('Never');
@@ -7314,6 +7314,8 @@ test('surfaces unmapped configuration sections without exposing their values', a
     has: page.getByRole('heading', {name: 'Some configuration is not supported'}),
   });
   await expect(warning).toBeVisible();
+  await expect(warning).toBeFocused();
+  await expect(warning).toBeInViewport();
   await expect(warning).toContainText('future_access_policy');
   await expect(warning).toContainText('settings.future_control');
   await expect(warning).toContainText('Section not editable');

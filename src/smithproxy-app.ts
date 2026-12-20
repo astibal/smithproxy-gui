@@ -2202,18 +2202,6 @@ export class SmithproxyApp extends LitElement {
   }
 
   /** Opens the detailed trust diagnostics behind a configuration-access warning. */
-  private openManagementDiagnostics(): void {
-    this.activeSection = 'System';
-    this.systemView = 'operations';
-    this.systemNavigationExpanded = true;
-    void this.updateComplete.then(() => {
-      const diagnostics = this.renderRoot.querySelector<HTMLDetailsElement>('details.management-diagnostics');
-      if (!diagnostics) return;
-      diagnostics.open = true;
-      diagnostics.scrollIntoView({block: 'start', behavior: 'smooth'});
-    });
-  }
-
   /** Opens a standalone browser session backed by a revocable Core session. */
   private async loginAdministrator(): Promise<void> {
     if (!this.systemClient || this.loginBusy) return;
@@ -11518,7 +11506,9 @@ export class SmithproxyApp extends LitElement {
   }
 
   /** Opens the administrator page that explains and controls a health-table subsystem. */
-  private async openOperationalHealthDetails(target: string): Promise<void> {
+  private async openOperationalHealthDetails(
+    target: string, panelId?: 'event-delivery' | 'configuration-access' | 'configuration-coverage',
+  ): Promise<void> {
     let section: ExpandableNavigationItem;
     if (target === 'traffic' || target === 'sessions' || target === 'tls') {
       section = 'Monitoring';
@@ -11537,6 +11527,16 @@ export class SmithproxyApp extends LitElement {
     this.activeSection = section;
     void this.fitSidebarNavigation(section);
     await this.updateComplete;
+    const panel = panelId && this.renderRoot.querySelector<HTMLElement>(`#${panelId}`);
+    if (panel) {
+      // A direct status link must reveal its target before moving keyboard focus.
+      const details = panel.closest('details');
+      if (details) details.open = true;
+      panel.focus({preventScroll: true});
+      panel.scrollIntoView({block: 'start'});
+      return;
+    }
+
     const content = this.renderRoot.querySelector<HTMLElement>('.workspace .content');
     content?.focus({preventScroll: true});
     content?.scrollTo({top: 0});
@@ -12038,7 +12038,7 @@ export class SmithproxyApp extends LitElement {
     const recoveryLabel = !this.eventsAvailable ? 'Unavailable' :
       this.eventsError ? 'Unavailable' : 'Available';
     return html`
-      <section class="monitor-panel" aria-label="Operational event delivery">
+      <section class="monitor-panel" id="event-delivery" tabindex="-1" aria-label="Operational event delivery">
         <div class="runtime-heading">
           <div>
             <h3>Operational event delivery</h3>
@@ -12481,7 +12481,7 @@ export class SmithproxyApp extends LitElement {
             ` : nothing}
           </article>
           ${(this.snapshot?.unmappedSections.length || this.snapshot?.unmappedPaths.length) ? html`
-            <article class="domain-card" data-system-section="configuration" role="alert">
+            <article class="domain-card" id="configuration-coverage" tabindex="-1" data-system-section="configuration" role="alert">
               <header>
                 <div><h3>Some configuration is not supported</h3>
                   <p>The running configuration contains sections or fields added after this GUI version</p></div>
@@ -12681,7 +12681,7 @@ export class SmithproxyApp extends LitElement {
                 </dl>
                 ${this.capabilityError ? html`<p role="status">${this.capabilityError}</p>` : nothing}
               </article>
-              <article class="domain-card">
+              <article class="domain-card" id="configuration-access" tabindex="-1">
                 <header>
                   <div><h3>Saslik gateway</h3><p>Trusted per-instance request handoff</p></div>
                   <span class="runtime-state ${gateway.tone}" title=${gateway.detail}>● ${gateway.label}</span>
@@ -16733,28 +16733,14 @@ export class SmithproxyApp extends LitElement {
             title: this.configurationAccessDetail(gateway),
             label: configurationAccessLabel,
           },
-          openStartupConfiguration: () => {
-            this.activeSection = 'System';
-            this.systemView = 'configuration';
-            this.systemNavigationExpanded = true;
-          },
-          openAlerts: () => { void this.openAlerts(); },
-          openConnectivity: () => {
-            this.activeSection = 'System';
-            this.systemView = 'control-plane';
-            this.systemNavigationExpanded = true;
-          },
-          openOperations: () => {
-            this.activeSection = 'System';
-            this.systemView = 'operations';
-          },
+          openStartupConfiguration: () => void this.openOperationalHealthDetails('configuration'),
+          openAlerts: () => void this.openAlerts(),
+          openConnectivity: () => void this.openOperationalHealthDetails('connectivity'),
+          openOperations: () => void this.openOperationalHealthDetails('operations'),
+          openEventDelivery: () => void this.openOperationalHealthDetails('operations', 'event-delivery'),
           openDraft: () => { this.activeSection = 'Draft'; },
-          openConfigurationCoverage: () => {
-            this.activeSection = 'System';
-            this.systemView = 'configuration';
-            this.systemNavigationExpanded = true;
-          },
-          openManagementDiagnostics: () => this.openManagementDiagnostics(),
+          openConfigurationCoverage: () => void this.openOperationalHealthDetails('configuration', 'configuration-coverage'),
+          openManagementDiagnostics: () => void this.openOperationalHealthDetails('operations', 'configuration-access'),
         })}
       </div>
     `;

@@ -67,6 +67,7 @@ export interface StatusBarViewModel {
   openAlerts(): void;
   openConnectivity(): void;
   openOperations(): void;
+  openEventDelivery(): void;
   openDraft(): void;
   openConfigurationCoverage(): void;
   openManagementDiagnostics(): void;
@@ -185,7 +186,7 @@ export function renderStatusBar(model: StatusBarViewModel): TemplateResult {
     ` : nothing}
     ${model.eventVisible ? html`
       <button class="status-action status-secondary system-state ${model.eventTone}" type="button"
-        title=${model.eventTitle} @click=${() => model.openOperations()}>
+        title=${model.eventTitle} @click=${() => model.openEventDelivery()}>
         ● Events: ${model.eventLabel}
       </button>
     ` : nothing}
