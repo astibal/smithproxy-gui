@@ -185,6 +185,18 @@ export function renderAudit(
     return !query || [entry.requestId, entry.operation, auditOperationLabel(entry), ...entry.targets]
       .some(value => value.toLowerCase().includes(query));
   }).reverse();
+
+  // Filter the entire recent history first, including targets outside the current page.
+  const pageSize = 25;
+  const lastPage = Math.max(0, Math.ceil(auditEntries.length / pageSize) - 1);
+  const page = Math.min(filters.page ?? 0, lastPage);
+  const start = page * pageSize;
+  const rows = auditEntries.slice(start, start + pageSize);
+  const showPage = (event: Event, next: number) => {
+    const button = event.currentTarget as HTMLButtonElement;
+    button.closest('.logs-content')?.scrollTo({top: 0});
+    update({...filters, page: next});
+  };
   return html`
     <div class="section-head">
       <div>
@@ -203,7 +215,7 @@ export function renderAudit(
       <label class="list-filter">Outcome
         <select .value=${filters.outcome} @change=${(event: Event) => {
           const outcome = (event.currentTarget as HTMLSelectElement).value as AuditFilters['outcome'];
-          update({...filters, outcome});
+          update({...filters, outcome, page: 0});
         }}>
           <option value="all">All outcomes</option>
           <option value="succeeded">Succeeded</option>
@@ -216,6 +228,14 @@ export function renderAudit(
           Clear filters
         </button>` : nothing}
     </div>
+    ${lastPage > 0 ? html`
+      <div class="event-filters audit-pages" role="group" aria-label="Audit pages">
+        <button class="secondary" type="button" ?disabled=${page === 0}
+          @click=${(event: Event) => showPage(event, page - 1)}>Newer</button>
+        <span class="list-filter-summary" role="status">${start + 1}–${start + rows.length} of ${auditEntries.length}</span>
+        <button class="secondary" type="button" ?disabled=${page === lastPage}
+          @click=${(event: Event) => showPage(event, page + 1)}>Older</button>
+      </div>` : nothing}
     ${error ? html`<div class="metrics-message" role="status">${error} Showing the last available records.</div>` : nothing}
     ${auditEntries.length === 0 ? html`
       <div class="metrics-message" role="status">${lookupOnly
@@ -223,7 +243,7 @@ export function renderAudit(
         : 'No audit records match the current filters.'}</div>
     ` : html`
       <div class="event-list" role="list" aria-label="Management audit">
-        ${repeat(auditEntries, entry => entry.id, entry => {
+        ${repeat(rows, entry => entry.id, entry => {
           const remainingTargets = Math.max(0, entry.targetCount - entry.targets.length);
           return html`
             <article class="audit-row" role="listitem">

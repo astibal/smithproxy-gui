@@ -12544,6 +12544,53 @@ test('distinguishes a missing log module from an empty log', async ({page}) => {
   await expect(page.locator('.logs-content')).toHaveCount(0);
 });
 
+test('pages audit history newest first and searches beyond the visible page', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 800});
+  await mockSystemApi(page, {smithproxy: 'ready'});
+  const entries = Array.from({length: 52}, (_, index) => ({
+    id: `audit-${index + 1}`, occurred_at_unix_ms: Date.now() - 60000 + index,
+    request_id: `abc-${index + 1}`, operation: 'config.draft.commit',
+    outcome: index < 26 ? 'conflict' : 'succeeded', authentication: 'gateway', actor: null,
+    target_count: 1, targets: [`policy.[${index}].action`], targets_truncated: false,
+  }));
+  await page.route('**/api/v1/audit/recent', route => route.fulfill({json: {
+    source: 'gui-core', actor_available: false, entries,
+  }}));
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Logs', exact: true}).click();
+  await page.getByRole('button', {name: 'Management audit'}).click();
+  const pages = page.getByRole('group', {name: 'Audit pages'});
+  const rows = page.getByRole('list', {name: 'Management audit'}).getByRole('listitem');
+  const older = pages.getByRole('button', {name: 'Older'});
+  const newer = pages.getByRole('button', {name: 'Newer'});
+  await expect(rows).toHaveCount(25);
+  await expect(rows.first()).toContainText('policy.[51].action');
+  const list = page.getByRole('list', {name: 'Management audit'});
+  expect(await list.evaluate(el => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+  const logs = page.locator('.logs-content');
+  await logs.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await expect(rows.last()).toBeInViewport({ratio: 0.9});
+  await expect(newer).toBeDisabled();
+  await expect(older).toBeInViewport();
+  await older.click();
+  await expect(pages).toContainText('26–50 of 52');
+  await expect(rows.first()).toBeInViewport({ratio: 0.9});
+  await older.click();
+  await expect(rows).toHaveCount(2);
+  await expect(older).toBeDisabled();
+  await newer.click();
+  await page.getByRole('combobox', {name: 'Outcome'}).selectOption('conflict');
+  await expect(pages).toContainText('1–25 of 26');
+  await expect(rows.first()).toContainText('policy.[25].action');
+  await page.getByRole('searchbox', {name: /Request ID/}).fill('[0]');
+  await expect(pages).toHaveCount(0);
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('policy.[0].action');
+  await page.getByRole('button', {name: 'Clear filters'}).click();
+  await expect(pages).toContainText('1–25 of 52');
+  expect(await pages.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
 test('keeps the oldest operational event reachable on short screens', async ({page}) => {
   await page.setViewportSize({width: 390, height: 600});
   await mockSystemApi(page, {smithproxy: 'ready', jobFailure: true}, true);
