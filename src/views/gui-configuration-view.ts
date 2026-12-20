@@ -251,6 +251,26 @@ function renderEditor(
   `;
 }
 
+function activationMessage(value: GuiConfiguration) {
+  if (value.state === 'absent') {
+    return value.restartRequired
+      ? 'Removal takes effect after a controlled restart.'
+      : 'No saved GUI configuration.';
+  }
+  return value.restartRequired
+    ? 'Saved startup settings activate after a controlled restart.'
+    : 'The running process was started from this saved GUI configuration.';
+}
+
+function startupStatus({busy, value}: GuiConfigurationViewModel) {
+  if (busy) return 'Loading';
+  if (!value) return 'Unavailable';
+  if (value.state === 'absent') {
+    return value.restartRequired ? 'Removal pending restart' : 'Not configured';
+  }
+  return value.restartRequired ? 'Restart pending' : 'Active';
+}
+
 function renderSummary(model: GuiConfigurationViewModel) {
   const value = model.value;
   if (!value) {
@@ -261,10 +281,6 @@ function renderSummary(model: GuiConfigurationViewModel) {
   }
 
   const activeBackend = value.activeBackend;
-  const activation = value.state === 'absent'
-    ? value.restartRequired ? 'Removal takes effect after a controlled restart.' : 'No saved GUI configuration.'
-    : value.restartRequired ? 'Saved startup settings activate after a controlled restart.'
-      : 'The running process was started from this saved GUI configuration.';
   const activeRuntime = value.activeRuntime;
   const savedBackend = value.backend;
   const backendRestartPending = activeBackend !== undefined && savedBackend !== undefined &&
@@ -294,7 +310,7 @@ function renderSummary(model: GuiConfigurationViewModel) {
             ● ${activeRuntime.browserGatewayCredentialLoaded ? 'Loaded'
               : activeRuntime.browserGatewayCredentialConfigured ? 'Configured, not loaded' : 'Disabled'}
           </span>` : 'Not reported'}</dd>
-      <dt>Activation</dt><dd>${activation}</dd>
+      <dt>Activation</dt><dd>${activationMessage(value)}</dd>
     </dl>
     <details class="diagnostic-section">
       <summary>Technical configuration details</summary>
@@ -352,12 +368,14 @@ export function renderGuiConfigurationCard(model: GuiConfigurationViewModel) {
 
   return html`<article class="domain-card job-card" data-system-section="gui-service">
     <header>
-      <div><h3>GUI service</h3><p>Boot settings published with the Smithproxy configuration archive</p></div>
-      <span class="runtime-state ${value?.state === 'ready' && !value.restartRequired ? 'success' : 'warning'}">
-        ● ${model.busy ? 'Loading' : !value ? 'Unavailable' : value.state === 'ready'
-          ? value.restartRequired ? 'Restart pending' : 'Active'
-          : value?.restartRequired ? 'Removal pending restart' : 'Not configured'}
-      </span>
+      <div>
+        <h3>Startup settings</h3>
+        ${draft ? html`<p>Published changes take effect after a controlled restart.</p>` : nothing}
+      </div>
+      ${draft ? nothing : html`
+        <span class="runtime-state ${!model.busy && value?.state === 'ready' && !value.restartRequired
+          ? 'success' : 'warning'}">● ${startupStatus(model)}</span>
+      `}
     </header>
     ${draft
       ? renderEditor(model, draft, textField, secondsField, validationIssue, validationError, valid)

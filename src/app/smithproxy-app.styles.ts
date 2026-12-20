@@ -206,7 +206,8 @@ export const smithproxyAppStyles = css`
   .object-create-button + .list-filter { margin-left: 8px; }
   .list-filter { display: grid; min-width: 150px; gap: 4px; color: var(--app-muted); font-size: 12px; }
   .list-filters > .list-filter:first-of-type { flex: 1 1 260px; }
-  .list-filter input, .list-filter select { width: 100%; min-height: 36px; padding: 7px 9px; border: 1px solid var(--app-border); border-radius: 3px; background: var(--app-input); color: var(--app-text); }
+  .list-filter input, .list-filter select,
+  .gui-config-section input:not([type='checkbox']) { width: 100%; min-height: 36px; padding: 7px 9px; border: 1px solid var(--app-border); border-radius: 3px; background: var(--app-input); color: var(--app-text); }
   .list-filter-summary { align-self: center; color: var(--app-muted); font-size: 12px; white-space: nowrap; }
   .policy-bulk-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--app-border); background: var(--app-raised); }
   .policy-bulk-actions strong { margin-right: auto; }
@@ -545,6 +546,7 @@ export const smithproxyAppStyles = css`
   .gui-config-editor > .metrics-message, .gui-config-editor > .metric-note,
   .gui-config-editor > .archive-actions { grid-column: 1 / -1; }
   .gui-config-section { grid-column: 1 / -1; min-width: 0; margin: 0; padding: 14px; border: 1px solid var(--app-border); }
+  .gui-config-section input[aria-invalid='true'] { outline: 2px solid var(--app-danger); outline-offset: 1px; }
   .gui-config-section legend { padding: 0 6px; font-weight: 650; }
   .gui-config-fields { display: grid; grid-template-columns: repeat(2, minmax(220px, 1fr)); gap: 12px; align-items: end; }
   .gui-config-fields > p { grid-column: 1 / -1; margin: 0; }

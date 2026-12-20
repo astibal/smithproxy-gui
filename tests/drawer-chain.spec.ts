@@ -7576,9 +7576,9 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
   await page.getByRole('button', {name: 'System', exact: true}).click();
   await page.getByRole('button', {name: 'GUI service', exact: true}).click();
   const gui = page.getByRole('article').filter({
-    has: page.getByRole('heading', {name: 'GUI service'}),
+    has: page.getByRole('heading', {name: 'Startup settings'}),
   });
-  await expect(gui).toContainText('Boot settings published with the Smithproxy configuration archive');
+  await expect(gui.getByRole('heading', {name: 'Startup settings'})).toBeVisible();
   await expect(gui).toContainText('/run/credentials/gui.api-token');
   await expect(gui).toContainText('/run/gui/api-ca.pem');
   await expect(gui.getByText('Saved previous gateway credential', {exact: true})
@@ -7597,6 +7597,8 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
   await expect(gui).not.toContainText('boot-token-value');
   await gui.getByRole('button', {name: 'Edit GUI startup settings'}).click();
   await expect(gui).toContainText('Smithproxy Core owns credential generation and rotation.');
+  await expect(gui.locator('header')).toContainText('controlled restart');
+  await expect(gui.locator('header')).not.toContainText('Active');
   const assets = gui.getByLabel('Override the packaged frontend asset directory');
   await assets.check();
   await gui.getByLabel('Frontend asset root').fill('/srv/discard');
@@ -7719,7 +7721,7 @@ test('reloads authoritative GUI configuration after a concurrent publication con
   await page.getByRole('button', {name: 'System', exact: true}).click();
   await page.getByRole('button', {name: 'GUI service', exact: true}).click();
   const gui = page.getByRole('article').filter({
-    has: page.getByRole('heading', {name: 'GUI service'}),
+    has: page.getByRole('heading', {name: 'Startup settings'}),
   });
   await gui.getByRole('button', {name: 'Edit GUI startup settings'}).click();
   await gui.getByLabel('Backend port').fill('20000');
@@ -7775,7 +7777,7 @@ test('keeps pending GUI startup activation visible in the global workflow', asyn
   await expect(page.getByRole('button', {name: 'GUI service'}))
     .toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('article').filter({
-    has: page.getByRole('heading', {name: 'GUI service'}),
+    has: page.getByRole('heading', {name: 'Startup settings'}),
   })).toContainText('Restart pending');
 });
 
