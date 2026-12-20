@@ -8367,6 +8367,29 @@ test('keeps a dated timestamp visible on every mobile log row', async ({page}) =
   }
 });
 
+test('loads startup resources directly from the status bar and reuses them on menu navigation', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready', unsavedConfig: true}, true);
+  let reads = 0;
+  await page.route('**/api/v1/config/archive', route => {
+    reads += 1;
+    return route.fulfill({json: {
+      state: 'ready', content_hash: `sha256:${'3'.repeat(64)}`,
+      resources: [{path: 'templates/notice.html', size: 32, executable: false}],
+    }});
+  });
+  await page.goto('/');
+  const unsaved = page.getByRole('button', {name: '● Running config: Unsaved'});
+  await expect(unsaved).toBeVisible();
+  expect(reads).toBe(0);
+  await unsaved.click();
+  const download = page.getByRole('link', {name: 'Download templates/notice.html'});
+  await expect(download).toBeVisible();
+  await page.getByRole('button', {name: 'Operations', exact: true}).click();
+  await page.getByRole('button', {name: 'Startup & backups', exact: true}).click();
+  await expect(download).toBeVisible();
+  expect(reads).toBe(1);
+});
+
 test('keeps an unsaved running configuration visible on mobile', async ({page}) => {
   await page.setViewportSize({width: 360, height: 740});
   await mockSystemApi(page, {smithproxy: 'ready', unsavedConfig: true}, true);

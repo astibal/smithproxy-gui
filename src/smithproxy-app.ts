@@ -1996,9 +1996,6 @@ export class SmithproxyApp extends LitElement {
       this.systemView = 'configuration';
       this.systemNavigationExpanded = wasActive ? !this.systemNavigationExpanded : true;
       void this.fitSidebarNavigation('System');
-      if (this.configReadAvailable && !this.archiveInventory && !this.archiveBusy) {
-        void this.loadArchiveInventory();
-      }
       if (this.configReadAvailable && !this.guiConfiguration && !this.guiConfigurationBusy) {
         void this.loadGuiConfiguration();
       }
@@ -2017,9 +2014,6 @@ export class SmithproxyApp extends LitElement {
     this.activeSection = 'System';
     this.systemView = kind;
     this.systemNavigationExpanded = true;
-    if (this.configReadAvailable && !this.archiveInventory && !this.archiveBusy) {
-      void this.loadArchiveInventory();
-    }
     if (kind === 'gui-service' && this.configReadAvailable &&
         !this.guiConfiguration && !this.guiConfigurationBusy) {
       void this.loadGuiConfiguration();
@@ -4856,6 +4850,16 @@ export class SmithproxyApp extends LitElement {
   }
 
   protected updated(changed: PropertyValues): void {
+    // Menu and status links share this entry point. Limit automatic reads
+    // to navigation and access changes so a failed read cannot trigger a loop.
+    const enteredView = changed.has('activeSection') || changed.has('systemView') || changed.has('configReadAvailable');
+    // GUI service edits also need the saved archive hash for publication.
+    const needsArchive = this.activeSection === 'System' &&
+      (this.systemView === 'configuration' || this.systemView === 'gui-service');
+    if (enteredView && needsArchive && !this.archiveInventory) {
+      void this.loadArchiveInventory();
+    }
+
     // Both the sidebar and the restart indicator can open this page.
     if (this.showManagementView && this.managementViews === 'idle') {
       void this.loadManagementViews();
