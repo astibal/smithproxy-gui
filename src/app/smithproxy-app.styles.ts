@@ -89,7 +89,7 @@ export const smithproxyAppStyles = css`
   .config-workflow .save-required { border-color: var(--app-warning); background: var(--app-warning); color: #17120a; }
   .config-workflow .restart-required { border-color: var(--app-warning); color: var(--app-warning); }
   .config-saved { color: var(--app-muted); font-size: 12px; white-space: nowrap; }
-  .config-saved::first-letter { text-transform: uppercase; }
+  .config-saved.compact { display: none; }
   .config-refresh { min-width: 28px; padding: 4px; border: 0; background: transparent; font-size: 19px; }
   .config-refresh:hover { background: transparent; color: var(--app-text); }
   .config-refresh.drift { color: var(--app-warning); animation: config-attention 2.4s ease-in-out infinite; }
@@ -992,7 +992,8 @@ export const smithproxyAppStyles = css`
   }
 
   @media (max-width: 1120px) {
-    .config-saved span { display: none; }
+    .config-saved { display: none; }
+    .config-saved.compact { display: inline; }
   }
   @media (min-width: 621px) and (max-width: 1120px) {
     .topbar { gap: 8px; padding: 0 12px; }

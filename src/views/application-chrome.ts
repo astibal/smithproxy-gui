@@ -81,9 +81,10 @@ export function renderApplicationHeader(model: ApplicationHeaderViewModel): Temp
     <h1>${model.title}</h1>
     <p>${model.description}</p>
     ${model.liveConfiguration ? html`
-      <div class="config-workflow" aria-label="Configuration changes">
+      <div class="config-workflow" role="group" aria-label="Configuration changes">
         ${!model.runningUnsaved && !model.draftChangeCount && !model.guiRestartPending ? html`
-          <span class="config-saved"><span>Running configuration </span>saved</span>
+          <span class="config-saved">Running configuration saved</span>
+          <span class="config-saved compact">Saved</span>
         ` : nothing}
         ${model.draftChangeCount > 0 && !model.reviewingDraft ? html`
           <button class="primary" type="button"
