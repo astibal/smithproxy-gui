@@ -1568,6 +1568,8 @@ export class SmithproxyApp extends LitElement {
   private async loadAdministratorInventory(): Promise<void> {
     if (!this.systemClient || this.gatewaySession?.authenticated !== true ||
         this.administratorInventoryBusy) return;
+    // A confirmation applies only to the inventory the operator reviewed.
+    this.administratorActionArmed = undefined;
     this.administratorInventoryBusy = true;
     this.administratorError = undefined;
     const accessEpoch = this.administratorAccessEpoch;
@@ -1575,12 +1577,6 @@ export class SmithproxyApp extends LitElement {
       const inventory = await this.systemClient.administratorInventory();
       if (!this.administratorAccessIsCurrent(accessEpoch)) return;
       this.administratorInventory = inventory;
-      if (this.administratorActionArmed) {
-        const armedName = this.administratorActionArmed.split(':', 2)[1];
-        if (!inventory.administrators.some(item => item.name === armedName)) {
-          this.administratorActionArmed = undefined;
-        }
-      }
     } catch (error) {
       if (!this.administratorAccessIsCurrent(accessEpoch)) return;
       this.administratorInventory = undefined;
@@ -1676,6 +1672,7 @@ export class SmithproxyApp extends LitElement {
       return;
     }
 
+    this.administratorActionArmed = undefined;
     this.administratorInventoryBusy = true;
     this.administratorError = undefined;
     this.administratorSuccess = undefined;
@@ -1689,7 +1686,6 @@ export class SmithproxyApp extends LitElement {
 
       if (!this.administratorAccessIsCurrent(accessEpoch)) return;
 
-      this.administratorActionArmed = undefined;
       this.administratorSuccess = result.changed
         ? `${name} password login was ${enabled ? 'enabled' : 'disabled'}.`
         : `${name} password login was already ${enabled ? 'enabled' : 'disabled'}.`;
@@ -1790,6 +1786,7 @@ export class SmithproxyApp extends LitElement {
       this.administratorSuccess = undefined;
       return;
     }
+    this.administratorActionArmed = undefined;
     this.administratorInventoryBusy = true;
     this.administratorError = undefined;
     this.administratorSuccess = undefined;
@@ -1799,7 +1796,6 @@ export class SmithproxyApp extends LitElement {
       const result = await this.systemClient.setAdministratorEnabled(
         name, enabled, inventory.revision, inventory.contentHash);
       if (!this.administratorAccessIsCurrent(accessEpoch)) return;
-      this.administratorActionArmed = undefined;
       this.administratorSuccess = result.changed
         ? `${name} was ${enabled ? 'enabled' : 'disabled'}; previous sessions were revoked.`
         : `${name} was already ${enabled ? 'enabled' : 'disabled'}.`;
@@ -1826,6 +1822,7 @@ export class SmithproxyApp extends LitElement {
       this.administratorSuccess = undefined;
       return;
     }
+    this.administratorActionArmed = undefined;
     this.administratorInventoryBusy = true;
     this.administratorError = undefined;
     this.administratorSuccess = undefined;
@@ -1835,7 +1832,6 @@ export class SmithproxyApp extends LitElement {
       await this.systemClient.removeAdministrator(
         name, inventory.revision, inventory.contentHash);
       if (!this.administratorAccessIsCurrent(accessEpoch)) return;
-      this.administratorActionArmed = undefined;
       this.administratorSuccess = `${name} was removed; previous sessions were revoked.`;
       reload = true;
     } catch (error) {
@@ -4733,8 +4729,11 @@ export class SmithproxyApp extends LitElement {
   }
 
   protected willUpdate(): void {
-    // A destructive confirmation belongs to one visit to the draft review.
+    // Destructive confirmations belong to one visit to the relevant view.
     if (this.activeSection !== 'Draft') this.discardDraftArmed = false;
+    if (this.activeSection !== 'System' || this.systemView !== 'administrators') {
+      this.administratorActionArmed = undefined;
+    }
 
     // Leaving results through navigation ends the search. Opening a drawer
     // over the results keeps the query for the return trip.
@@ -12516,6 +12515,7 @@ export class SmithproxyApp extends LitElement {
       editor: this.administratorEditor,
       keysEditor: this.administratorKeysEditor,
       actionArmed: this.administratorActionArmed,
+      cancelAction: () => { this.administratorActionArmed = undefined; },
       authenticated: this.gatewaySession?.authenticated === true,
       currentAdministrator: this.gatewaySession?.administrator,
       updateEditor: editor => { this.administratorEditor = editor; },

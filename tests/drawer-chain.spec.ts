@@ -7888,6 +7888,20 @@ test('manages Core-owned administrators independently from GUI service settings'
   await expect(card.getByRole('button', {name: 'Disable security-admin'})).toBeDisabled();
   await expect(card.getByRole('button', {name: 'Remove security-admin'})).toBeDisabled();
   await expect(card).toContainText('current session · protected from lockout');
+  const remove = card.getByRole('button', {name: 'Remove operations-admin', exact: true});
+  const confirm = card.getByRole('button', {name: 'Confirm remove operations-admin'});
+  await remove.click();
+  await expect(confirm).toBeVisible();
+  await page.getByRole('button', {name: 'GUI service', exact: true}).click();
+  await page.getByRole('button', {name: 'Administrators', exact: true}).click();
+  await expect(remove).toBeVisible();
+  await remove.click();
+  await card.getByRole('button', {name: 'Refresh', exact: true}).click();
+  await expect(remove).toBeEnabled();
+  await remove.click();
+  await card.getByRole('button', {name: 'Cancel action for operations-admin'}).click();
+  await expect(remove).toBeVisible();
+  expect(mutations).toHaveLength(0);
   await card.getByRole('button', {name: 'Edit SSH keys for operations-admin'}).click();
   await card.getByLabel('SSH authorized keys').fill(
     'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMSbCxvjqfJdrGJXrJ7rAF/rLnd6PhPkzxGfYOwPp2D/ operations@host',

@@ -21,6 +21,7 @@ export interface AdministratorViewModel {
   editor: AdministratorEditor | undefined;
   keysEditor: AdministratorKeysEditor | undefined;
   actionArmed: string | undefined;
+  cancelAction(): void;
   authenticated: boolean;
   currentAdministrator: string | null | undefined;
   updateEditor(editor: AdministratorEditor | undefined): void;
@@ -161,6 +162,8 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
           const disableKey = `disable:${administrator.name}`;
           const removeKey = `remove:${administrator.name}`;
           const passwordAuthenticationKey = `password-authentication:${administrator.name}`;
+          const confirming = model.actionArmed === disableKey || model.actionArmed === removeKey ||
+            model.actionArmed === passwordAuthenticationKey;
           return html`<span class="administrator-row" role="listitem">
             <code>${administrator.name}</code>
             <span class="runtime-state ${administrator.enabled ? 'success' : 'warning'}">
@@ -221,6 +224,9 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
               @click=${() => model.remove(administrator.name)}>
               ${model.actionArmed === removeKey ? 'Confirm remove' : 'Remove'}
             </button>
+            ${confirming ? html`
+              <button class="secondary" type="button" aria-label=${`Cancel action for ${administrator.name}`}
+                @click=${() => model.cancelAction()}>Cancel</button>` : nothing}
           </span>`;
         })}
         </div>
