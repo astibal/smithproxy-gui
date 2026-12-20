@@ -701,16 +701,20 @@ export const smithproxyAppStyles = css`
 
   @media (max-width: 620px) {
     .shell { grid-template: 52px minmax(0, 1fr) 36px / minmax(0, 1fr); }
-    .sidebar { grid-row: 1; display: flex; align-items: center; overflow-x: auto; padding: 6px 8px; border-right: 0; border-bottom: 1px solid var(--app-border); }
-    .brand { margin: 0 10px 0 0; }
-    nav { display: flex; }
-    nav button { width: 42px; padding: 8px; }
-    .nav-badge { display: none; }
-    .object-nav-item { display: flex; }
-    .nav-expand { display: none; }
-    .object-subnav { display: flex; margin: 0; padding: 0; border-left: 0; }
-    .object-subnav button { width: 42px; padding: 8px; }
-    .object-subnav .nav-label { display: none; }
+    /* Keep primary actions in place while the active category row scrolls independently. */
+    .shell:has(nav button[aria-current='page'][aria-expanded='true']) {
+      grid-template-rows: 96px minmax(0, 1fr) 36px;
+    }
+    .sidebar { display: flex; align-items: start; padding: 5px 8px; border-right: 0; border-bottom: 1px solid var(--app-border); }
+    .brand { margin: 6px 6px 0 0; }
+    nav { display: flex; flex-wrap: wrap; flex: 1; min-width: 0; gap: 2px; }
+    .nav-item { display: contents; }
+    .nav-item > button { display: grid; place-items: center; grid-template-columns: 1fr; flex: 1; min-width: 0; height: 42px; padding: 0; }
+    .nav-badge, .nav-expand { display: none; }
+    .object-subnav { display: flex; order: 1; flex: 0 0 100%; min-width: 0; overflow-x: auto; margin: 0; padding: 0; border-left: 0; }
+    .object-subnav button { display: flex; flex: none; width: auto; min-height: 42px; padding: 0 10px; }
+    .object-subnav .nav-icon, .object-subnav .nav-count { display: none; }
+    .object-subnav .nav-label { display: block; }
     .main { grid-row: 2; grid-template-rows: 94px minmax(0, 1fr) var(--console-height, 0px); }
     .topbar { display: grid; grid-template: auto auto / minmax(0, 1fr) auto auto; gap: 5px 8px; padding: 8px 12px; }
     .section-head { align-items: start; }

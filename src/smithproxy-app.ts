@@ -633,8 +633,12 @@ export class SmithproxyApp extends LitElement {
 
   static styles = smithproxyAppStyles;
 
+  private readonly compactNavigation = window.matchMedia('(max-width: 620px)');
+  private readonly refreshNavigation = () => this.requestUpdate();
+
   connectedCallback(): void {
     super.connectedCallback();
+    this.compactNavigation.addEventListener('change', this.refreshNavigation);
     try {
       const density = window.localStorage.getItem('smithproxy.policy-density');
       if (density === 'dense' || density === 'standard' || density === 'comfortable') {
@@ -679,6 +683,7 @@ export class SmithproxyApp extends LitElement {
     window.removeEventListener('online', this.handleOnline);
     window.removeEventListener('beforeunload', this.handleBeforeUnload);
     window.removeEventListener('popstate', this.handlePopState);
+    this.compactNavigation.removeEventListener('change', this.refreshNavigation);
     super.disconnectedCallback();
   }
 
@@ -16643,6 +16648,7 @@ export class SmithproxyApp extends LitElement {
       <div class="shell ${this.consoleAvailable ? 'console-available' : ''} ${
         this.consoleExpanded ? 'console-expanded' : ''}" @keydown=${this.handleKeydown}>
         ${renderSidebarNavigation({
+          compact: this.compactNavigation.matches,
           items: visibleNavigation,
           activeSection: this.activeSection,
           expanded: {

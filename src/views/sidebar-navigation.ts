@@ -21,6 +21,7 @@ export type ExpandableNavigationItem = (typeof expandableItems)[number];
 export interface SidebarNavigationViewModel {
   items: ReadonlyArray<PrimaryNavigationItem>;
   activeSection: string;
+  compact: boolean;
   expanded: Readonly<Record<ExpandableNavigationItem, boolean>>;
   networkView: NetworkView;
   objectKindFilter: ObjectKindFilter;
@@ -52,12 +53,15 @@ export function renderSidebarNavigation(model: SidebarNavigationViewModel): Temp
     <nav aria-label="Primary navigation">
       ${model.items.map(item => {
         const expandable = isExpandable(item);
+        // On small screens only the current section owns the second row.
+        const expanded = expandable && model.expanded[item] &&
+          (!model.compact || model.activeSection === item);
         const navigationClass = expandable ? `${item.toLowerCase()}-nav-item` : '';
         return html`
           <div class="nav-item ${navigationClass}">
             <button type="button"
               aria-current=${model.activeSection === item ? 'page' : nothing}
-              aria-expanded=${expandable ? String(model.expanded[item]) : nothing}
+              aria-expanded=${expandable ? String(expanded) : nothing}
               title=${item} @click=${() => model.selectPrimary(item)}>
               <span class="nav-icon" aria-hidden="true">${navigationIcons[item] ?? '·'}</span>
               <span class="nav-label">${item}</span>
@@ -67,7 +71,7 @@ export function renderSidebarNavigation(model: SidebarNavigationViewModel): Temp
               ? html`<span class="nav-badge" aria-hidden="true">${model.badge(item)}</span>` : nothing}
             ${item === 'Network' ? html`
               <div class="object-subnav" role="group" aria-label="Network categories"
-                ?hidden=${!model.expanded.Network}>
+                ?hidden=${!expanded}>
                 ${networkNavigation.map(category => html`<button type="button"
                   aria-label=${category.label} title=${category.label}
                   aria-current=${model.activeSection === 'Network' && model.networkView === category.kind
@@ -79,7 +83,7 @@ export function renderSidebarNavigation(model: SidebarNavigationViewModel): Temp
               </div>` : nothing}
             ${item === 'Objects' ? html`
               <div class="object-subnav" role="group" aria-label="Object categories"
-                ?hidden=${!model.expanded.Objects}>
+                ?hidden=${!expanded}>
                 ${objectNavigation.map(category => html`
                   <button type="button"
                     aria-current=${model.activeSection === 'Objects' &&
@@ -102,7 +106,7 @@ export function renderSidebarNavigation(model: SidebarNavigationViewModel): Temp
             ` : nothing}
             ${item === 'Monitoring' ? html`
               <div class="object-subnav" role="group" aria-label="Monitoring categories"
-                ?hidden=${!model.expanded.Monitoring}>
+                ?hidden=${!expanded}>
                 ${monitoringNavigation.map(category => html`<button type="button"
                   aria-label=${category.label} title=${category.label}
                   aria-current=${model.activeSection === 'Monitoring' && model.monitoringView === category.kind
@@ -114,7 +118,7 @@ export function renderSidebarNavigation(model: SidebarNavigationViewModel): Temp
               </div>` : nothing}
             ${item === 'Logs' ? html`
               <div class="object-subnav" role="group" aria-label="Log categories"
-                ?hidden=${!model.expanded.Logs}>
+                ?hidden=${!expanded}>
                 ${logsNavigation.map(category => html`<button type="button"
                   aria-label=${category.label} title=${category.label}
                   aria-current=${model.activeSection === 'Logs' && model.logsView === category.kind
@@ -126,7 +130,7 @@ export function renderSidebarNavigation(model: SidebarNavigationViewModel): Temp
               </div>` : nothing}
             ${item === 'System' ? html`
               <div class="object-subnav" role="group" aria-label="System categories"
-                ?hidden=${!model.expanded.System}>
+                ?hidden=${!expanded}>
                 ${systemNavigation.map(category => html`<button type="button"
                   aria-label=${category.label} title=${category.label}
                   aria-current=${model.activeSection === 'System' && model.systemView === category.kind

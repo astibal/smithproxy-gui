@@ -9464,3 +9464,31 @@ test('leaves configuration search when navigating and returns to the latest sect
   await expect(page.getByRole('heading', {name: 'Policies', exact: true})).toBeVisible();
   await expect(search).toHaveValue('');
 });
+
+test('keeps mobile navigation in bounds when switching expanded groups', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.goto('/');
+
+  const nav = page.getByRole('navigation', {name: 'Primary navigation'});
+  const primary = nav.locator('.nav-item > button');
+  const positions = () => primary.evaluateAll(buttons => buttons.map(button => {
+    const {x, y} = button.getBoundingClientRect();
+    return [x, y];
+  }));
+  await expect(nav).toBeVisible();
+  const initial = await positions();
+  for (const section of ['Objects', 'Monitoring', 'Network', 'Logs', 'System']) {
+    await nav.getByRole('button', {name: section, exact: true}).click();
+    const group = nav.getByRole('group');
+    await expect(nav.locator('button[aria-expanded="true"]')).toHaveCount(1);
+    await expect(group).toHaveCount(1);
+    await expect(group.locator('.nav-label').first()).toBeVisible();
+    await expect(group).toBeInViewport({ratio: 1});
+    expect(await positions()).toEqual(initial);
+    await expect(primary.last()).toBeInViewport({ratio: 1});
+  }
+  await nav.getByRole('button', {name: 'Policy', exact: true}).click();
+  await expect(nav.getByRole('group')).toHaveCount(0);
+  expect(await positions()).toEqual(initial);
+});
