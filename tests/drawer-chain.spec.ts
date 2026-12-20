@@ -1358,6 +1358,34 @@ test('opens management settings at the selected protected configuration group', 
   await expect(editor.getByLabel('Webhook', {exact: true})).toBeDisabled();
 });
 
+test('cycles keyboard focus through expanded and collapsed diagnostics', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'System', exact: true}).click();
+  await page.getByRole('button', {name: 'System settings', exact: true}).click();
+  await page.getByRole('button', {name: 'Open traffic settings'}).click();
+  const editor = page.getByRole('dialog', {name: 'Edit System settings'});
+  const summary = editor.locator('summary').filter({hasText: 'Developer diagnostics'});
+  const first = editor.getByRole('button', {name: 'Cancel', exact: true});
+  await expect(first).toBeVisible();
+  await first.focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(summary).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(first).toBeFocused();
+
+  await summary.focus();
+  await page.keyboard.press('Enter');
+  const crc = editor.getByLabel('Payload CRC logging');
+  await expect(crc).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(crc).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(summary).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(editor.getByLabel('Webhook bind interface')).toBeFocused();
+});
+
 test('opens each system status card at its protected configuration group', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'}, true, false);
   await page.goto('/');
@@ -5028,6 +5056,29 @@ test('recovers from a concurrent draft writer without losing either change set',
   await expect(changes).toContainText('Concurrent policy edit');
 });
 
+test('wraps focus inside the nested editor and restores its opener', async ({page}) => {
+  await mockSystemApi(page, {
+    smithproxy: 'ready', validationReady: true, commitReady: true, primitiveStructuralDraftsReady: true,
+  }, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Policy', exact: true}).click();
+  await page.getByRole('button', {name: /Policy 1 office/i}).click();
+  const opener = page.getByRole('button', {name: 'office', exact: true});
+  await opener.click();
+  const editor = page.getByRole('dialog', {name: 'Edit office', exact: true});
+  const first = editor.getByRole('button', {name: 'Cancel', exact: true});
+  const last = editor.getByRole('button', {name: 'Duplicate object'});
+  await expect(first).toBeVisible();
+  await expect(last).toBeEnabled();
+  await last.focus();
+  await page.keyboard.press('Tab');
+  await expect(first).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(last).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(opener).toBeFocused();
+});
+
 test('opens a policy and its referenced address object', async ({page}) => {
   await mockSystemApi(page, {
     smithproxy: 'ready',
@@ -5079,13 +5130,13 @@ test('opens a policy and its referenced address object', async ({page}) => {
   await expect(policyEditor).toHaveAttribute('inert', '');
   await expect(addressEditor).not.toHaveAttribute('inert', '');
 
-  const firstFocusable = addressEditor.getByRole('button', {name: 'Enter focus mode'});
-  const lastFocusable = addressEditor.getByRole('button', {name: 'Save to draft'});
-  await firstFocusable.focus();
+  const focusMode = addressEditor.getByRole('button', {name: 'Enter focus mode'});
+  const save = addressEditor.getByRole('button', {name: 'Save to draft'});
+  await focusMode.focus();
   await page.keyboard.press('Shift+Tab');
-  await expect(lastFocusable).toBeFocused();
+  await expect(save).toBeFocused();
   await page.keyboard.press('Tab');
-  await expect(firstFocusable).toBeFocused();
+  await expect(focusMode).toBeFocused();
 
   await expect(addressEditor.getByRole('button', {name: 'Save to draft'})).toBeEnabled();
   await expect(addressEditor.getByRole('status')).toHaveText('Validation ready');

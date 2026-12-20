@@ -8453,22 +8453,26 @@ export class SmithproxyApp extends LitElement {
       return;
     }
     if (event.key !== 'Tab' || this.drawers.length === 0) return;
-    const active = this.renderRoot.querySelectorAll<HTMLElement>('.drawer').item(this.drawers.length - 1);
+    const active = this.renderRoot.querySelector<HTMLElement>('.drawer[aria-modal="true"]');
     if (!active) return;
-    const focusable = [...active.querySelectorAll<HTMLElement>(
-      'button:not([disabled]), input:not([disabled]), select:not([disabled]), ' +
-      'textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+
+    // Leave navigation inside the drawer to the browser. Only wrap at a visible
+    // boundary, which can move when a details section opens or closes.
+    const candidates = [...active.querySelectorAll<HTMLElement>(
+      'button, input, select, textarea, a[href], summary, [tabindex]',
     )];
-    if (focusable.length === 0) { event.preventDefault(); active.focus(); return; }
+    const canTab = (element: HTMLElement) => element.tabIndex >= 0 &&
+      !element.matches(':disabled') && !element.closest('[inert]') &&
+      element.checkVisibility({visibilityProperty: true});
+    const first = candidates.find(canTab);
+    const last = candidates.reverse().find(canTab);
     const current = this.shadowRoot?.activeElement;
-    const index = focusable.indexOf(current as HTMLElement);
-    if (event.shiftKey && index <= 0) {
-      event.preventDefault();
-      focusable.at(-1)?.focus();
-    } else if (!event.shiftKey && (index < 0 || index === focusable.length - 1)) {
-      event.preventDefault();
-      focusable[0]?.focus();
-    }
+    const atBoundary = current === (event.shiftKey ? first : last);
+    if (!atBoundary && current && current !== active && active.contains(current)) return;
+
+    event.preventDefault();
+    const destination = event.shiftKey ? last : first;
+    (destination ?? active).focus();
   }
 
   private renderDraftReview() {
