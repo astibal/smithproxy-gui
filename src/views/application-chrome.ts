@@ -97,14 +97,11 @@ export function renderApplicationHeader(model: ApplicationHeaderViewModel): Temp
         ${model.draftChangeCount > 0 && !model.reviewingDraft ? html`
           <button class="primary" type="button"
             ?disabled=${model.editorOpen}
-            aria-label=${`Review draft · ${model.draftChangeCount}${
-              model.revisionDrift ? ' · live changed' : ''} — ${
-              model.revisionDrift ? 'Resolve draft' : 'Review & commit'} · ${model.draftChangeCount}`}
             title=${model.revisionDrift
               ? 'The running configuration changed after this draft was opened. Review the conflict.'
               : 'Review and commit pending changes to the running configuration.'}
             @click=${() => model.reviewDraft()}>
-            ${model.revisionDrift ? 'Resolve draft' : 'Review & commit'} · ${model.draftChangeCount}
+            ${model.revisionDrift ? 'Resolve draft' : 'Review draft'} · ${model.draftChangeCount}
           </button>
         ` : nothing}
         ${model.runningUnsaved ? html`

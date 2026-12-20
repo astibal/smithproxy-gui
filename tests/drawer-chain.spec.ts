@@ -3076,7 +3076,7 @@ for (const scenario of ['validation', 'commit', 'invalid header', 'missing recor
     await expect(audit.getByRole('listitem')).toHaveCount(1);
     await expect(audit.getByText('abc123-7')).toBeVisible();
     if (committing) {
-      await page.getByRole('button', {name: 'Review draft · 1'}).click();
+      await click('Review draft · 1');
       await expect(find).toBeVisible();
       await click('Logs');
       await click('Management audit');
@@ -5323,7 +5323,7 @@ test('detects an external revision while preserving and blocking the active draf
   await expect.poll(() => state.configFetches ?? 0).toBeGreaterThan(fetchesAfterNotice);
   await expect(notice).not.toBeVisible();
 
-  const review = page.getByRole('button', {name: 'Review draft · 1 · live changed'});
+  const review = page.getByRole('button', {name: 'Resolve draft · 1', exact: true});
   await expect(review).toBeVisible();
   await review.click();
   await expect(page.getByRole('alert')).toContainText('Live configuration changed.');
@@ -5360,7 +5360,7 @@ test('loads the first live snapshot when an existing draft arrives first', async
   await page.goto('/');
 
   await expect(page.getByText('Config: Ready')).toBeVisible();
-  await expect(page.getByRole('button', {name: 'Review draft · 1 · live changed'})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Resolve draft · 1', exact: true})).toBeVisible();
   await expect(page.locator('.statusbar')).not.toContainText('update waiting');
 });
 
