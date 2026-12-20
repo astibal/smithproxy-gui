@@ -5998,6 +5998,22 @@ test('opens stale listener alerts at the live traffic view from the status bar',
   await expect(page.locator('.workspace .content')).toBeFocused();
 });
 
+test('prioritizes dashboard outages and keeps check times readable on phones', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await mockSystemApi(page, {smithproxy: 'unreachable'}, true);
+  await page.goto('/');
+  await expect(page.getByRole('heading', {name: 'Active alerts'})).toBeInViewport();
+  const health = page.getByRole('table', {name: 'Operational subsystem health'});
+  const first = health.locator('tbody tr').first();
+  await expect(first).toContainText('Management connection');
+  await expect(first).toContainText('Unreachable');
+  await expect(first).not.toContainText('Fresh');
+  await first.evaluate(row => row.scrollIntoView({block: 'center'}));
+  for (const label of ['Last success', 'Checked']) {
+    await expect(first.locator(`[data-label="${label}"]`)).toBeInViewport({ratio: 1});
+  }
+});
+
 test('opens every operational health subsystem from an actionable health matrix', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'unreachable'}, true);
   await page.goto('/');

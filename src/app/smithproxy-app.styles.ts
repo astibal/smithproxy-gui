@@ -251,7 +251,6 @@ export const smithproxyAppStyles = css`
   .operational-health > summary::before { content: '›'; color: var(--app-muted); font-size: 20px; line-height: 1; }
   .operational-health[open] > summary::before { rotate: 90deg; }
   .operational-health > summary > div { margin-right: auto; }
-  .operational-health .network-config-table { margin-top: 12px; }
   .diagnostic-section > summary { display: flex; gap: 12px; align-items: center; cursor: pointer; list-style: none; }
   .diagnostic-section > summary::-webkit-details-marker { display: none; }
   .diagnostic-section > summary::before { content: '›'; color: var(--app-muted); font-size: 20px; line-height: 1; }
@@ -436,16 +435,18 @@ export const smithproxyAppStyles = css`
   .session-detail dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
   .listener-name { font-weight: 650; }
   .dashboard:has(> .diagnostic-section) { grid-template-columns: minmax(0, 1fr); }
-  .collector-table { container-type: inline-size; margin-top: 14px; }
-  .collector-table td { overflow-wrap: anywhere; }
+  :is(.collector-table, .health-table) { container-type: inline-size; margin-top: 14px; }
+  :is(.collector-table, .health-table) td { overflow-wrap: anywhere; }
   @container (max-width: 760px) {
-    .collector-table thead { position: absolute; clip-path: inset(50%); }
-    .collector-table tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 12px; }
-    .collector-table tbody tr + tr { border-top: 1px solid var(--app-border); }
-    .collector-table tbody td { border: 0; padding: 0; text-align: left; }
+    :is(.collector-table, .health-table) thead { position: absolute; clip-path: inset(50%); }
+    :is(.collector-table, .health-table) tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 12px; }
+    :is(.collector-table, .health-table) tbody tr + tr { border-top: 1px solid var(--app-border); }
+    :is(.collector-table, .health-table) tbody td { border: 0; padding: 0; text-align: left; }
+    .health-table tbody tr { align-items: center; }
+    .health-table tbody td:nth-child(even) { text-align: right; }
     .collector-table td:first-child, .collector-table td:last-child { grid-column: 1 / -1; }
-    .collector-table td[data-label]::before { display: block; content: attr(data-label); color: var(--app-muted); font-size: 12px; }
-    .collector-table .health-link { min-height: 32px; }
+    :is(.collector-table, .health-table) td[data-label]::before { display: block; content: attr(data-label); color: var(--app-muted); font-size: 12px; }
+    :is(.collector-table, .health-table) .health-link { min-height: 32px; text-align: left; }
   }
   .metrics-message { padding: 11px 13px; border: 1px solid var(--app-border); border-radius: 3px; color: var(--app-muted); }
   .privacy-note { padding: 10px 13px; border-left: 3px solid var(--app-success); background: var(--app-success-bg); color: var(--app-muted); }

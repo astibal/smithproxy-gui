@@ -11671,16 +11671,17 @@ export class SmithproxyApp extends LitElement {
     const issueCount = items.filter(item => !item.current).length;
     if (issueCount === 0) return nothing;
 
+    items.sort((a, b) => Number(a.current) - Number(b.current));
     return html`
       <section class="runtime-summary" aria-label="Operational health matrix">
-        <details class="monitor-panel operational-health" ?open=${issueCount > 0}>
+        <details class="monitor-panel operational-health" open>
           <summary class="runtime-heading">
-            <div><h3>Operational health</h3><p>Availability and freshness of administrator-facing services</p></div>
-            <span class="runtime-state ${issueCount > 0 ? 'warning' : 'success'}">
-              ${issueCount > 0 ? `${issueCount} require attention` : '● All current'}
+            <div><h3>Operational health</h3></div>
+            <span class="runtime-state warning">
+              ${issueCount} ${issueCount === 1 ? 'requires' : 'require'} attention
             </span>
           </summary>
-          <div class="table network-config-table" tabindex="0">
+          <div class="table health-table">
             <table class="listener-table" aria-label="Operational subsystem health">
               <thead><tr><th>Subsystem</th><th>State</th><th>Last success</th><th>Checked</th></tr></thead>
               <tbody>${items.map(item => html`<tr>
@@ -11688,9 +11689,10 @@ export class SmithproxyApp extends LitElement {
                     aria-label=${`Open ${item.name} details`}
                     @click=${() => this.openOperationalHealthDetails(item.target)}>${item.name}</button></td>
                   <td><span class="runtime-state ${item.tone}">
-                    ● ${displayState(item.state)} · ${freshnessLabel(item.freshness.state)}
+                    ● ${item.state === 'ready' && !item.current ? freshnessLabel(item.freshness.state) : displayState(item.state)}
                   </span></td>
-                  <td>${this.sampleAgeLabel(item.lastSuccess)}</td><td>${this.sampleAgeLabel(item.checked)}</td>
+                  <td data-label="Last success">${this.sampleAgeLabel(item.lastSuccess)}</td>
+                  <td data-label="Checked">${this.sampleAgeLabel(item.checked)}</td>
                 </tr>`)}</tbody>
             </table>
           </div>
@@ -12110,8 +12112,8 @@ export class SmithproxyApp extends LitElement {
   private renderDashboard() {
     return html`
       <div class="content dashboard" tabindex="0">
-        ${this.renderRuntimeSummary(true)}
         ${this.renderActiveAlerts()}
+        ${this.renderRuntimeSummary(true)}
         ${this.renderOperationalHealth()}
         ${this.renderRuntimeHistory()}
       </div>
