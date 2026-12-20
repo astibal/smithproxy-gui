@@ -372,6 +372,7 @@ export const smithproxyAppStyles = css`
   .trend-bar.empty { height: 2px; background: var(--app-border); opacity: .55; }
   .scope-note { padding: 12px 14px; border-left: 3px solid var(--app-brand); background: var(--app-raised); color: var(--app-muted); }
   .runtime-summary { display: grid; gap: 12px; }
+  #listener-workload { scroll-margin-block-start: 12px; }
   .runtime-heading { display: flex; gap: 16px; align-items: end; justify-content: space-between; }
   .runtime-heading h3 { margin: 0; font-size: 16px; }
   .runtime-heading p { margin: 3px 0 0; color: var(--app-muted); }

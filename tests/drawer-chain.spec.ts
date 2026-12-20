@@ -6685,9 +6685,15 @@ test('opens real operational views from dashboard runtime metrics', async ({page
   await expect(page.getByRole('region', {name: 'Runtime history'})).toBeVisible();
 
   await page.getByRole('button', {name: 'Dashboard', exact: true}).click();
-  await runtime.getByRole('button', {name: /Workers/u}).click();
-  await expect(page.getByRole('heading', {level: 1, name: 'Network'})).toBeVisible();
-  await expect(page.getByRole('button', {name: 'Listeners', exact: true})).toHaveAttribute('aria-current', 'page');
+  await page.setViewportSize({width: 390, height: 800});
+  const workers = runtime.getByRole('button', {name: /Workers/u});
+  await expect(workers).toContainText('2 listeners with workers');
+  await workers.click();
+  const workload = page.getByRole('region', {name: 'Listener workload'});
+  await expect(workload).toBeFocused();
+  await expect(workload.getByRole('heading')).toBeInViewport({ratio: 1});
+  await expect(workload.getByRole('row').filter({hasText: 'tcp'}).getByText('2', {exact: true})).toBeVisible();
+  await page.getByRole('button', {name: 'Listeners', exact: true}).click();
   await expect(page.getByRole('table', {name: 'Configured ingress modes'})).toBeVisible();
 });
 

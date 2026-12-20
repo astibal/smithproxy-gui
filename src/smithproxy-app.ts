@@ -11275,11 +11275,11 @@ export class SmithproxyApp extends LitElement {
       <div class="content dashboard" tabindex="0">
         ${this.renderRuntimeSummary(true)}
         <div class="section-head">
-          <div><h2>Network activity</h2><p>Neighborhood, listener workload, and interface synchronization</p></div>
+          <h2>Network activity</h2>
         </div>
         ${this.renderNeighborSummary()}
         ${this.metricsAvailable && metrics.lastSuccessAtUnixMs !== null ? html`
-        <section class="runtime-summary" aria-label="Listener workload">
+        <section id="listener-workload" class="runtime-summary" tabindex="-1" aria-label="Listener workload">
           <div class="runtime-heading">
             <h3>Listener workload</h3>
             <span class="runtime-state ${presentation.tone}">● ${presentation.label}</span>
@@ -11664,9 +11664,9 @@ export class SmithproxyApp extends LitElement {
       section = 'Monitoring';
       this.monitoringView = target;
       this.monitoringNavigationExpanded = true;
-    } else if (target === 'neighborhood' || target === 'interfaces') {
+    } else if (target === 'neighborhood' || target === 'interfaces' || target === 'listener-workload') {
       section = 'Network';
-      this.networkView = target;
+      this.networkView = target === 'listener-workload' ? 'overview' : target;
       this.networkNavigationExpanded = true;
     } else {
       section = 'System';
@@ -11677,7 +11677,8 @@ export class SmithproxyApp extends LitElement {
     this.activeSection = section;
     void this.fitSidebarNavigation(section);
     await this.updateComplete;
-    const panel = panelId && this.renderRoot.querySelector<HTMLElement>(`#${panelId}`);
+    const destination = target === 'listener-workload' ? target : panelId;
+    const panel = destination && this.renderRoot.querySelector<HTMLElement>(`#${destination}`);
     if (panel) {
       // A direct status link must reveal its target before moving keyboard focus.
       const details = panel.closest('details');
@@ -11897,17 +11898,18 @@ export class SmithproxyApp extends LitElement {
     const presentation = this.collectorPresentation(
       metrics.state, metrics.lastSuccessAtUnixMs, 5_000,
     );
+    const listenersWithWorkers = metrics.listeners.filter(listener => listener.workers > 0).length;
     const metric = (
-      target: 'sessions' | 'traffic' | 'listeners', label: string, content: unknown,
+      target: 'sessions' | 'traffic' | 'listener-workload', label: string, content: unknown,
     ) => interactive ? html`
       <button class="metric metric-action" type="button" title=${label}
-        @click=${() => this.openRuntimeMetricDetails(target)}>${content}</button>
+        @click=${() => this.openOperationalHealthDetails(target)}>${content}</button>
     ` : html`<article class="metric">${content}</article>`;
     return html`
       <section class="runtime-summary traffic-summary" aria-label="Runtime metrics summary">
         <div class="runtime-heading">
           <div><h3>Runtime traffic</h3></div>
-          <span class="runtime-state ${presentation.tone}">
+          <span class="runtime-state ${presentation.tone}" title=${this.timeLabel(metrics.lastSuccessAtUnixMs)}>
             ● ${presentation.label}
           </span>
         </div>
@@ -11930,28 +11932,16 @@ export class SmithproxyApp extends LitElement {
             <strong class="metric-value">${this.formatBytes(metrics.totals.bytesUp + metrics.totals.bytesDown)}</strong>
             <span class="metric-note">${this.formatBytes(metrics.totals.bytesUp)} up · ${this.formatBytes(metrics.totals.bytesDown)} down</span>
           `)}
-          ${metric('listeners', 'Open listener workers', html`
+          ${metric('listener-workload', 'Open listener workload', html`
             <span class="metric-label">Workers</span>
             <strong class="metric-value">${metrics.totals.workers.toLocaleString()}</strong>
-            <span class="metric-note">Last success: ${this.timeLabel(metrics.lastSuccessAtUnixMs)}</span>
+            <span class="metric-note">${metrics.listeners.length
+              ? `${listenersWithWorkers} ${listenersWithWorkers === 1 ? 'listener' : 'listeners'} with workers`
+              : 'No listener breakdown'}</span>
           `)}
         </div>
       </section>
     `;
-  }
-
-  /** Opens the real administrator surface represented by an aggregate runtime metric. */
-  private openRuntimeMetricDetails(target: 'sessions' | 'traffic' | 'listeners'): void {
-    if (target === 'listeners') {
-      this.activeSection = 'Network';
-      this.networkView = 'configuration';
-      this.networkNavigationExpanded = true;
-    } else {
-      this.activeSection = 'Monitoring';
-      this.monitoringView = target;
-      this.monitoringNavigationExpanded = true;
-    }
-    window.scrollTo({top: 0, behavior: 'smooth'});
   }
 
   private renderRuntimeHistory() {
