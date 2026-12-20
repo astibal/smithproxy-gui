@@ -127,6 +127,7 @@ import {
   renderGuiConfigurationCard as renderGuiConfigurationCardView,
   type EditableGuiConfiguration,
 } from './views/gui-configuration-view';
+import {listenerSettings} from './views/listener-settings';
 import {renderSystemSettingsView} from './views/system-settings-view';
 import {
   renderCapturePostureView,
@@ -10991,23 +10992,7 @@ export class SmithproxyApp extends LitElement {
     }
     const scalar = <T extends ConfigScalar>(path: string, fallback: T) =>
       this.presentedValue(`settings.${path}`, fallback);
-    const listener = (name: string, prefix: string, livePort: number, liveWorkers: number) => {
-      const port = scalar(`${prefix}_port`, livePort);
-      const workers = scalar(`${prefix}_workers`, liveWorkers);
-      return {name, port, workers, pending: port !== livePort || workers !== liveWorkers};
-    };
-    const {ports, workers} = settings;
-    const listeners = [
-      listener('Plaintext', 'plaintext', ports.plaintext, workers.plaintext),
-      listener('TLS', 'ssl', ports.tls, workers.tls),
-      listener('UDP', 'udp', ports.udp, workers.udp),
-      listener('DTLS', 'dtls', ports.dtls, workers.dtls),
-      listener('QUIC', 'quic', ports.quic, workers.quic),
-      listener('SOCKS', 'socks', ports.socks, workers.socks),
-      listener('HTTP CONNECT', 'http_connect', ports.httpConnect, workers.httpConnect),
-    ];
-    const workerLabel = (workers: number) => workers === -1 ? 'Disabled' :
-      workers === 0 ? 'Default' : workers.toLocaleString();
+    const listeners = Object.values(listenerSettings(settings, scalar));
     const ingress = (name: string, path: string, live: boolean, security: string, changed = false) => {
       const enabled = scalar(path, live);
       return {name, enabled, security, pending: enabled !== live || changed};
@@ -11049,7 +11034,7 @@ export class SmithproxyApp extends LitElement {
             <thead><tr><th>Listener</th><th>Port</th><th>Workers</th></tr></thead>
             <tbody>${listeners.map(listener => html`<tr>
               <td class="listener-name">${listener.name} ${listener.pending ? pending : nothing}</td>
-              <td>${listener.port}</td><td>${workerLabel(listener.workers)}</td>
+              <td>${listener.port}</td><td>${listener.workers}</td>
             </tr>`)}</tbody>
           </table>
         </div>

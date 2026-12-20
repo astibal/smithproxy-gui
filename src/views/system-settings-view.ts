@@ -1,5 +1,6 @@
 import {html, nothing, type TemplateResult} from 'lit';
 import type {ConfigScalar, SystemSettings} from '../api/models';
+import {listenerSettings} from './listener-settings';
 import type {SettingsGroup} from '../app/navigation';
 
 interface SystemSettingsViewModel {
@@ -24,7 +25,7 @@ export function renderSystemSettingsView(model: SystemSettingsViewModel): Templa
     groups.some(group => model.pendingGroups.has(group)) ? pendingBadge : nothing;
   const draftNotice = html`<p class="scope-note" role="status">Draft values · not applied yet</p>`;
   const syslogServer = setting('syslog_server', settings.logging.syslogServer);
-  const workers = (value: number) => value === -1 ? 'Disabled' : String(value);
+  const listeners = listenerSettings(settings, setting);
   const proxyRow = (name: string, enabled: boolean, requiresAuth: boolean) => {
     const anonymous = enabled && !requiresAuth;
     const access = requiresAuth ? 'Authentication required' : 'Anonymous access';
@@ -58,9 +59,9 @@ export function renderSystemSettingsView(model: SystemSettingsViewModel): Templa
         </div>
       </header>
       <dl>
-        <dt>Plaintext / TLS</dt><dd>${workers(setting('plaintext_workers', settings.workers.plaintext))} / ${workers(setting('ssl_workers', settings.workers.tls))}</dd>
-        <dt>UDP / DTLS / QUIC</dt><dd>${workers(setting('udp_workers', settings.workers.udp))} / ${workers(setting('dtls_workers', settings.workers.dtls))} / ${workers(setting('quic_workers', settings.workers.quic))}</dd>
-        <dt>SOCKS / CONNECT</dt><dd>${workers(setting('socks_workers', settings.workers.socks))} / ${workers(setting('http_connect_workers', settings.workers.httpConnect))}</dd>
+        <dt>Plaintext / TLS</dt><dd>${listeners.plaintext.workers} / ${listeners.tls.workers}</dd>
+        <dt>UDP / DTLS / QUIC</dt><dd>${listeners.udp.workers} / ${listeners.dtls.workers} / ${listeners.quic.workers}</dd>
+        <dt>SOCKS / CONNECT</dt><dd>${listeners.socks.workers} / ${listeners.httpConnect.workers}</dd>
         <dt>TLS autodetect</dt><dd>${setting('ssl_autodetect', settings.tlsAutodetect) ? 'Enabled' : 'Disabled'}</dd>
         <dt>Kernel TLS</dt><dd>${setting('ssl_use_ktls', settings.kernelTls) ? 'Requested' : 'Disabled'}</dd>
       </dl>
@@ -70,9 +71,9 @@ export function renderSystemSettingsView(model: SystemSettingsViewModel): Templa
         <button class="secondary" type="button" @click=${open('listeners')}>Open listener settings</button>
       </header>
       <dl>
-        <dt>Plaintext / TLS</dt><dd>${setting('plaintext_port', settings.ports.plaintext)} / ${setting('ssl_port', settings.ports.tls)}</dd>
-        <dt>UDP / QUIC</dt><dd>${setting('udp_port', settings.ports.udp)} / ${setting('quic_port', settings.ports.quic)}</dd>
-        <dt>HTTP CONNECT</dt><dd>${setting('http_connect_port', settings.ports.httpConnect)}</dd>
+        <dt>Plaintext / TLS</dt><dd>${listeners.plaintext.port} / ${listeners.tls.port}</dd>
+        <dt>UDP / DTLS / QUIC</dt><dd>${listeners.udp.port} / ${listeners.dtls.port} / ${listeners.quic.port}</dd>
+        <dt>SOCKS / CONNECT</dt><dd>${listeners.socks.port} / ${listeners.httpConnect.port}</dd>
       </dl>
     </article>
     <article class="domain-card" data-system-section="settings">

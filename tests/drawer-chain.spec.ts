@@ -8781,6 +8781,34 @@ test('materializes absent nested settings groups through editable defaults', asy
   ]));
 });
 
+test('shows identical listener ports and worker modes across System and Network', async ({page}) => {
+  await mockSystemApi(page, {
+    smithproxy: 'ready', workerOverrides: {socks: -1},
+    initialDraftChanges: [
+      {path: 'settings.quic_workers', value: -1},
+      {path: 'settings.dtls_port', value: 51443},
+      {path: 'settings.socks_port', value: 1081},
+    ],
+  }, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'System', exact: true}).click();
+  await page.getByRole('button', {name: 'System settings', exact: true}).click();
+  const workers = page.getByRole('article').filter({hasText: 'Worker pools'});
+  await expect(workers).toContainText('UDP / DTLS / QUIC1 / 1 / Disabled');
+  await expect(workers).toContainText('SOCKS / CONNECTLegacy (-1) / 1');
+  const ports = page.getByRole('article').filter({hasText: 'Listener endpoints'});
+  await expect(ports).toContainText('UDP / DTLS / QUIC50080 / 51443 / 443');
+  await expect(ports).toContainText('SOCKS / CONNECT1081 / 3128');
+
+  await page.getByRole('button', {name: 'Network', exact: true}).click();
+  await page.getByRole('button', {name: 'Listeners', exact: true}).click();
+  const table = page.getByRole('table', {name: 'Configured listener ports and workers'});
+  await expect(table.getByRole('row', {name: /^DTLS /u}).getByRole('cell').nth(1)).toHaveText('51443');
+  await expect(table.getByRole('row', {name: /^SOCKS /u}).getByRole('cell').nth(1)).toHaveText('1081');
+  await expect(table.getByRole('row', {name: /^SOCKS /u})).toContainText('Legacy (-1)');
+  await expect(table.getByRole('row', {name: /^QUIC /u})).toContainText('Disabled');
+});
+
 test('preserves legacy worker values while enforcing pinned worker semantics', async ({page}) => {
   const state: MockState = {
     smithproxy: 'ready', workerOverrides: {socks: -1}, draftMutationBatches: [],
@@ -9016,6 +9044,7 @@ test('shows and saves the complete typed system and capture configuration', asyn
     has: page.getByRole('heading', {name: 'Worker pools'}),
   });
   await expect(workerCard).toContainText('Plaintext / TLS2 / 8');
+  await expect(workerCard).toContainText('UDP / DTLS / QUIC1 / 1 / Default');
   const listenerCard = page.getByRole('article').filter({
     has: page.getByRole('heading', {name: 'Listener endpoints'}),
   });
