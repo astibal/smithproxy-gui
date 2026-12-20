@@ -8993,6 +8993,7 @@ test('manages Core-owned administrators independently from GUI service settings'
     .not.toContainText('operations-admin');
 
   await card.getByRole('button', {name: 'Change password for security-admin'}).click();
+  await expect(card.getByText(/Changing your password ends your sessions/)).toBeVisible();
   await card.getByLabel('New password').fill('replacement-security-password');
   await card.getByLabel('Confirm password').fill('different-security-password');
   await expect(card.getByRole('alert')).toContainText('Passwords do not match.');
@@ -9125,6 +9126,7 @@ test('keeps administrator management independent from configuration read access'
     }});
   });
 
+  await page.setViewportSize({width: 320, height: 720});
   await page.goto('/');
   await page.getByRole('button', {name: 'System', exact: true}).click();
   await page.getByRole('button', {name: 'Administrators', exact: true}).click();
@@ -9139,7 +9141,12 @@ test('keeps administrator management independent from configuration read access'
   await name.fill(' operations-admin ');
   await expect(name).toHaveAttribute('aria-invalid', 'true');
   await expect(name).toHaveAccessibleDescription('An administrator with this name already exists.');
-  await card.getByLabel('Password', {exact: true}).fill('audit-password-1234');
+  const password = card.getByLabel('Password', {exact: true});
+  await password.fill('short');
+  await expect(password).toHaveAccessibleDescription('Too short. Use at least 14 characters.');
+  await expect(password).toHaveAttribute('aria-invalid', 'true');
+  await password.fill('audit-password-1234');
+  await expect(password).toHaveAttribute('aria-invalid', 'false');
   await card.getByLabel('Confirm password').fill('audit-password-1234');
   const create = card.getByRole('button', {name: 'Create administrator'});
   await expect(create).toBeDisabled();
@@ -9149,6 +9156,7 @@ test('keeps administrator management independent from configuration read access'
   await expect.poll(() => createdAdministrator).toEqual({
     name: 'audit-admin', password: 'audit-password-1234',
   });
+  await expect(card.getByText('audit-admin is available immediately.')).toBeInViewport({ratio: 1});
 });
 
 test('reloads administrator inventory after a concurrent mutation conflict', async ({page}) => {

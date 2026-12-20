@@ -1,6 +1,7 @@
 import {html, nothing, type TemplateResult} from 'lit';
 import {
-  administratorKeyLimit, administratorKeyLength, validAdministratorName,
+  administratorKeyLimit, administratorKeyLength, administratorPasswordMin, administratorPasswordMax,
+  validAdministratorName,
   type AdministratorInventory, type AdministratorRecord,
 } from '../api/system-client';
 
@@ -103,10 +104,11 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
   const name = editor?.name.trim();
   const duplicate = editor?.mode === 'create' && accounts.some(item => item.name === name);
   const editorNameValid = validAdministratorName(name) && !duplicate;
-  const editorPasswordLengthInvalid = editor !== undefined && editor.password.length > 0 &&
-    (editor.password.length < 14 || editor.password.length > 1024);
-  const editorPasswordValid = editor !== undefined && editor.password.length >= 14 &&
-    editor.password.length <= 1024 && editor.password === editor.confirmation;
+  const passwordLength = editor?.password.length ?? 0;
+  const lengthValid = passwordLength >= administratorPasswordMin && passwordLength <= administratorPasswordMax;
+  const passwordTooShort = passwordLength > 0 && passwordLength < administratorPasswordMin;
+  const editorPasswordLengthInvalid = passwordLength > 0 && !lengthValid;
+  const editorPasswordValid = editor !== undefined && lengthValid && editor.password === editor.confirmation;
   const editorConfirmationMismatch = editor !== undefined && editor.confirmation.length > 0 &&
     editor.password !== editor.confirmation;
   const inventoryUnavailableMessage = model.authenticated
@@ -134,7 +136,7 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
     ${model.success ? html`
       <div class="metrics-message success" role="status" data-admin-success>${model.success}</div>` : nothing}
     ${editor ? html`
-      <form class="archive-resource-editor gui-config-editor"
+      <form class="archive-resource-editor gui-config-editor administrator-password"
         @submit=${(event: SubmitEvent) => {
           event.preventDefault();
           if (editorNameValid && editorPasswordValid && !model.busy) model.saveEditor();
@@ -154,18 +156,21 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
               : 'Use 1 to 64 letters, digits, dots, underscores, hyphens, or @.'}</small>
           ` : nothing}
         </label>
-        <label><span>${editor.mode === 'create' ? 'Password' : 'New password'}</span>
-          <input type="password" autocomplete="new-password" maxlength="1024"
+        <label><span id="administrator-password-label">${editor.mode === 'create' ? 'Password' : 'New password'}</span>
+          <input type="password" autocomplete="new-password" maxlength=${administratorPasswordMax}
             aria-invalid=${editorPasswordLengthInvalid ? 'true' : 'false'}
-            aria-describedby="administrator-password-help"
+            aria-labelledby="administrator-password-label" aria-describedby="administrator-password-help"
             .value=${editor.password}
             @input=${(event: Event) => {
               const input = event.currentTarget;
               if (input instanceof HTMLInputElement) model.updateEditor({...editor, password: input.value});
             }}>
+          <small id="administrator-password-help" aria-live="polite">${passwordTooShort
+            ? `Too short. Use at least ${administratorPasswordMin} characters.`
+            : `Passwords require ${administratorPasswordMin} to ${administratorPasswordMax} characters.`}</small>
         </label>
         <label><span>Confirm password</span>
-          <input type="password" autocomplete="new-password" maxlength="1024"
+          <input type="password" autocomplete="new-password" maxlength=${administratorPasswordMax}
             aria-invalid=${editorConfirmationMismatch ? 'true' : 'false'}
             aria-describedby=${editorConfirmationMismatch ? 'administrator-confirmation-error' : nothing}
             .value=${editor.confirmation}
@@ -180,7 +185,11 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
           <p id="administrator-confirmation-error" class="metrics-message danger" role="alert">
             Passwords do not match.
           </p>` : nothing}
-        <p id="administrator-password-help" class="metric-note">Passwords require 14 to 1024 characters.</p>
+        ${editor.mode === 'password' ? html`
+          <p class="metric-note">${editor.name === signedInName
+            ? 'Changing your password ends your sessions. Sign in again with the new password.'
+            : 'Changing the password ends this account’s sessions.'}</p>
+        ` : nothing}
         <div class="archive-actions">
           <button class="primary" type="submit"
             ?disabled=${model.busy || !editorNameValid || !editorPasswordValid}>

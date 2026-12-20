@@ -1716,8 +1716,10 @@ export class SmithproxyApp extends LitElement {
       return;
     }
 
-    if (!reload) return;
+    if (reload) await this.refreshAfterAdministratorEdit(accessEpoch);
+  }
 
+  private async refreshAfterAdministratorEdit(accessEpoch: number): Promise<void> {
     await this.loadAdministratorInventory();
     await this.updateComplete;
     if (this.administratorAccessIsCurrent(accessEpoch)) {
@@ -1844,7 +1846,7 @@ export class SmithproxyApp extends LitElement {
       await this.logoutAdministrator('Password changed. Sign in again with the new password.');
       return;
     }
-    if (reload) await this.loadAdministratorInventory();
+    if (reload) await this.refreshAfterAdministratorEdit(accessEpoch);
   }
 
   private async setCoreAdministratorEnabled(name: string, enabled: boolean): Promise<void> {

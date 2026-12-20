@@ -163,6 +163,8 @@ export interface GuiConfiguration {
   };
 }
 
+export const administratorPasswordMin = 14;
+export const administratorPasswordMax = 1024;
 export const administratorKeyLimit = 32;
 export const administratorKeyLength = 4096;
 
@@ -2297,8 +2299,8 @@ export class SystemClient {
 
   #validateAdministratorPassword(name: string, password: string): void {
     if (!validAdministratorName(name)) throw new Error('Invalid administrator name.');
-    if (password.length < 14 || password.length > 1024) {
-      throw new Error('Administrator password must contain 14 through 1024 characters.');
+    if (password.length < administratorPasswordMin || password.length > administratorPasswordMax) {
+      throw new Error(`Administrator password must contain ${administratorPasswordMin} through ${administratorPasswordMax} characters.`);
     }
   }
 

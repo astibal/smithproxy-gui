@@ -654,6 +654,17 @@ export const smithproxyAppStyles = css`
   .gui-config-fields > p { grid-column: 1 / -1; margin: 0; }
   .gui-config-toggle { display: flex !important; grid-column: 1 / -1; grid-template-columns: auto minmax(0, 1fr) !important; gap: 8px !important; align-items: start; color: var(--app-muted); }
   .gui-config-toggle input { width: auto; margin-top: 2px; }
+  .administrator-password { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .administrator-password label:first-child { grid-column: 1 / -1; max-width: 440px; }
+  .administrator-password input {
+    padding: 8px; background: var(--app-input); color: var(--app-text);
+    border: 1px solid var(--app-border); border-radius: 3px;
+  }
+  .administrator-password input:read-only { background: transparent; color: var(--app-muted); }
+  .administrator-password input[aria-invalid=true] { border-color: var(--app-danger); }
+  .administrator-password input[aria-invalid=true] + small,
+  .administrator-password .danger { color: var(--app-danger); }
+  .administrator-password .archive-actions { margin-top: 4px; }
   .administrator-keys { grid-column: 1 / -1; overflow-wrap: anywhere; }
   .administrator-keys textarea {
     width: 100%; min-width: 0; resize: vertical; padding: 9px;
