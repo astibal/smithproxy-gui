@@ -6280,12 +6280,14 @@ test('narrows observed connections from a transport summary without losing local
   await search.fill('');
   await expect(table).toContainText('Policy 1');
   await expect(table).not.toContainText('DNS');
-  await transport.selectOption('udp');
-  await expect(table).toContainText('DNS');
-  await expect(table).not.toContainText('Policy 1');
-  await page.getByRole('button', {name: 'Clear filters'}).click();
-  await expect(transport).toHaveValue('');
-  await expect(table.locator('tbody tr')).toHaveCount(2);
+  for (const protocol of ['udp', 'tls']) {
+    await transport.selectOption(protocol);
+    await expect(table.locator('tbody tr')).toHaveCount(1);
+    await expect(table).toContainText(protocol === 'udp' ? 'DNS' : 'Policy 1');
+    await page.getByRole('button', {name: 'Clear filters'}).click();
+    await expect(transport).toHaveValue('');
+    await expect(table.locator('tbody tr')).toHaveCount(2);
+  }
 });
 
 test('sorts session totals and keeps the inspected connection across reordering', async ({page}) => {
@@ -9833,3 +9835,40 @@ test('withholds neighborhood and TLS counters until the first successful sample'
   await expect(cache).toContainText('No successful');
   await expect(cache).not.toContainText('Cached certificates');
 });
+
+test('keeps session sorting and inspection reachable at narrow widths', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Monitoring', exact: true}).click();
+  await page.getByRole('button', {name: 'Sessions', exact: true}).click();
+  const table = page.getByRole('table', {name: 'Observed proxy sessions'});
+  const summary = page.getByRole('table', {name: 'Session traffic by transport'});
+  const inspect = table.getByRole('button', {name: /^Inspect session \[2001/});
+  for (const width of [390, 768, 1024, 1280]) {
+    await page.setViewportSize({width, height: 800});
+    await expect(table.getByRole('button', {name: 'Rate'})).toBeVisible();
+    await inspect.click();
+    await expect(table.getByRole('group', {name: 'Session details'})).toContainText('[2001:db8::53]:53');
+    for (const view of [table, summary]) {
+      expect(await view.evaluate(node => node.scrollWidth <= node.parentElement!.clientWidth)).toBe(true);
+    }
+    await table.getByRole('button', {name: /^Hide session/}).click();
+  }
+});
+
+for (const missing of ['activity', 'connections']) {
+  test(`keeps independent session data visible without ${missing}`, async ({page}) => {
+    await mockSystemApi(page, {smithproxy: 'ready'}, true);
+    const path = missing === 'activity' ? 'sessions/activity' : 'sessions';
+    await page.route('**/api/v1/' + path, route => route.fulfill({status: 503}));
+    await page.goto('/');
+    await page.getByRole('button', {name: 'Monitoring', exact: true}).click();
+    await page.getByRole('button', {name: 'Sessions', exact: true}).click();
+    const region = page.getByRole('region', {name: 'Session activity'});
+    await expect(region).toContainText('No successful');
+    await expect(region.getByRole('table', {name: 'Observed proxy sessions'}))
+      .toHaveCount(missing === 'activity' ? 1 : 0);
+    await expect(region.getByRole('table', {name: 'Session traffic by transport'}))
+      .toHaveCount(missing === 'connections' ? 1 : 0);
+  });
+}

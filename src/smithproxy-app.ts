@@ -12289,15 +12289,70 @@ export class SmithproxyApp extends LitElement {
     const presentation = this.collectorPresentation(
       activity.state, activity.lastSuccessAtUnixMs, 10_000,
     );
-    const livePresentation = this.collectorPresentation(
-      this.liveSessions.state, this.liveSessions.lastSuccessAtUnixMs, 10_000,
-    );
-    const query = this.sessionListQuery.trim().toLocaleLowerCase();
     // The activity summary and connection list are sampled independently.
     // Keep a selected transport available even after its last connection closes.
     const transports = new Set(this.liveSessions.entries.map(entry => entry.protocol));
     if (this.sessionTransport) transports.add(this.sessionTransport);
-    const visibleSessions = this.liveSessions.entries.filter(entry => {
+    const hasActivity = activity.lastSuccessAtUnixMs !== null;
+    return html`
+      <section class="runtime-summary" aria-label="Session activity">
+        <div class="runtime-heading">
+          <h3>Session activity</h3>
+          <span class="runtime-state ${presentation.tone}">
+            ● ${presentation.label}
+          </span>
+        </div>
+        ${this.renderCollectorNotice(presentation, activity.lastSuccessAtUnixMs)}
+        ${hasActivity ? html`
+          <div class="session-totals">
+            <strong>${activity.total.toLocaleString()} ${activity.total === 1 ? 'session' : 'sessions'}</strong>
+            <strong>${this.formatBytes(activity.speedUp + activity.speedDown)}/s</strong>
+            <span>${this.formatBytes(activity.speedUp)}/s up · ${this.formatBytes(activity.speedDown)}/s down</span>
+          </div>
+          <div class="table transport-summary">
+            <table class="listener-table" aria-label="Session traffic by transport">
+              <thead><tr><th>Transport</th><th>Sessions</th><th>Current up</th><th>Current down</th><th>Transferred</th></tr></thead>
+              <tbody>
+                ${activity.protocols.map(protocol => html`
+                  <tr>
+                    <td class="listener-name">
+                      ${transports.has(protocol.protocol) ? html`
+                        <button type="button" class="transport-link"
+                          aria-label=${`Filter connections by ${protocol.protocol}`}
+                          @click=${() => this.focusSessionTransport(protocol.protocol)}>
+                          ${protocol.protocol}
+                        </button>` : protocol.protocol}
+                    </td>
+                    <td>${protocol.sessions.toLocaleString()}</td>
+                    <td>${this.formatBytes(protocol.speedUp)}/s</td>
+                    <td>${this.formatBytes(protocol.speedDown)}/s</td>
+                    <td>${this.formatBytes(protocol.bytesUp + protocol.bytesDown)}</td>
+                  </tr>
+                `)}
+                ${activity.protocols.length === 0 ? html`<tr><td colspan="5">No transport activity reported.</td></tr>` : nothing}
+              </tbody>
+            </table>
+          </div>
+        ` : nothing}
+        ${this.renderObservedConnections(transports)}
+      </section>
+    `;
+  }
+
+  private renderObservedConnections(transports: ReadonlySet<string>) {
+    const live = this.liveSessions;
+    if (live.lastSuccessAtUnixMs === null) {
+      return this.renderMissingSample('Observed connections', live.state);
+    }
+    const closed = live.entries.filter(entry => !entry.active).length;
+    const retention = live.closedRetentionSeconds > 0
+      ? `Retained for ${this.durationLabel(live.closedRetentionSeconds * 1000)}`
+      : 'Retention window unavailable';
+    const livePresentation = this.collectorPresentation(
+      live.state, live.lastSuccessAtUnixMs, 10_000,
+    );
+    const query = this.sessionListQuery.trim().toLocaleLowerCase();
+    const visibleSessions = live.entries.filter(entry => {
       if (this.sessionTransport && entry.protocol !== this.sessionTransport) return false;
       const stateMatches = this.sessionStateFilter === 'all' ||
         (this.sessionStateFilter === 'active') === entry.active;
@@ -12317,180 +12372,122 @@ export class SmithproxyApp extends LitElement {
       visibleSessions.sort((left, right) => sign * (total(left) - total(right)));
     }
     return html`
-      <section class="runtime-summary" aria-label="Session activity">
-        <div class="runtime-heading">
-          <div><h3>Session activity</h3><p>Current traffic grouped by transport</p></div>
-          <span class="runtime-state ${presentation.tone}">
-            ● ${presentation.label}
-          </span>
+      <div class="runtime-heading">
+        <div>
+          <h3>Observed connections</h3>
+          <p>${(live.entries.length - closed).toLocaleString()} active · ${closed.toLocaleString()} recently closed · ${retention}</p>
         </div>
-        <div class="metric-grid">
-          <article class="metric">
-            <span class="metric-label">Observed sessions</span>
-            <strong class="metric-value">${activity.total.toLocaleString()}</strong>
-            <span class="metric-note">Across ${activity.protocols.length} transports</span>
-          </article>
-          <article class="metric">
-            <span class="metric-label">Current throughput</span>
-            <strong class="metric-value">${this.formatBytes(activity.speedUp + activity.speedDown)}/s</strong>
-            <span class="metric-note">${this.formatBytes(activity.speedUp)}/s up · ${this.formatBytes(activity.speedDown)}/s down</span>
-          </article>
-          <article class="metric">
-            <span class="metric-label">Last activity sample</span>
-            <strong class="metric-value">${activity.checkedAtUnixMs === null ? '—' : new Date(activity.checkedAtUnixMs).toLocaleTimeString()}</strong>
-            <span class="metric-note">Last success: ${this.timeLabel(activity.lastSuccessAtUnixMs)}</span>
-          </article>
-          <article class="metric">
-            <span class="metric-label">Recently closed</span>
-            <strong class="metric-value">${this.liveSessions.entries.filter(entry => !entry.active).length.toLocaleString()}</strong>
-            <span class="metric-note">${this.liveSessions.closedRetentionSeconds > 0
-              ? `Retained for ${this.durationLabel(this.liveSessions.closedRetentionSeconds * 1000)}`
-              : 'Retention window unavailable'}</span>
-          </article>
-        </div>
-        ${this.renderCollectorNotice(presentation, activity.lastSuccessAtUnixMs)}
-        <div class="table">
-          <table class="listener-table">
-            <thead><tr><th>Transport</th><th>Sessions</th><th>Current up</th><th>Current down</th><th>Transferred</th></tr></thead>
-            <tbody>
-              ${activity.protocols.map(protocol => html`
-                <tr>
-                  <td class="listener-name">
-                    ${transports.has(protocol.protocol) ? html`
-                      <button type="button" class="transport-link"
-                        aria-label=${`Filter connections by ${protocol.protocol}`}
-                        @click=${() => this.focusSessionTransport(protocol.protocol)}>
-                        ${protocol.protocol}
-                      </button>` : protocol.protocol}
-                  </td>
-                  <td>${protocol.sessions.toLocaleString()}</td>
-                  <td>${this.formatBytes(protocol.speedUp)}/s</td>
-                  <td>${this.formatBytes(protocol.speedDown)}/s</td>
-                  <td>${this.formatBytes(protocol.bytesUp + protocol.bytesDown)}</td>
-                </tr>
-              `)}
-              ${activity.protocols.length === 0 ? html`<tr><td colspan="5">No active session sample is available.</td></tr>` : nothing}
-            </tbody>
-          </table>
-        </div>
-        <div class="runtime-heading">
-          <div><h3>Observed connections</h3><p>Active and recently closed proxy sessions</p></div>
-          <span class="runtime-state ${livePresentation.tone}" aria-label="Observed connections status">
-            ● ${livePresentation.label}
-          </span>
-        </div>
-        ${this.renderCollectorNotice(livePresentation, this.liveSessions.lastSuccessAtUnixMs)}
-        <div class="list-filters" role="search" aria-label="Filter observed sessions">
-          <label class="list-filter">Endpoint, policy or application
-            <input type="search" aria-label="Filter observed sessions"
-              .value=${this.sessionListQuery}
-              @input=${(event: Event) => {
-                this.sessionListQuery = (event.currentTarget as HTMLInputElement).value.slice(0, 128);
-              }} />
-          </label>
-          <label class="list-filter">Transport
-            <select id="session-transport" aria-label="Filter sessions by transport"
-              @change=${(event: Event) => {
-                this.sessionTransport = (event.currentTarget as HTMLSelectElement).value;
-              }}>
-              <option value="" ?selected=${!this.sessionTransport}>All transports</option>
-              ${[...transports].sort().map(protocol => html`
-                <option value=${protocol} ?selected=${protocol === this.sessionTransport}>${protocol}</option>
-              `)}
-            </select>
-          </label>
-          <label class="list-filter">State
-            <select aria-label="Filter sessions by state" .value=${this.sessionStateFilter}
-              @change=${(event: Event) => {
-                this.sessionStateFilter =
-                  (event.currentTarget as HTMLSelectElement).value as SessionStateFilter;
-              }}>
-              <option value="all">Active and closed</option>
-              <option value="active">Active only</option>
-              <option value="closed">Recently closed only</option>
-            </select>
-          </label>
-          ${this.sessionListQuery || this.sessionTransport || this.sessionStateFilter !== 'all' ? html`
-            <button type="button" class="secondary" @click=${() => {
-              this.sessionListQuery = '';
-              this.sessionTransport = '';
-              this.sessionStateFilter = 'all';
-            }}>Clear filters</button>
-          ` : nothing}
-          <span class="list-filter-summary" role="status">
-            Showing ${visibleSessions.length.toLocaleString()} of
-            ${this.liveSessions.entries.length.toLocaleString()}
-          </span>
-        </div>
-        <div class="table">
-          <table class="listener-table" aria-label="Observed proxy sessions">
-            <thead><tr><th>Status</th><th>Source</th><th>Destination</th><th>Protocol</th><th>Application insight</th><th>Policy</th>
-              ${this.renderSessionSort('rate', 'Rate')}
-              ${this.renderSessionSort('transferred', 'Transferred')}
-              <th>Seen</th><th>Details</th></tr></thead>
-            <tbody>
-              ${visibleSessions.map(entry => {
-                const inspected = this.inspectedSessionId === entry.id;
-                const classifications = [...entry.siftClassifications, ...entry.loredClassifications];
-                const sourceEndpoint = this.sessionEndpointLabel(entry.sourceAddress, entry.sourcePort);
-                const destinationEndpoint = this.sessionEndpointLabel(
-                  entry.destinationAddress, entry.destinationPort,
-                );
-                return html`
-                <tr class=${entry.active ? '' : 'muted'}>
-                  <td><span class="system-state ${entry.active ? 'success' : ''}">${entry.active ? 'Active' : 'Closed'}</span></td>
-                  <td><code>${sourceEndpoint}</code></td>
-                  <td><code>${destinationEndpoint}</code></td>
-                  <td>${entry.protocol}</td>
-                  <td>${classifications.length > 0
-                    ? classifications.slice(0, 2).join(' · ')
-                    : entry.loredStatus || '—'}</td>
-                  <td>${entry.policy}</td>
-                  <td>${this.formatBytes(entry.speedUp + entry.speedDown)}/s</td>
-                  <td>${this.formatBytes(entry.bytesUp + entry.bytesDown)}</td>
-                  <td title=${entry.active
-                    ? `First observed ${this.timeLabel(entry.firstSeenAtUnixMs)} · Last observed ${this.timeLabel(entry.lastSeenAtUnixMs)}`
-                    : `First observed ${this.timeLabel(entry.firstSeenAtUnixMs)} · Closed ${this.timeLabel(entry.closedAtUnixMs)}`}>
-                    ${this.sessionAgeLabel(entry)}
-                  </td>
-                  <td><button class="session-inspect" type="button" aria-expanded=${inspected}
-                    aria-label=${`${inspected ? 'Hide' : 'Inspect'} session ${sourceEndpoint} to ${destinationEndpoint}`}
-                    @click=${() => {
-                      this.inspectedSessionId = inspected ? undefined : entry.id;
-                    }}>${inspected ? 'Hide' : 'Inspect'}</button></td>
-                </tr>
-                ${inspected ? html`<tr>
-                  <td class="session-detail-cell" colspan="10">
-                    <dl class="session-detail" role="group" aria-label="Session details">
-                      <div><dt>Source endpoint</dt><dd><code>${sourceEndpoint}</code></dd></div>
-                      <div><dt>Destination endpoint</dt><dd><code>${destinationEndpoint}</code></dd></div>
-                      <div><dt>Policy</dt><dd>${entry.policy}</dd></div>
-                      <div><dt>Transport</dt><dd>${entry.protocol}</dd></div>
-                      <div><dt>SIFT classifications</dt><dd>${entry.siftClassifications.join(' · ') || 'Not reported'}</dd></div>
-                      <div><dt>LORED classifications</dt><dd>${entry.loredClassifications.join(' · ') || 'Not reported'}</dd></div>
-                      <div><dt>LORED status</dt><dd>${entry.loredStatus || 'Not reported'}</dd></div>
-                      <div><dt>Upload</dt><dd>${this.formatBytes(entry.bytesUp)} · ${this.formatBytes(entry.speedUp)}/s</dd></div>
-                      <div><dt>Download</dt><dd>${this.formatBytes(entry.bytesDown)} · ${this.formatBytes(entry.speedDown)}/s</dd></div>
-                      <div><dt>First observed</dt><dd>${this.timeLabel(entry.firstSeenAtUnixMs)}</dd></div>
-                      <div><dt>${entry.active ? 'Last observed' : 'Closed'}</dt>
-                        <dd>${this.timeLabel(entry.active ? entry.lastSeenAtUnixMs : entry.closedAtUnixMs)}</dd></div>
-                    </dl>
-                  </td>
-                </tr>` : nothing}`;
-              })}
-              ${visibleSessions.length === 0 ? html`
-                <tr><td colspan="10">${this.liveSessions.entries.length === 0
-                  ? 'No active or recently closed sessions are available.'
-                  : 'No sessions match the current filters.'}</td></tr>
-              ` : nothing}
-            </tbody>
-          </table>
-        </div>
-        <div class="privacy-note">
-          This view contains connection endpoints, policy matches, classifications, and traffic counters.
-          Packet contents are not displayed.
-        </div>
-      </section>
+        <span class="runtime-state ${livePresentation.tone}" aria-label="Observed connections status">
+          ● ${livePresentation.label}
+        </span>
+      </div>
+      ${this.renderCollectorNotice(livePresentation, live.lastSuccessAtUnixMs)}
+      <div class="list-filters" role="search" aria-label="Filter observed sessions">
+        <label class="list-filter">Endpoint, policy or application
+          <input type="search" aria-label="Filter observed sessions"
+            .value=${this.sessionListQuery}
+            @input=${(event: Event) => {
+              this.sessionListQuery = (event.currentTarget as HTMLInputElement).value.slice(0, 128);
+            }} />
+        </label>
+        <label class="list-filter">Transport
+          <select id="session-transport" aria-label="Filter sessions by transport"
+            @change=${(event: Event) => {
+              this.sessionTransport = (event.currentTarget as HTMLSelectElement).value;
+            }}>
+            <option value="" .selected=${!this.sessionTransport}>All transports</option>
+            ${[...transports].sort().map(protocol => html`
+              <option value=${protocol} .selected=${protocol === this.sessionTransport}>${protocol}</option>
+            `)}
+          </select>
+        </label>
+        <label class="list-filter">State
+          <select aria-label="Filter sessions by state" .value=${this.sessionStateFilter}
+            @change=${(event: Event) => {
+              this.sessionStateFilter =
+                (event.currentTarget as HTMLSelectElement).value as SessionStateFilter;
+            }}>
+            <option value="all">Active and closed</option>
+            <option value="active">Active only</option>
+            <option value="closed">Recently closed only</option>
+          </select>
+        </label>
+        ${this.sessionListQuery || this.sessionTransport || this.sessionStateFilter !== 'all' ? html`
+          <button type="button" class="secondary" @click=${() => {
+            this.sessionListQuery = '';
+            this.sessionTransport = '';
+            this.sessionStateFilter = 'all';
+          }}>Clear filters</button>
+        ` : nothing}
+        <span class="list-filter-summary" role="status">
+          Showing ${visibleSessions.length.toLocaleString()} of
+          ${live.entries.length.toLocaleString()}
+        </span>
+      </div>
+      <div class="table connection-list">
+        <table class="listener-table" aria-label="Observed proxy sessions">
+          <thead><tr><th>Status</th><th>Source</th><th>Destination</th><th>Protocol</th><th>Application insight</th><th>Policy</th>
+            ${this.renderSessionSort('rate', 'Rate')}
+            ${this.renderSessionSort('transferred', 'Transferred')}
+            <th>Seen</th><th>Details</th></tr></thead>
+          <tbody>
+            ${visibleSessions.map(entry => {
+              const inspected = this.inspectedSessionId === entry.id;
+              const classifications = [...entry.siftClassifications, ...entry.loredClassifications];
+              const sourceEndpoint = this.sessionEndpointLabel(entry.sourceAddress, entry.sourcePort);
+              const destinationEndpoint = this.sessionEndpointLabel(
+                entry.destinationAddress, entry.destinationPort,
+              );
+              return html`
+              <tr class=${entry.active ? '' : 'muted'}>
+                <td><span class="system-state ${entry.active ? 'success' : ''}">${entry.active ? 'Active' : 'Closed'}</span></td>
+                <td data-label="Source"><code>${sourceEndpoint}</code></td>
+                <td data-label="Destination"><code>${destinationEndpoint}</code></td>
+                <td data-label="Protocol">${entry.protocol}</td>
+                <td data-label="Application">${classifications.length > 0
+                  ? classifications.slice(0, 2).join(' · ')
+                  : entry.loredStatus || '—'}</td>
+                <td data-label="Policy">${entry.policy}</td>
+                <td data-label="Rate">${this.formatBytes(entry.speedUp + entry.speedDown)}/s</td>
+                <td data-label="Transferred">${this.formatBytes(entry.bytesUp + entry.bytesDown)}</td>
+                <td data-label="Seen" title=${entry.active
+                  ? `First observed ${this.timeLabel(entry.firstSeenAtUnixMs)} · Last observed ${this.timeLabel(entry.lastSeenAtUnixMs)}`
+                  : `First observed ${this.timeLabel(entry.firstSeenAtUnixMs)} · Closed ${this.timeLabel(entry.closedAtUnixMs)}`}>
+                  ${this.sessionAgeLabel(entry)}
+                </td>
+                <td><button class="session-inspect" type="button" aria-expanded=${inspected}
+                  aria-label=${`${inspected ? 'Hide' : 'Inspect'} session ${sourceEndpoint} to ${destinationEndpoint}`}
+                  @click=${() => {
+                    this.inspectedSessionId = inspected ? undefined : entry.id;
+                  }}>${inspected ? 'Hide' : 'Inspect'}</button></td>
+              </tr>
+              ${inspected ? html`<tr>
+                <td class="session-detail-cell" colspan="10">
+                  <dl class="session-detail" role="group" aria-label="Session details">
+                    <div><dt>Source endpoint</dt><dd><code>${sourceEndpoint}</code></dd></div>
+                    <div><dt>Destination endpoint</dt><dd><code>${destinationEndpoint}</code></dd></div>
+                    <div><dt>Policy</dt><dd>${entry.policy}</dd></div>
+                    <div><dt>Transport</dt><dd>${entry.protocol}</dd></div>
+                    <div><dt>SIFT classifications</dt><dd>${entry.siftClassifications.join(' · ') || 'Not reported'}</dd></div>
+                    <div><dt>LORED classifications</dt><dd>${entry.loredClassifications.join(' · ') || 'Not reported'}</dd></div>
+                    <div><dt>LORED status</dt><dd>${entry.loredStatus || 'Not reported'}</dd></div>
+                    <div><dt>Upload</dt><dd>${this.formatBytes(entry.bytesUp)} · ${this.formatBytes(entry.speedUp)}/s</dd></div>
+                    <div><dt>Download</dt><dd>${this.formatBytes(entry.bytesDown)} · ${this.formatBytes(entry.speedDown)}/s</dd></div>
+                    <div><dt>First observed</dt><dd>${this.timeLabel(entry.firstSeenAtUnixMs)}</dd></div>
+                    <div><dt>${entry.active ? 'Last observed' : 'Closed'}</dt>
+                      <dd>${this.timeLabel(entry.active ? entry.lastSeenAtUnixMs : entry.closedAtUnixMs)}</dd></div>
+                  </dl>
+                </td>
+              </tr>` : nothing}`;
+            })}
+            ${visibleSessions.length === 0 ? html`
+              <tr><td colspan="10">${live.entries.length === 0
+                ? 'No active or recently closed sessions are available.'
+                : 'No sessions match the current filters.'}</td></tr>
+            ` : nothing}
+          </tbody>
+        </table>
+      </div>
     `;
   }
 

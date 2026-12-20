@@ -376,6 +376,37 @@ export const smithproxyAppStyles = css`
   .session-sort:hover, th[aria-sort] .session-sort { color: var(--app-text); text-decoration: underline; }
   .session-inspect { padding: 4px 8px; border: 1px solid var(--app-border); border-radius: 2px;
     background: transparent; color: var(--app-text); cursor: pointer; }
+  .session-totals { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+  .session-totals span { color: var(--app-muted); }
+  .connection-list, .transport-summary { container-type: inline-size; }
+  .connection-list td[data-label], .transport-summary td { overflow-wrap: anywhere; }
+  .connection-list td:is([data-label="Rate"], [data-label="Transferred"]) { white-space: nowrap; }
+  @container (min-width: 961px) and (max-width: 1160px) {
+    .connection-list :is(th, td) { padding-inline: 7px; }
+  }
+  @container (max-width: 580px) {
+    .transport-summary th, .transport-summary td { padding: 6px 3px; font-size: 12px; }
+    .transport-summary th { overflow-wrap: anywhere; }
+  }
+  @container (max-width: 960px) {
+    .connection-list :is(table, thead, tbody) { display: block; }
+    .connection-list thead tr { display: flex; justify-content: flex-end; }
+    .connection-list th { padding: 4px 10px; border: 0; }
+    .connection-list th:not([scope]) { position: absolute; clip-path: inset(50%); }
+    .connection-list tbody tr {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px;
+      padding: 10px; border-top: 1px solid var(--app-border);
+    }
+    .connection-list tbody td { border: 0; padding: 0; min-width: 0; }
+    .connection-list td[colspan] { grid-column: 1 / -1; text-align: left; }
+    .connection-list td:last-child:not([colspan]) { grid-area: 1 / 2; }
+    .connection-list td[data-label] { display: flex; justify-content: space-between; gap: 6px; }
+    .connection-list td[data-label]::before { content: attr(data-label); color: var(--app-muted); flex: none; }
+    .connection-list td code { min-width: 0; }
+  }
+  @container (max-width: 660px) {
+    .connection-list td[data-label] { grid-column: 1 / -1; }
+  }
   .session-detail-cell { padding: 0 !important; text-align: left !important; }
   .session-detail { display: grid; grid-template-columns: repeat(4, minmax(130px, 1fr)); gap: 1px;
     padding: 1px; background: var(--app-border); }
