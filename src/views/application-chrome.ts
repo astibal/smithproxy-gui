@@ -81,6 +81,9 @@ export function renderApplicationHeader(model: ApplicationHeaderViewModel): Temp
     <p>${model.description}</p>
     ${model.liveConfiguration ? html`
       <div class="config-workflow ${hasActions ? 'actionable' : ''}" aria-label="Configuration changes">
+        ${!hasActions ? html`
+          <span class="config-saved" title="Running configuration saved · No draft changes">Saved</span>
+        ` : nothing}
         <span class="config-state ${model.runningUnsaved ? 'danger' : ''}">
           ${model.runningUnsaved ? '● Running configuration unsaved' : 'Running configuration saved'}
         </span>

@@ -5998,6 +5998,18 @@ test('opens stale listener alerts at the live traffic view from the status bar',
   await expect(page.locator('.workspace .content')).toBeFocused();
 });
 
+test('keeps the dashboard title visible beside the saved status on phones', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.goto('/');
+  for (const width of [320, 390, 600]) {
+    await page.setViewportSize({width, height: 844});
+    await expect(page.getByText('Saved', {exact: true})).toBeVisible();
+    const title = page.getByRole('heading', {name: 'Dashboard', exact: true});
+    await expect(title).toBeVisible();
+    expect(await title.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  }
+});
+
 test('prioritizes dashboard outages and keeps check times readable on phones', async ({page}) => {
   await page.setViewportSize({width: 390, height: 844});
   await mockSystemApi(page, {smithproxy: 'unreachable'}, true);

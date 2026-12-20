@@ -89,7 +89,8 @@ export const smithproxyAppStyles = css`
   .config-workflow .save-required { border-color: var(--app-warning); background: var(--app-warning); color: #17120a; }
   .config-workflow .restart-required { border-color: var(--app-warning); color: var(--app-warning); }
   .config-workflow-error { max-width: 180px; overflow: hidden; color: var(--app-danger); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-  .config-state { color: var(--app-muted); font-size: 12px; white-space: nowrap; }
+  .config-saved { display: none; }
+  .config-saved, .config-state { color: var(--app-muted); font-size: 12px; white-space: nowrap; }
   .config-state.danger { color: var(--app-danger); font-weight: 700; }
   .config-state.warning { color: var(--app-warning); font-weight: 650; }
   .config-refresh { min-width: 28px; padding: 4px; border: 0; background: transparent; font-size: 19px; }
@@ -923,7 +924,8 @@ export const smithproxyAppStyles = css`
     .topbar h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .topbar p { display: none; }
     .config-workflow { grid-column: 2; justify-self: end; }
-    .config-workflow.actionable .config-state { display: none; }
+    .config-workflow .config-state { display: none; }
+    .config-saved { display: inline; }
     .config-workflow button { min-height: 34px; padding: 6px 9px; font-size: 12px; }
     .config-workflow-error { display: none; }
     .config-refresh { grid-row: 1; grid-column: 3; }
