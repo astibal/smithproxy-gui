@@ -8309,6 +8309,7 @@ test('manages Core-owned administrators independently from GUI service settings'
   await card.getByRole('button', {name: 'Cancel action for operations-admin'}).click();
   await expect(remove).toBeVisible();
   expect(mutations).toHaveLength(0);
+  await page.setViewportSize({width: 390, height: 800});
   await card.getByRole('button', {name: 'Edit SSH keys for operations-admin'}).click();
   await card.getByLabel('SSH authorized keys').fill(
     'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMSbCxvjqfJdrGJXrJ7rAF/rLnd6PhPkzxGfYOwPp2D/ operations@host',
@@ -8320,6 +8321,10 @@ test('manages Core-owned administrators independently from GUI service settings'
       'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMSbCxvjqfJdrGJXrJ7rAF/rLnd6PhPkzxGfYOwPp2D/ operations@host',
     ]},
   });
+  const saved = card.getByRole('status').filter({hasText: 'operations-admin SSH keys changed'});
+  await expect(saved).toBeInViewport({ratio: 1});
+  await expect(operations).toContainText('1 SSH key');
+  await page.setViewportSize({width: 1280, height: 800});
   await card.getByRole('button', {name: 'Disable password login for operations-admin'}).click();
   await card.getByRole('button', {name: 'Confirm disable password login for operations-admin'}).click();
   await expect.poll(() => mutations.at(-1)).toEqual({

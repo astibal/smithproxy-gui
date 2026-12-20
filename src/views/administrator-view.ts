@@ -61,6 +61,9 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
     ? 'Administrator inventory is unavailable from the authenticated Core admin API.'
     : 'Administrator inventory is unavailable until configuration access is verified.';
 
+  const errorNotice = model.error ? html`
+    <div class="metrics-message danger" role="alert">${model.error}</div>` : nothing;
+
   return html`<article class="domain-card job-card" data-system-section="administrators">
     <header>
       <h3>Administrators</h3>
@@ -71,6 +74,9 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
     ${showSessionIdentity ? html`
       <p>Signed in as <code>${signedInName}</code>. This identity is not in the configured account list.</p>
     ` : nothing}
+    ${editor || keysEditor ? nothing : errorNotice}
+    ${model.success ? html`
+      <div class="metrics-message success" role="status">${model.success}</div>` : nothing}
     ${editor ? html`
       <form class="archive-resource-editor gui-config-editor"
         @submit=${(event: SubmitEvent) => {
@@ -257,9 +263,6 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
           @click=${() => model.refresh()}>Refresh</button>
       </div>
     `}
-    ${model.error ? html`
-      <div class="metrics-message danger" role="alert">${model.error}</div>` : nothing}
-    ${model.success ? html`
-      <div class="metrics-message success" role="status">${model.success}</div>` : nothing}
+    ${editor || keysEditor ? errorNotice : nothing}
   </article>`;
 }
