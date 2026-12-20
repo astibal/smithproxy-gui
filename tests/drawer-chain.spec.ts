@@ -8348,6 +8348,10 @@ test('keeps a dated timestamp visible on every mobile log row', async ({page}) =
 test('keeps an unsaved running configuration visible on mobile', async ({page}) => {
   await page.setViewportSize({width: 360, height: 740});
   await mockSystemApi(page, {smithproxy: 'ready', unsavedConfig: true}, true);
+  const archiveHash = `sha256:${'3'.repeat(64)}`;
+  await page.route('**/api/v1/config/archive', route => route.fulfill({json: {
+    state: 'ready', content_hash: archiveHash, resources: [],
+  }}));
   await page.goto('/');
 
   const unsaved = page.getByRole('button', {name: '● Running config: Unsaved'});
@@ -8365,7 +8369,13 @@ test('keeps an unsaved running configuration visible on mobile', async ({page}) 
     has: page.getByRole('heading', {name: 'Running configuration'}),
   });
   await expect(card).toContainText('Unsaved');
-  await expect(card).toContainText('Explicit Smithproxy save required');
+  await expect(card).toContainText('Unsaved changes will be lost on restart.');
+  await expect(card).toContainText('Saving the running configuration is currently unavailable.');
+  await card.locator('summary').filter({hasText: 'Running revision'}).click();
+  await expect(card.locator('code:visible')).toHaveText(`sha256:${'2'.repeat(64)}`);
+  await expect.poll(() => card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await expect(page.getByText('No managed resources are stored', {exact: false})).toBeVisible();
+  await expect(card).not.toContainText(archiveHash);
   await expect(card.getByTitle(`sha256:${'2'.repeat(64)}`)).toHaveText('sha256:22222222…');
   await expect(card.getByTitle(`sha256:${'1'.repeat(64)}`)).toHaveText('sha256:11111111…');
 });
@@ -8387,6 +8397,10 @@ test('surfaces unmapped configuration sections without exposing their values', a
   await expect(warning.getByRole('alert')).toBeVisible();
   await expect(warning.getByRole('searchbox')).toHaveCount(0);
   await expect(warning).toBeVisible();
+  const running = page.getByRole('article').filter({has: page.getByRole('heading', {name: 'Running configuration'})});
+  await expect(running).toContainText('Saved');
+  await expect(running).not.toContainText('Unavailable');
+  await expect(running.locator('details')).toHaveCount(0);
   await expect(warning).toBeFocused();
   await expect(warning).toBeInViewport();
   await expect(warning).toContainText('future_access_policy');
@@ -8447,8 +8461,15 @@ test('persists the exact running revision with one explicit save action', async 
   };
   await mockSystemApi(page, state, true);
   await page.goto('/');
+  await page.getByRole('button', {name: '● Running config: Unsaved'}).click();
+  const running = page.getByRole('article').filter({has: page.getByRole('heading', {name: 'Running configuration'})});
+  await expect(running).toContainText('Use Save startup');
+  await expect(running.locator('details')).toHaveCount(2);
   await page.getByRole('button', {name: 'Save startup'}).click();
   await expect(page.getByText('Running configuration saved')).toBeVisible();
+  await expect(running.locator('details')).toHaveCount(1);
+  await running.getByText('Running and saved revision').click();
+  await expect(running.locator('code:visible')).toHaveText(runningRevision);
   expect(state.configSaveRequests).toEqual([{
     expectedRevision: runningRevision, csrf: '1',
   }]);

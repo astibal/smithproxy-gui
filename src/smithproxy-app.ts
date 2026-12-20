@@ -143,7 +143,7 @@ import {
 } from './views/gui-configuration-view';
 import {renderTrafficHistory, SamplePosition} from './views/traffic-history';
 import {initialArchiveList, renderCoverageList} from './views/archive-list';
-import {renderBackup, renderManagedResources, type ArchiveOperation} from './views/startup-configuration';
+import {renderBackup, renderManagedResources, renderRunningConfiguration, type ArchiveOperation} from './views/startup-configuration';
 import {renderInterfaceInventory} from './views/interface-inventory';
 import {defaultNeighborFilters, renderNeighbors} from './views/neighbors';
 import {renderListenerMetrics} from './views/listener-metrics';
@@ -11986,10 +11986,6 @@ export class SmithproxyApp extends LitElement {
     return value === null ? 'Never' : new Date(value).toLocaleString();
   }
 
-  private revisionLabel(value: string | null | undefined): string {
-    return value ? `${value.slice(0, 15)}…` : 'Unavailable';
-  }
-
   private uptimeLabel(): string {
     const milliseconds = this.systemStatus.uptimeMs;
     if (milliseconds === null) return 'Unknown';
@@ -12688,28 +12684,7 @@ export class SmithproxyApp extends LitElement {
           Pending draft values are shown in these cards. Running configuration remains unchanged until you commit the draft.
         </div>` : nothing}
         <div class="system-grid" data-view=${this.systemView}>
-          <article class="domain-card" data-system-section="configuration">
-            <header>
-              <div><h3>Running configuration</h3><p>Runtime state compared with the last explicit save</p></div>
-              <span class="runtime-state ${this.snapshot?.unsaved ? 'warning' : this.snapshot ? 'success' : 'warning'}">
-                ● ${this.snapshot ? this.snapshot.unsaved ? 'Unsaved' : 'Saved' : 'Unknown'}
-              </span>
-            </header>
-            <dl>
-              <dt>Running revision</dt><dd title=${this.snapshot?.revision ?? ''}>${this.revisionLabel(this.snapshot?.revision)}</dd>
-              <dt>Saved revision</dt><dd title=${this.snapshot?.savedRevision ?? ''}>${this.revisionLabel(this.snapshot?.savedRevision)}</dd>
-              <dt>Persistence</dt><dd>${this.snapshot?.unsaved
-                ? 'Explicit Smithproxy save required' : this.snapshot ? 'Matches saved configuration' : 'Unavailable'}</dd>
-            </dl>
-            ${this.snapshot?.unsaved ? html`
-              <p class="metric-note">
-                Save the running revision to startup configuration from the configuration controls in the top bar.
-              </p>
-            ` : nothing}
-            ${this.configSaveError ? html`
-              <div class="metrics-message danger" role="alert">${this.configSaveError}</div>
-            ` : nothing}
-          </article>
+          ${renderRunningConfiguration(this.snapshot, this.configSaveAvailable, this.configSaveError)}
           ${(this.snapshot?.unmappedSections.length || this.snapshot?.unmappedPaths.length) ? html`
             <article class="domain-card" id="configuration-coverage" tabindex="-1" data-system-section="configuration" aria-labelledby="coverage-title">
               <header role="alert">

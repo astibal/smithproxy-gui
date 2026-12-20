@@ -641,6 +641,7 @@ export const smithproxyAppStyles = css`
   .archive-restored strong { display: block; margin-top: 6px; color: var(--app-text); }
   .archive-comparison { margin: 12px 0 0; }
   .archive-hashes { margin-top: 10px; color: var(--app-muted); }
+  .archive-hashes .revision-value { display: block; overflow-wrap: anywhere; margin-top: 6px; }
   .archive-hashes summary { width: fit-content; cursor: pointer; }
   .system-grid .archive-hashes dl { grid-template-columns: minmax(0, 1fr); gap: 4px; margin-top: 10px; }
   .archive-hashes code { color: var(--app-text); user-select: all; }
