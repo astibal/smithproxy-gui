@@ -692,7 +692,7 @@ export const smithproxyAppStyles = css`
   .draft-actions { display: flex; flex-wrap: wrap; gap: 7px; justify-content: end; }
   .draft-value { overflow-wrap: anywhere; }
   .draft-transition { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 9px; align-items: center; }
-  .draft-transition-value { min-width: 0; padding: 7px 9px; border: 1px solid var(--app-border); background: var(--app-canvas); overflow-wrap: anywhere; }
+  .draft-transition-value { min-width: 0; overflow-wrap: anywhere; }
   .draft-transition-value small { display: block; margin-bottom: 2px; color: var(--app-muted); font-size: 10px; text-transform: uppercase; }
   .draft-transition-arrow { color: var(--app-muted); }
   @container (max-width: 290px) {

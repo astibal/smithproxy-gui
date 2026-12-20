@@ -8526,7 +8526,7 @@ export class SmithproxyApp extends LitElement {
         ${pendingCount > 0 ? html`
           <section class="preflight" aria-label="Draft preflight">
             <div class="preflight-heading">
-              <h3>Review changes</h3>
+              <span>Pending edits leave running and saved settings unchanged.</span>
               <div class="preflight-actions">
                 <button class="primary" type="button"
                   ?disabled=${!commitAvailable || draftBusy}
@@ -8587,7 +8587,7 @@ export class SmithproxyApp extends LitElement {
           <div class="table draft-table" role="table" aria-label="Pending draft changes">
             <div class="draft-row heading" role="row">
               <span role="columnheader">Configuration path</span>
-              <span role="columnheader">Persistent → pending</span>
+              <span role="columnheader">Change</span>
               <span role="columnheader">Action</span>
             </div>
             ${changes.map(change => {
@@ -8670,9 +8670,6 @@ export class SmithproxyApp extends LitElement {
                 </span>
               </div>`;
             })}
-          </div>
-          <div class="scope-note section">
-            This is a pending management draft only. It has not changed the running or saved Smithproxy configuration.
           </div>
         `}
       </div>

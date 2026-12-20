@@ -1680,7 +1680,7 @@ test('loads authenticated runtime configuration and saves an atomic policy draft
   await page.getByRole('button', {name: /Review draft · \d+/u}).click();
   await expect(page.getByRole('heading', {name: 'Workspace draft'})).toBeVisible();
   const preflight = page.getByRole('region', {name: 'Draft preflight'});
-  await expect(preflight.getByRole('heading', {name: 'Review changes'})).toBeVisible();
+  await expect(preflight.getByText('Pending edits leave running and saved settings unchanged.')).toBeVisible();
   await expect(preflight.getByRole('button', {name: 'Commit configuration'})).toBeDisabled();
   await expect(preflight.getByLabel('Affected configuration sections')).toContainText('policy');
   await expect(preflight).toContainText('Smithproxy transaction schemas are not reviewed by this GUI core.');
