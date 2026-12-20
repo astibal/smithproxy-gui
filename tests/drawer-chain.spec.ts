@@ -7644,9 +7644,13 @@ test('filters logs by technical code, request ID, path and outcome independently
   await expect(events.getByText('control-plane.ready')).toBeVisible();
   await events.getByText('Technical details').click();
   await expect(events.getByText('control-plane.ready')).toBeHidden();
-  await click('Background work · 1');
+  await expect(page.getByRole('button', {name: 'All · 1', exact: true})).toBeVisible();
+  await click('Background work · 0');
   await expect(page.getByText('No events match the current filters.')).toBeVisible();
+  await click('Connectivity · 1');
+  await expect(events.getByRole('listitem')).toHaveCount(1);
   await click('Clear filters');
+  await expect(page.getByRole('button', {name: 'All · 2', exact: true})).toHaveAttribute('aria-pressed', 'true');
   await expect(events.getByRole('listitem')).toHaveCount(2);
   await search.fill('warning');
   await click('Management audit');

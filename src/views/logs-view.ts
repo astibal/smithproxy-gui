@@ -50,13 +50,15 @@ export function renderEvents(
   }
   const allEvents = [...snapshot.events].reverse();
   const query = filters.query.trim().toLowerCase();
-  const events = allEvents.filter(event => {
-    if (filters.category !== 'all' && filters.category !== event.category) return false;
-    return !query || [event.message, event.code, event.source, event.severity]
-      .some(value => value.toLowerCase().includes(query));
-  });
-  const controlPlaneCount = allEvents.filter(event => event.category === 'control-plane').length;
-  const jobEventCount = allEvents.length - controlPlaneCount;
+  // Each category shows how many rows selecting it would reveal for this query.
+  const matches = query ? allEvents.filter(event =>
+    [event.message, event.code, event.source, event.severity]
+      .some(value => value.toLowerCase().includes(query)),
+  ) : allEvents;
+  const events = filters.category === 'all'
+    ? matches : matches.filter(event => event.category === filters.category);
+  const controlPlaneCount = matches.filter(event => event.category === 'control-plane').length;
+  const jobEventCount = matches.length - controlPlaneCount;
   return html`
     <div class="section-head">
       <div>
@@ -77,7 +79,7 @@ export function renderEvents(
     </div>
     <div class="event-filters" role="group" aria-label="Operational event category">
       ${([
-        ['all', `All · ${allEvents.length}`],
+        ['all', `All · ${matches.length}`],
         ['control-plane', `Connectivity · ${controlPlaneCount}`],
         ['backend-job', `Background work · ${jobEventCount}`],
       ] as const).map(([category, label]) => html`
