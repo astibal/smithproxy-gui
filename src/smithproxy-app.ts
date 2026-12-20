@@ -146,6 +146,11 @@ import {
 } from './views/system-diagnostics-view';
 
 const policyActions = ['accept', 'deny', 'reject'] as const;
+const builtInReferences = {
+  address: new Map([['any', 'IPv4'], ['any6', 'IPv6']]),
+  port: new Map([['any', 'port']]),
+};
+
 const policyNatModes = ['auto', 'none'] as const;
 const policyFeatures = ['sink-left', 'sink-right', 'sink-all', 'statistics', 'access-request'] as const;
 type EventStreamState = 'connecting' | 'live' | 'paused' | 'invalid' | 'unavailable';
@@ -13300,15 +13305,15 @@ export class SmithproxyApp extends LitElement {
         operation.op === 'create' && operation.collection === collection)
       .map(operation => operation.fields['name'])
       .filter((name): name is string => typeof name === 'string');
-    const builtins = kind === 'address' ? ['any', 'any6'] : ['any'];
+    const builtins = builtInReferences[kind].keys();
     return [...new Set([...builtins, ...live, ...pending])]
       .filter(name => name.length > 0).sort((left, right) => left.localeCompare(right));
   }
 
   private referenceListOptionLabel(kind: 'address' | 'port', name: string): string {
     if (kind === 'port') return name;
-    if (name === 'any') return '* IPv4 · any';
-    if (name === 'any6') return '* IPv6 · any6';
+    const family = builtInReferences.address.get(name);
+    if (family) return `* ${family} · ${name}`;
     const live = this.snapshot?.addresses.find(item => this.addressDisplayName(item) === name);
     if (live) {
       const type = this.addressDisplayType(live);
@@ -13374,8 +13379,8 @@ export class SmithproxyApp extends LitElement {
         ${values.length === 0 ? html`<span class="reference-list-empty">Any (empty selector)</span>` : values.map(name => html`
           <div class="reference-list-row">
             ${kind === 'address'
-              ? this.renderAddressReferences(entry, inputId, [name], false)
-              : this.renderPortReferences(entry, inputId, [name], false)}
+              ? this.renderAddressReference(name)
+              : this.renderPortReference(name)}
             <button class="reference-list-remove" type="button" data-edit-control="true"
               aria-label=${`Remove ${name} from ${label}`} title=${`Remove ${name}`}
               ?disabled=${readOnly}
@@ -13431,52 +13436,48 @@ export class SmithproxyApp extends LitElement {
     </button>`;
   }
 
-  private renderAddressReferences(
-    entry: DrawerEntry, inputId: string, fallback: ReadonlyArray<string>, preview = true,
-  ) {
-    const names = preview ? this.previewReferenceNames(entry, inputId, fallback) : fallback;
-    return html`${names.map(name => {
-      const reference = this.snapshot?.addresses.find(item => this.addressDisplayName(item) === name);
-      const pending = this.pendingNamedCreate(['address_objects'], name);
-      const pendingType = pending?.fields['type'];
-      return reference ? html`
-        <button class="reference" type="button"
-          aria-description=${`${this.addressDisplayType(reference).toUpperCase()} address object`}
-          @click=${(event: MouseEvent) => this.openAddress(reference.id, event.currentTarget as HTMLElement)}>
-          <span class="reference-main"><span>${name}</span><span aria-hidden="true">
-            ${this.renderAddressType(this.addressDisplayType(reference))}
-          </span></span><span aria-hidden="true">→</span>
-        </button>
-      ` : pending ? html`
-        <button class="reference" type="button"
-          aria-description=${typeof pendingType === 'string'
-            ? `Pending ${pendingType.toUpperCase()} address object`
-            : 'Pending address object'}
-          @click=${(event: MouseEvent) => this.openDraftStructuralOperation(
-            pending.localId, event.currentTarget as HTMLElement,
-          )}>
-          <span class="reference-main"><span>${name} <small>pending draft</small></span>
-            ${pendingType === 'cidr' || pendingType === 'fqdn' ? html`<span aria-hidden="true">
-              ${this.renderAddressType(pendingType)}
-            </span>` : nothing}
-          </span><span aria-hidden="true">→</span>
-        </button>
-      ` : this.renderReferenceAdvisory(name);
-    })}`;
+  private renderUnlinkedReference(kind: 'address' | 'port', name: string) {
+    const label = builtInReferences[kind].get(name);
+    if (!label) return this.renderReferenceAdvisory(name);
+    return html`<span class="reference-builtin"><strong>${name}</strong> <small>${label}</small></span>`;
   }
 
-  private renderPortReferences(
-    entry: DrawerEntry, inputId: string, fallback: ReadonlyArray<string>, preview = true,
-  ) {
-    const names = preview ? this.previewReferenceNames(entry, inputId, fallback) : fallback;
-    return html`<div class="reference-stack">${names.map(name => {
-      const port = this.snapshot?.ports.find(item => this.portDisplayName(item) === name);
-      const pending = this.pendingNamedCreate(['port_objects'], name);
-      return port ? html`<button class="reference" type="button"
-        @click=${(event: MouseEvent) => this.openPort(port.id, event.currentTarget as HTMLElement)}>
-        <span>${name}</span><span aria-hidden="true">→</span>
-      </button>` : pending ? this.renderPendingReference(pending, name) : this.renderReferenceAdvisory(name);
-    })}</div>`;
+  private renderAddressReference(name: string) {
+    const reference = this.snapshot?.addresses.find(item => this.addressDisplayName(item) === name);
+    const pending = this.pendingNamedCreate(['address_objects'], name);
+    const pendingType = pending?.fields['type'];
+    return reference ? html`
+      <button class="reference" type="button"
+        aria-description=${`${this.addressDisplayType(reference).toUpperCase()} address object`}
+        @click=${(event: MouseEvent) => this.openAddress(reference.id, event.currentTarget as HTMLElement)}>
+        <span class="reference-main"><span>${name}</span><span aria-hidden="true">
+          ${this.renderAddressType(this.addressDisplayType(reference))}
+        </span></span><span aria-hidden="true">→</span>
+      </button>
+    ` : pending ? html`
+      <button class="reference" type="button"
+        aria-description=${typeof pendingType === 'string'
+          ? `Pending ${pendingType.toUpperCase()} address object`
+          : 'Pending address object'}
+        @click=${(event: MouseEvent) => this.openDraftStructuralOperation(
+          pending.localId, event.currentTarget as HTMLElement,
+        )}>
+        <span class="reference-main"><span>${name} <small>pending draft</small></span>
+          ${pendingType === 'cidr' || pendingType === 'fqdn' ? html`<span aria-hidden="true">
+            ${this.renderAddressType(pendingType)}
+          </span>` : nothing}
+        </span><span aria-hidden="true">→</span>
+      </button>
+    ` : this.renderUnlinkedReference('address', name);
+  }
+
+  private renderPortReference(name: string) {
+    const port = this.snapshot?.ports.find(item => this.portDisplayName(item) === name);
+    const pending = this.pendingNamedCreate(['port_objects'], name);
+    return port ? html`<button class="reference" type="button"
+      @click=${(event: MouseEvent) => this.openPort(port.id, event.currentTarget as HTMLElement)}>
+      <span>${name}</span><span aria-hidden="true">→</span>
+    </button>` : pending ? this.renderPendingReference(pending, name) : this.renderUnlinkedReference('port', name);
   }
 
   private singleReferenceOptions(kind: PolicyReferenceKind): ReadonlyArray<string> {

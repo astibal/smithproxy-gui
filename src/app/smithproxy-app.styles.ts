@@ -815,6 +815,8 @@ export const smithproxyAppStyles = css`
   .reference-kind { flex: 0 0 auto; padding: 2px 5px; border: 1px solid var(--app-border); border-radius: 2px; color: var(--app-muted); font: 10px/1.2 ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .04em; }
   .address-kind { display: inline-flex; gap: 5px; align-items: center; color: var(--app-muted); font: 11px/1.2 ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .04em; text-transform: uppercase; }
   .address-kind-symbol { width: 1.2em; color: var(--app-accent); text-align: center; }
+  .reference-builtin { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--app-input); }
+  .reference-builtin small { color: var(--app-muted); }
   .reference-advisory { display: flex; min-width: 0; gap: 10px; align-items: center; justify-content: space-between; padding: 8px 10px; border-left: 2px solid var(--app-warning); background: var(--app-warning-bg); color: var(--app-warning); }
   .reference-advisory strong { overflow-wrap: anywhere; color: var(--app-text); }
   .reference-advisory small { flex: 0 0 auto; color: inherit; }

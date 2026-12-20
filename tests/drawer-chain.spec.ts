@@ -2410,6 +2410,12 @@ test('selects only known policy references while editing', async ({page}) => {
     .toHaveText('* IPv6 · any6');
   await expect(sources.getByLabel('Select value to add to Sources')
     .locator('option[value="possible-expression"]')).toHaveCount(0);
+  const ports = editor.getByRole('group', {name: 'Source ports', exact: true});
+  await expect(ports.locator('.reference-builtin')).toHaveText('any port');
+  await expect(ports.locator('.reference-advisory')).toHaveCount(0);
+  await setReferenceList(editor, 'Sources', ['any', 'any6']);
+  await expect(sources.locator('.reference-builtin')).toHaveText(['any IPv4', 'any6 IPv6']);
+  await expect(sources.locator('.reference-advisory')).toHaveCount(0);
   await setReferenceList(editor, 'Sources', ['any', 'internet']);
   const summary = editor.locator('[aria-label="Policy at a glance"]');
   await expect(summary).toContainText('From any, internet to internet');
