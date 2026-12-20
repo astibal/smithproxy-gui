@@ -515,25 +515,28 @@ async function mockSystemApi(
       last_error_detail: null,
     }});
   });
+  // The backend serves both transports from the same operational event history.
+  const readyAt = now() - 5000;
+  const operationalEvents = () => [
+    {
+      id: '0-100', source_revision: 1, occurred_at_unix_ms: readyAt,
+      category: 'control-plane', code: 'control-plane.ready', severity: 'info',
+      source: 'gui-core', message: 'Smithproxy management connection is available',
+    },
+    ...(state.smithproxy === 'ready' ? [] : [{
+      id: '1-200', source_revision: 2, occurred_at_unix_ms: now(),
+      category: 'control-plane', code: 'control-plane.unreachable', severity: 'error',
+      source: 'gui-core', message: 'Smithproxy management connection became unreachable',
+    }]),
+    ...(state.jobFailure ? [{
+      id: 'event-job-failed', source_revision: 3, occurred_at_unix_ms: now(),
+      category: 'backend-job', code: 'config-refresh.failed', severity: 'warning',
+      source: 'gui-core', message: 'Configuration refresh did not converge',
+    }] : []),
+  ];
   await page.route('**/api/v1/events/recent', async route => route.fulfill({json: {
     source: 'gui-core', smithproxy_events_available: false,
-    events: [
-      {
-        id: '0-100', source_revision: 1, occurred_at_unix_ms: now() - 5000,
-        category: 'control-plane', code: 'control-plane.ready', severity: 'info',
-        source: 'gui-core', message: 'Smithproxy management connection is available',
-      },
-      ...(state.smithproxy === 'ready' ? [] : [{
-        id: '1-200', source_revision: 2, occurred_at_unix_ms: now(),
-        category: 'control-plane', code: 'control-plane.unreachable', severity: 'error',
-        source: 'gui-core', message: 'Smithproxy management connection became unreachable',
-      }]),
-      ...(state.jobFailure ? [{
-        id: 'event-job-failed', source_revision: 3, occurred_at_unix_ms: now(),
-        category: 'backend-job', code: 'config-refresh.failed', severity: 'warning',
-        source: 'gui-core', message: 'Configuration refresh did not converge',
-      }] : []),
-    ],
+    events: operationalEvents(),
   }}));
   await page.route('**/api/v1/events', async route => {
     state.eventStreamRequests = (state.eventStreamRequests ?? 0) + 1;
@@ -541,15 +544,7 @@ async function mockSystemApi(
       id: 'stream-private', source_revision: 1, occurred_at_unix_ms: now(),
       category: 'control-plane', code: 'private.unknown', severity: 'error',
       source: 'gui-core', message: 'private upstream event text',
-    }] : [{
-      id: 'stream-100', source_revision: 1, occurred_at_unix_ms: now(),
-      category: 'control-plane', code: 'control-plane.ready', severity: 'info',
-      source: 'gui-core', message: 'Smithproxy management connection is available',
-    }, ...(state.jobFailure ? [{
-      id: 'stream-job-failed', source_revision: 3, occurred_at_unix_ms: now(),
-      category: 'backend-job', code: 'config-refresh.failed', severity: 'warning',
-      source: 'gui-core', message: 'Configuration refresh did not converge',
-    }] : [])];
+    }] : operationalEvents();
     await route.fulfill({
       contentType: 'text/event-stream; charset=utf-8',
       body: `retry: 60000\nevent: snapshot\ndata: ${JSON.stringify({
@@ -8055,6 +8050,31 @@ test('marks delayed aggregate collectors and retained values as stale', async ({
   await expect(collectorHealth.getByRole('row').filter({hasText: 'Stale'})).toHaveCount(5);
   await expect(collectorHealth.getByRole('row').filter({hasText: 'Runtime metrics'}))
     .toContainText('Current listener metrics');
+});
+
+test('keeps event details open when the live snapshot follows recent history', async ({page}) => {
+  const state: MockState = {smithproxy: 'ready'};
+  await mockSystemApi(page, state);
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/v1/events', async route => {
+    await delayed;
+    await route.fallback();
+  });
+  const events = page.getByRole('list', {name: 'Operational events'});
+  const ready = events.getByRole('listitem').filter({hasText: 'Smithproxy management connection is available'});
+  try {
+    await page.goto('/', {waitUntil: 'domcontentloaded'});
+    await page.getByRole('button', {name: 'Logs', exact: true}).click();
+    await ready.getByText('Technical details').click();
+    await expect(ready.getByText('control-plane.ready')).toBeVisible();
+    state.jobFailure = true;
+  } finally {
+    release();
+  }
+  await expect(events.getByText('Configuration refresh did not converge')).toBeVisible();
+  await expect(ready.getByText('control-plane.ready')).toBeVisible();
+  await expect(ready.getByText('gui-core')).toBeVisible();
 });
 
 test('diagnoses an invalid event stream and recovers only after an explicit retry', async ({page}) => {
