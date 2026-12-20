@@ -8188,7 +8188,7 @@ test('exposes network, object, and system vertical slices', async ({page}) => {
     name: 'Configured listener ports and workers',
   });
   const liveTls = listenerConfig.getByRole('row', {name: /^TLS /u});
-  await expect(liveTls.getByRole('cell').nth(1)).toHaveText('50,443');
+  await expect(liveTls.getByRole('cell').nth(1)).toHaveText('50443');
   await expect(liveTls.getByRole('cell').nth(2)).toHaveText('4');
   const ingressConfig = configuredListeners.getByRole('table', {name: 'Configured ingress modes'});
   await expect(ingressConfig.getByRole('row').filter({hasText: 'SOCKS'})).toContainText('Disabled');
@@ -8503,6 +8503,19 @@ test('uses the Logs navigation badge only for events requiring attention', async
   );
 });
 
+test('keeps unrelated logging changes out of the listener preview', async ({page}) => {
+  await mockSystemApi(page, {
+    smithproxy: 'ready',
+    initialDraftChanges: [{path: 'settings.log_file', value: '/var/log/next.log'}],
+  }, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Network', exact: true}).click();
+  await page.getByRole('button', {name: 'Listeners', exact: true}).click();
+  const configured = page.getByRole('region', {name: 'Configured network listeners'});
+  await expect(configured.getByRole('table', {name: 'Configured ingress modes'})).toBeVisible();
+  await expect(configured.getByText('Pending', {exact: true})).toHaveCount(0);
+});
+
 test('projects pending listener settings into Network and opens their real editor', async ({page}) => {
   await mockSystemApi(page, {
     smithproxy: 'ready',
@@ -8520,16 +8533,19 @@ test('projects pending listener settings into Network and opens their real edito
   const configured = page.getByRole('region', {name: 'Configured network listeners'});
   const tls = configured.getByRole('table', {name: 'Configured listener ports and workers'})
     .getByRole('row', {name: /^TLS /u});
-  await expect(tls.getByRole('cell').nth(1)).toHaveText('5,443');
+  await expect(tls.getByRole('cell').nth(1)).toHaveText('5443');
   await expect(tls.getByRole('cell').nth(2)).toHaveText('8');
   const socks = configured.getByRole('table', {name: 'Configured ingress modes'})
     .getByRole('row').filter({hasText: 'SOCKS'});
   await expect(socks).toContainText('Enabled');
   await expect(socks).toContainText('Authentication required');
-  await expect(configured.getByText('Pending', {exact: true})).toBeVisible();
+  await expect(tls.getByText('Pending', {exact: true})).toBeVisible();
+  await expect(socks.getByText('Pending', {exact: true})).toBeVisible();
+  await expect(configured.getByText('Pending', {exact: true})).toHaveCount(2);
 
   await configured.getByRole('button', {name: 'Edit listener configuration'}).click();
   let editor = page.getByRole('dialog', {name: 'Edit System settings'});
+  await expect(editor.getByRole('group', {name: 'Listener endpoints'})).toBeInViewport();
   await expect(editor.getByLabel('TLS port', {exact: true})).toHaveValue('5443');
   await expect(editor.getByLabel('TLS workers', {exact: true})).toHaveValue('8');
   await expect(editor.getByLabel('SOCKS listener')).toHaveValue('true');

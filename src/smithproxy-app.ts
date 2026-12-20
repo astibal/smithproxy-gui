@@ -10986,53 +10986,58 @@ export class SmithproxyApp extends LitElement {
           </div>
         </section>`;
     }
-    const scalar = <T extends ConfigScalar>(path: string, fallback: T): T =>
+    const scalar = <T extends ConfigScalar>(path: string, fallback: T) =>
       this.presentedValue(`settings.${path}`, fallback);
+    const listener = (name: string, prefix: string, livePort: number, liveWorkers: number) => {
+      const port = scalar(`${prefix}_port`, livePort);
+      const workers = scalar(`${prefix}_workers`, liveWorkers);
+      return {name, port, workers, pending: port !== livePort || workers !== liveWorkers};
+    };
+    const {ports, workers} = settings;
     const listeners = [
-      {name: 'Plaintext', port: scalar('plaintext_port', settings.ports.plaintext),
-        workers: scalar('plaintext_workers', settings.workers.plaintext)},
-      {name: 'TLS', port: scalar('ssl_port', settings.ports.tls),
-        workers: scalar('ssl_workers', settings.workers.tls)},
-      {name: 'UDP', port: scalar('udp_port', settings.ports.udp),
-        workers: scalar('udp_workers', settings.workers.udp)},
-      {name: 'DTLS', port: scalar('dtls_port', settings.ports.dtls),
-        workers: scalar('dtls_workers', settings.workers.dtls)},
-      {name: 'QUIC', port: scalar('quic_port', settings.ports.quic),
-        workers: scalar('quic_workers', settings.workers.quic)},
-      {name: 'SOCKS', port: scalar('socks_port', settings.ports.socks),
-        workers: scalar('socks_workers', settings.workers.socks)},
-      {name: 'HTTP CONNECT', port: scalar('http_connect_port', settings.ports.httpConnect),
-        workers: scalar('http_connect_workers', settings.workers.httpConnect)},
+      listener('Plaintext', 'plaintext', ports.plaintext, workers.plaintext),
+      listener('TLS', 'ssl', ports.tls, workers.tls),
+      listener('UDP', 'udp', ports.udp, workers.udp),
+      listener('DTLS', 'dtls', ports.dtls, workers.dtls),
+      listener('QUIC', 'quic', ports.quic, workers.quic),
+      listener('SOCKS', 'socks', ports.socks, workers.socks),
+      listener('HTTP CONNECT', 'http_connect', ports.httpConnect, workers.httpConnect),
     ];
     const workerLabel = (workers: number) => workers === -1 ? 'Disabled' :
       workers === 0 ? 'Default' : workers.toLocaleString();
+    const ingress = (name: string, path: string, live: boolean, security: string, changed = false) => {
+      const enabled = scalar(path, live);
+      return {name, enabled, security, pending: enabled !== live || changed};
+    };
+    const localProtection = scalar(
+      'extended_local_destination_protection', settings.extendedLocalDestinationProtection,
+    );
+    const socksAuth = scalar('socks.proxy_authorization', settings.auxiliary.socksProxyAuthorization);
+    const connectAuth = scalar('http_connect.proxy_authorization', settings.auxiliary.httpConnectProxyAuthorization);
+    const loopback = scalar('http_api.loopback_only', settings.httpApi.loopbackOnly);
     const modes = [
-      {name: 'TPROXY', enabled: scalar('accept_tproxy', settings.acceptTproxy),
-        security: scalar(
-          'extended_local_destination_protection', settings.extendedLocalDestinationProtection,
-        ) ? 'Local destinations protected' : 'Local destinations allowed'},
-      {name: 'REDIRECT', enabled: scalar('accept_redirect', settings.acceptRedirect),
-        security: 'Transparent interception'},
-      {name: 'SOCKS', enabled: scalar('accept_socks', settings.acceptSocks),
-        security: scalar('socks.proxy_authorization', settings.auxiliary.socksProxyAuthorization)
-          ? 'Authentication required' : 'Anonymous access'},
-      {name: 'HTTP CONNECT', enabled: scalar('accept_http_connect', settings.acceptHttpConnect),
-        security: scalar(
-          'http_connect.proxy_authorization', settings.auxiliary.httpConnectProxyAuthorization,
-        ) ? 'Authentication required' : 'Anonymous access'},
-      {name: 'Management API', enabled: scalar('accept_api', settings.acceptApi),
-        security: scalar('http_api.loopback_only', settings.httpApi.loopbackOnly)
-          ? 'Loopback only' : 'Remote access allowed'},
+      ingress('TPROXY', 'accept_tproxy', settings.acceptTproxy,
+        localProtection ? 'Local destinations protected' : 'Local destinations allowed',
+        localProtection !== settings.extendedLocalDestinationProtection),
+      ingress('REDIRECT', 'accept_redirect', settings.acceptRedirect, 'Transparent interception'),
+      ingress('SOCKS', 'accept_socks', settings.acceptSocks,
+        socksAuth ? 'Authentication required' : 'Anonymous access',
+        socksAuth !== settings.auxiliary.socksProxyAuthorization),
+      ingress('HTTP CONNECT', 'accept_http_connect', settings.acceptHttpConnect,
+        connectAuth ? 'Authentication required' : 'Anonymous access',
+        connectAuth !== settings.auxiliary.httpConnectProxyAuthorization),
+      ingress('Management API', 'accept_api', settings.acceptApi,
+        loopback ? 'Loopback only' : 'Remote access allowed', loopback !== settings.httpApi.loopbackOnly),
     ];
+    const pending = this.renderPendingBadge('settings', 'settings');
     return html`
       <section class="monitor-panel" aria-label="Configured network listeners">
         <div class="runtime-heading">
-          <div><h3>Configured listeners</h3><p>Effective workspace values from the Smithproxy configuration API</p></div>
+          <h3>Configured listeners</h3>
           <div class="preflight-actions">
-            ${this.renderPendingBadge('settings', 'settings')}
             <button class="secondary" type="button"
               @click=${(event: MouseEvent) => this.openSystemDrawer(
-                'settings', event.currentTarget as HTMLElement,
+                'settings', event.currentTarget as HTMLElement, 'listeners',
               )}>Edit listener configuration</button>
           </div>
         </div>
@@ -11040,8 +11045,8 @@ export class SmithproxyApp extends LitElement {
           <table class="listener-table" aria-label="Configured listener ports and workers">
             <thead><tr><th>Listener</th><th>Port</th><th>Workers</th></tr></thead>
             <tbody>${listeners.map(listener => html`<tr>
-              <td class="listener-name">${listener.name}</td>
-              <td>${listener.port.toLocaleString()}</td><td>${workerLabel(listener.workers)}</td>
+              <td class="listener-name">${listener.name} ${listener.pending ? pending : nothing}</td>
+              <td>${listener.port}</td><td>${workerLabel(listener.workers)}</td>
             </tr>`)}</tbody>
           </table>
         </div>
@@ -11049,7 +11054,7 @@ export class SmithproxyApp extends LitElement {
           <table class="listener-table" aria-label="Configured ingress modes">
             <thead><tr><th>Ingress mode</th><th>State</th><th>Security posture</th></tr></thead>
             <tbody>${modes.map(mode => html`<tr>
-              <td class="listener-name">${mode.name}</td>
+              <td class="listener-name">${mode.name} ${mode.pending ? pending : nothing}</td>
               <td><span class="status ${mode.enabled ? '' : 'disabled'}">${mode.enabled ? 'Enabled' : 'Disabled'}</span></td>
               <td>${mode.security}</td>
             </tr>`)}</tbody>
