@@ -8025,10 +8025,17 @@ test('keeps administrator management independent from configuration read access'
   await expect(card).toContainText('operations-admin');
   await expect(card.getByRole('button', {name: 'Add administrator'})).toBeEnabled();
   await card.getByRole('button', {name: 'Add administrator'}).click();
-  await card.getByLabel('Administrator name').fill('audit-admin');
+  const name = card.getByLabel('Administrator name');
+  await name.fill(' operations-admin ');
+  await expect(name).toHaveAttribute('aria-invalid', 'true');
+  await expect(name).toHaveAccessibleDescription('An administrator with this name already exists.');
   await card.getByLabel('Password', {exact: true}).fill('audit-password-1234');
   await card.getByLabel('Confirm password').fill('audit-password-1234');
-  await card.getByRole('button', {name: 'Create administrator'}).click();
+  const create = card.getByRole('button', {name: 'Create administrator'});
+  await expect(create).toBeDisabled();
+  await name.fill('audit-admin');
+  await expect(name).toHaveAttribute('aria-invalid', 'false');
+  await create.click();
   await expect.poll(() => createdAdministrator).toEqual({
     name: 'audit-admin', password: 'audit-password-1234',
   });
@@ -9952,4 +9959,29 @@ test('reveals the active category when navigation moves above the workspace', as
   await expect(active).toBeInViewport({ratio: 1});
   await nav.getByRole('button', {name: 'System settings', exact: true}).click();
   await expect(nav.getByRole('button', {name: 'System settings', exact: true})).toBeInViewport({ratio: 1});
+});
+
+test('distinguishes the signed-in identity from an empty administrator list', async ({page}) => {
+  const identity = 'ops-'.padEnd(64, 'x');
+  await page.setViewportSize({width: 390, height: 800});
+  await mockSystemApi(page, {
+    smithproxy: 'ready', gatewayMode: 'standalone', gatewayAuthenticated: true,
+    gatewayAdministrator: identity,
+  }, false);
+  await page.route('**/api/v1/admin/administrators', route => route.fulfill({json: {
+    state: 'ready', revision: `sha256:${'2'.repeat(64)}`, content_hash: `sha256:${'a'.repeat(64)}`,
+    restart_required: false, administrators: [],
+  }}));
+  await page.goto('/');
+  await page.getByRole('button', {name: 'System', exact: true}).click();
+  await page.getByRole('button', {name: 'Administrators', exact: true}).click();
+  const accounts = page.locator('[data-system-section="administrators"]').filter({
+    has: page.getByRole('heading', {name: 'Administrators'}),
+  });
+  await expect(accounts).toContainText('Signed in as ' + identity);
+  await expect(accounts).toContainText('No administrator accounts are configured.');
+  await expect(accounts.getByRole('listitem')).toHaveCount(0);
+  expect(await accounts.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await accounts.getByRole('button', {name: 'Add administrator'}).click();
+  await expect(accounts.getByLabel('Administrator name')).toHaveValue('');
 });

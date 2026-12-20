@@ -555,7 +555,7 @@ export const smithproxyAppStyles = css`
   .administrator-identity {
     display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 10px;
   }
-  .administrator-identity code { overflow-wrap: anywhere; }
+  [data-system-section="administrators"] code { overflow-wrap: anywhere; }
   .administrator-identity small { grid-column: 1 / -1; color: var(--app-muted); }
   .administrator-row button { min-height: 30px; padding: 3px 8px; }
   .administrator-actions { display: flex; flex-wrap: wrap; gap: 6px; }

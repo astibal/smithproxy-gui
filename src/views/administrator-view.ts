@@ -1,5 +1,5 @@
 import {html, nothing, type TemplateResult} from 'lit';
-import type {AdministratorInventory, AdministratorRecord} from '../api/system-client';
+import {validAdministratorName, type AdministratorInventory, type AdministratorRecord} from '../api/system-client';
 
 export interface AdministratorEditor {
   mode: 'create' | 'password';
@@ -44,8 +44,12 @@ export interface AdministratorViewModel {
 export function renderAdministratorView(model: AdministratorViewModel): TemplateResult {
   const {inventory, editor, keysEditor} = model;
   const enabledCount = inventory?.administrators.filter(item => item.enabled).length ?? 0;
-  const editorNameValid = editor !== undefined &&
-    /^[A-Za-z0-9._@-]{1,64}$/u.test(editor.name.trim());
+  const signedInName = model.authenticated ? model.currentAdministrator : undefined;
+  const showSessionIdentity = inventory && signedInName &&
+    !inventory.administrators.some(item => item.name === signedInName);
+  const name = editor?.name.trim();
+  const duplicate = editor?.mode === 'create' && inventory?.administrators.some(item => item.name === name);
+  const editorNameValid = validAdministratorName(name) && !duplicate;
   const editorPasswordLengthInvalid = editor !== undefined && editor.password.length > 0 &&
     (editor.password.length < 14 || editor.password.length > 1024);
   const editorPasswordValid = editor !== undefined && editor.password.length >= 14 &&
@@ -63,22 +67,29 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
         ● ${model.busy ? 'Loading' : inventory ? `${enabledCount} enabled` : 'Unavailable'}
       </span>
     </header>
+    ${showSessionIdentity ? html`
+      <p>Signed in as <code>${signedInName}</code>. This identity is not in the configured account list.</p>
+    ` : nothing}
     ${editor ? html`
       <form class="archive-resource-editor gui-config-editor"
         @submit=${(event: SubmitEvent) => {
           event.preventDefault();
-          model.saveEditor();
+          if (editorNameValid && editorPasswordValid && !model.busy) model.saveEditor();
         }}>
         <label><span>Administrator name</span>
           <input type="text" autocomplete="username" maxlength="64"
             aria-invalid=${editor.name.length > 0 && !editorNameValid ? 'true' : 'false'}
-            aria-describedby="administrator-name-help"
+            aria-describedby=${editor.mode === 'create' ? 'administrator-name-help' : nothing}
             ?readonly=${editor.mode === 'password'} .value=${editor.name}
             @input=${(event: Event) => {
               const input = event.currentTarget;
               if (input instanceof HTMLInputElement) model.updateEditor({...editor, name: input.value});
             }}>
-          <small id="administrator-name-help">Use 1 to 64 letters, digits, dots, underscores, hyphens, or @.</small>
+          ${editor.mode === 'create' ? html`
+            <small id="administrator-name-help" aria-live="polite">${duplicate
+              ? 'An administrator with this name already exists.'
+              : 'Use 1 to 64 letters, digits, dots, underscores, hyphens, or @.'}</small>
+          ` : nothing}
         </label>
         <label><span>${editor.mode === 'create' ? 'Password' : 'New password'}</span>
           <input type="password" autocomplete="new-password" maxlength="1024"
@@ -106,9 +117,7 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
           <p id="administrator-confirmation-error" class="metrics-message danger" role="alert">
             Passwords do not match.
           </p>` : nothing}
-        <p id="administrator-password-help" class="metric-note">Passwords require 14 to 1024 characters.
-          Smithproxy Core hashes and publishes the verifier. This authenticated management action never exposes
-          the verifier or lets the GUI write <code>admin.cfg</code>.</p>
+        <p id="administrator-password-help" class="metric-note">Passwords require 14 to 1024 characters.</p>
         <div class="archive-actions">
           <button class="primary" type="submit"
             ?disabled=${model.busy || !editorNameValid || !editorPasswordValid}>
@@ -234,8 +243,7 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
         })}
         </div>
       ` : inventory ? html`
-        <p>Core returned no persistent administrators. Restore or bootstrap
-          <code>admin.cfg</code> before using administrator management.</p>
+        <p>No administrator accounts are configured.</p>
       ` : html`<p>${inventoryUnavailableMessage}</p>`}
       <div class="archive-actions">
         <button class="primary" type="button"

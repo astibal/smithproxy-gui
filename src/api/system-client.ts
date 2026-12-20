@@ -1383,7 +1383,7 @@ function parseArchiveHash(value: unknown): string {
   return value;
 }
 
-function validAdministratorName(value: unknown): value is string {
+export function validAdministratorName(value: unknown): value is string {
   return typeof value === 'string' && /^[A-Za-z0-9._@-]{1,64}$/u.test(value);
 }
 
