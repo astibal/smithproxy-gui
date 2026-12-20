@@ -937,7 +937,7 @@ export class SmithproxyApp extends LitElement {
         };
       }
       if (liveSessions.status === 'fulfilled') {
-        this.liveSessions = liveSessions.value;
+        this.updateLiveSessions(liveSessions.value);
         const {state, entries} = liveSessions.value;
         if (state === 'ready' && this.inspectedSessionId) {
           const stillListed = entries.some(entry => entry.id === this.inspectedSessionId);
@@ -12449,6 +12449,20 @@ export class SmithproxyApp extends LitElement {
     }
   }
 
+  private updateLiveSessions(snapshot: LiveSessionSnapshot): void {
+    const focused = this.shadowRoot?.activeElement;
+    this.liveSessions = snapshot;
+    if (!(focused instanceof HTMLButtonElement) || !focused.classList.contains('session-inspect')) return;
+
+    // Moving a keyed row can blur its button. Never transfer focus to a
+    // replacement connection or reclaim it after the user navigates away.
+    void this.updateComplete.then(() => {
+      if (focused.isConnected && this.ownerDocument.activeElement === this.ownerDocument.body) {
+        focused.focus({preventScroll: true});
+      }
+    });
+  }
+
   private renderObservedConnections(transports: ReadonlySet<string>) {
     const live = this.liveSessions;
     if (live.lastSuccessAtUnixMs === null) {
@@ -12544,7 +12558,7 @@ export class SmithproxyApp extends LitElement {
             ${this.renderSessionSort('transferred', 'Transferred')}
             <th>Seen</th><th>Details</th></tr></thead>
           <tbody>
-            ${visibleSessions.map(entry => {
+            ${repeat(visibleSessions, entry => entry.id, entry => {
               const inspected = this.inspectedSessionId === entry.id;
               const activeNow = entry.active && livePresentation.current;
               const stateLabel = entry.active ? activeLabel : 'Closed';

@@ -125,6 +125,7 @@ type MockState = {
   now?: number;
   collectorLastSuccessAgeMs?: number;
   emptySessions?: boolean;
+  dnsBytes?: number;
   sessionClassifications?: string[];
   configFetches?: number;
   configFailuresRemaining?: number;
@@ -441,7 +442,7 @@ async function mockSystemApi(
         {id: 'session-2', source_address: '2001:db8::11', source_port: '49820',
          destination_address: '2001:db8::53', destination_port: '53', protocol: 'udp', policy: 'DNS',
          sift_classifications: ['DNS'], lored_classifications: [], lored_status: 'classified',
-         speed_up: 0, speed_down: 0, bytes_up: 128, bytes_down: 256, active: false,
+         speed_up: 0, speed_down: 0, bytes_up: state.dnsBytes ?? 128, bytes_down: 256, active: false,
          first_seen_at_unix_ms: sampledAt - 80_000, last_seen_at_unix_ms: sampledAt - 20_000,
          closed_at_unix_ms: sampledAt - 10_000},
       ],
@@ -7301,6 +7302,33 @@ test('keeps session details during an outage and forgets a removed connection', 
   state.emptySessions = false;
   await refresh();
   await expect(inspect).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('keeps keyboard inspection on the same connection when refreshed totals reorder rows', async ({page}) => {
+  const state: MockState = {smithproxy: 'ready'};
+  await mockSystemApi(page, state, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Monitoring', exact: true}).click();
+  await page.getByRole('button', {name: 'Sessions', exact: true}).click();
+  const table = page.getByRole('table', {name: 'Observed proxy sessions'});
+  await table.getByRole('button', {name: 'Transferred', exact: true}).click();
+  const first = table.locator('tbody tr').first();
+  await expect(first).toContainText('Policy 1');
+  const inspect = table.getByRole('button', {name: /^Inspect session 192/});
+  await inspect.focus();
+  state.dnsBytes = 8192;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(first).toContainText('DNS');
+  await expect(inspect).toBeFocused();
+  await page.keyboard.press('Enter');
+  const details = table.getByRole('group', {name: 'Session details'});
+  await expect(details).toContainText('192.0.2.10');
+  state.dnsBytes = 128;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(first).toContainText('Policy 1');
+  await expect(table.getByRole('button', {name: /^Hide session 192/})).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(details).toHaveCount(0);
 });
 
 test('sorts session totals and keeps the inspected connection across reordering', async ({page}) => {
