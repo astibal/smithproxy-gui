@@ -6,6 +6,7 @@ import {
   networkNavigation,
   objectNavigation,
   systemNavigation,
+  type ApplicationSection,
   type LogsView,
   type MonitoringView,
   type NetworkView,
@@ -20,7 +21,7 @@ export type ExpandableNavigationItem = (typeof expandableItems)[number];
 
 export interface SidebarNavigationViewModel {
   items: ReadonlyArray<PrimaryNavigationItem>;
-  activeSection: string;
+  activeSection: ApplicationSection;
   compact: boolean;
   expanded: Readonly<Record<ExpandableNavigationItem, boolean>>;
   networkView: NetworkView;
@@ -63,7 +64,7 @@ export function renderSidebarNavigation(model: SidebarNavigationViewModel): Temp
               aria-current=${model.activeSection === item ? 'page' : nothing}
               aria-expanded=${expandable ? String(expanded) : nothing}
               title=${item} @click=${() => model.selectPrimary(item)}>
-              <span class="nav-icon" aria-hidden="true">${navigationIcons[item] ?? '·'}</span>
+              <span class="nav-icon" aria-hidden="true">${navigationIcons[item]}</span>
               <span class="nav-label">${item}</span>
               ${expandable ? html`<span class="nav-expand" aria-hidden="true">›</span>` : nothing}
             </button>

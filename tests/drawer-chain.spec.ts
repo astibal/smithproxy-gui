@@ -11526,6 +11526,23 @@ test('navigates configuration matches by keyboard and resumes at the opened resu
   await expect(search).toBeFocused();
 });
 
+test('keeps the active page for blank searches and restores it when the last word is removed', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Policy', exact: true}).click();
+  const policies = page.getByRole('heading', {name: 'Policies', exact: true});
+  const search = page.getByRole('searchbox', {name: 'Search', exact: true});
+  await search.fill('   ');
+  await expect(policies).toBeVisible();
+  await expect(search).toHaveValue('');
+  await search.fill('  office ');
+  await expect(page.getByRole('group', {name: 'Search results'})).toBeVisible();
+  await search.fill(' ');
+  await expect(policies).toBeVisible();
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('');
+});
+
 test('leaves configuration search when navigating and returns to the latest section', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
   await page.goto('/');

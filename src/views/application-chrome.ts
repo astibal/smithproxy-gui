@@ -149,7 +149,9 @@ export function renderApplicationHeader(model: ApplicationHeaderViewModel): Temp
         placeholder="Search configuration" .value=${model.searchQuery}
         @input=${(event: InputEvent) => {
           const input = event.currentTarget;
-          if (input instanceof HTMLInputElement) model.updateSearch(input.value);
+          if (!(input instanceof HTMLInputElement)) return;
+          if (!input.value.trim() && !event.isComposing) input.value = '';
+          model.updateSearch(input.value);
         }}>
       ${model.signedIn ? html`
         <button class="secondary" type="button" title="End administrator session"

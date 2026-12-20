@@ -1,4 +1,4 @@
-import {LitElement, html, nothing, type PropertyValues} from 'lit';
+import {LitElement, html, nothing, type PropertyValues, type TemplateResult} from 'lit';
 import {customElement, property, state} from 'lit/decorators.js';
 import {keyed} from 'lit/directives/keyed.js';
 import {repeat} from 'lit/directives/repeat.js';
@@ -118,6 +118,7 @@ import {
   type NetworkView,
   type ObjectKindFilter,
   type ObjectSectionKind,
+  type ApplicationSection,
   type PrimaryNavigationItem,
   type ProfileCreateType,
   type ProfileObjectFilter,
@@ -438,7 +439,7 @@ export class SmithproxyApp extends LitElement {
   @property({reflect: true}) mode: 'standalone' | 'embedded' = 'standalone';
   @state() private snapshot: ConfigSnapshot | undefined;
   @state() private loadingError?: string;
-  @state() private activeSection = 'Dashboard';
+  @state() private activeSection: ApplicationSection = 'Dashboard';
   @state() private drawers: ReadonlyArray<DrawerEntry> = [];
   @state() private draftObjects = new Set<string>();
   @state() private systemStatus: SystemStatus = connectingSystemStatus;
@@ -649,7 +650,7 @@ export class SmithproxyApp extends LitElement {
   private readonly signatureCreatePrefills = new Map<string, SignatureCreatePrefill>();
   private archivePayload: ArrayBuffer | undefined;
   private pendingReturnFocus: HTMLElement | undefined;
-  private searchReturnSection = 'Dashboard';
+  private searchReturnSection: PrimaryNavigationItem = 'Dashboard';
   private managementApiAvailable = false;
   private metricsAvailable = false;
   private sessionActivityAvailable = false;
@@ -9763,7 +9764,10 @@ export class SmithproxyApp extends LitElement {
     if (this.searchQuery !== query) {
       this.renderRoot.querySelector('.search-view')?.scrollTo(0, 0);
     }
-    if (!this.searchQuery && query) this.searchReturnSection = this.activeSection;
+    if (this.activeSection !== 'Search') {
+      if (!query) return;
+      this.searchReturnSection = this.activeSection;
+    }
     this.searchQuery = query;
     this.activeSection = query ? 'Search' : this.searchReturnSection;
   }
@@ -12944,7 +12948,7 @@ export class SmithproxyApp extends LitElement {
     </div>`;
   }
 
-  private renderContent() {
+  private renderContent(): TemplateResult {
     if (!this.snapshot && ['Search', 'Draft', 'Policy', 'Objects'].includes(this.activeSection)) {
       const detail = this.configError ?? this.capabilityError ??
         'The authenticated API has not granted configuration read access.';
@@ -12962,37 +12966,18 @@ export class SmithproxyApp extends LitElement {
         </div>
       `;
     }
-    if (this.activeSection === 'Search') return this.renderSearchResults();
-    if (this.activeSection === 'Draft') {
-      return this.renderDraftReview();
+
+    switch (this.activeSection) {
+      case 'Search': return this.renderSearchResults();
+      case 'Draft': return this.renderDraftReview();
+      case 'Dashboard': return this.renderDashboard();
+      case 'Policy': return this.renderPolicyList();
+      case 'Network': return this.renderNetwork();
+      case 'Objects': return this.renderObjects();
+      case 'Monitoring': return this.renderMonitoring();
+      case 'Logs': return this.renderLogs();
+      case 'System': return this.renderSystem();
     }
-    if (this.activeSection === 'Dashboard') {
-      return this.renderDashboard();
-    }
-    if (this.activeSection === 'Policy') {
-      return this.renderPolicyList();
-    }
-    if (this.activeSection === 'Network') {
-      return this.renderNetwork();
-    }
-    if (this.activeSection === 'Objects') {
-      return this.renderObjects();
-    }
-    if (this.activeSection === 'Monitoring') {
-      return this.renderMonitoring();
-    }
-    if (this.activeSection === 'Logs') {
-      return this.renderLogs();
-    }
-    if (this.activeSection === 'System') {
-      return this.renderSystem();
-    }
-    return html`
-      <div class="empty-state">
-        <h2>${this.activeSection}</h2>
-        <p>This section is reserved in the application shell and will be implemented in a dedicated vertical slice.</p>
-      </div>
-    `;
   }
 
   private pendingPolicyCreate(entry: DrawerEntry): DraftCreateOperation | undefined {
@@ -16684,7 +16669,7 @@ export class SmithproxyApp extends LitElement {
         <main class="main">
           ${renderApplicationHeader({
             title: sectionTitle,
-            description: sectionDescriptions[this.activeSection] ?? 'Smithproxy management',
+            description: sectionDescriptions[this.activeSection],
             liveConfiguration: this.snapshot?.source === 'live',
             runningUnsaved: this.snapshot?.unsaved === true,
             draftChangeCount: this.draftChangeCount,

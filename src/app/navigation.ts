@@ -2,13 +2,14 @@ export const navigation = [
   'Dashboard', 'Network', 'Objects', 'Policy', 'Monitoring', 'Logs', 'System',
 ] as const;
 export type PrimaryNavigationItem = (typeof navigation)[number] | 'Draft';
+export type ApplicationSection = PrimaryNavigationItem | 'Search';
 
-export const navigationIcons: Readonly<Record<string, string>> = {
+export const navigationIcons: Readonly<Record<PrimaryNavigationItem, string>> = {
   Dashboard: '⌂', Network: '⌁', Objects: '◇', Policy: '≣', Draft: '✎',
   Monitoring: '⌁', Logs: '≡', System: '⚙',
 };
 
-export const sectionDescriptions: Readonly<Record<string, string>> = {
+export const sectionDescriptions: Readonly<Record<ApplicationSection, string>> = {
   Dashboard: 'Runtime activity and operational status',
   Network: 'Traffic activity, listeners, interfaces, and nearby systems',
   Objects: 'Reusable configuration, profiles, and trust assets',
