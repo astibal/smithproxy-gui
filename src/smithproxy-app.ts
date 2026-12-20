@@ -12993,92 +12993,106 @@ export class SmithproxyApp extends LitElement {
       feature => !policyFeatures.some(canonical => canonical === feature),
     );
     return html`
-      <div class="form-grid wide-form-grid">
-        <label for="policy-create-name-${entry.id}">Name</label>
-        <input id="policy-create-name-${entry.id}" .value=${text('name')} maxlength="128" required
-          autocomplete="off" .readOnly=${readOnly} />
-        <label for="policy-create-placement-${entry.id}">Placement</label>
-        <select id="policy-create-placement-${entry.id}" ?disabled=${readOnly}>
-          ${renderPlacementOptions('policy', placement, this.snapshot?.policies ?? [], precedingPolicies)}
-        </select>
-        <label>Enabled</label>
-        <label><input id="policy-create-enabled-${entry.id}" type="checkbox"
-          .checked=${Boolean(scalar('disabled', false)) === false} ?disabled=${readOnly} />
-          Accept traffic for evaluation</label>
-        <span></span><span></span>
-        <span class="form-label">Sources</span>
-        ${this.renderReferenceListEditor(
-          entry, `policy-create-sources-${entry.id}`, 'Sources', 'address', sources, readOnly,
-        )}
-        <span class="form-label">Destinations</span>
-        ${this.renderReferenceListEditor(
-          entry, `policy-create-destinations-${entry.id}`, 'Destinations', 'address', destinations, readOnly,
-        )}
-        <label for="policy-create-ingress-role-${entry.id}">Ingress interface role</label>
-        <input id="policy-create-ingress-role-${entry.id}" list="policy-interface-roles-${entry.id}"
-          .value=${text('ingress_role')} maxlength="128" placeholder="Any role" .readOnly=${readOnly} />
-        <label for="policy-create-egress-role-${entry.id}">Egress interface role</label>
-        <input id="policy-create-egress-role-${entry.id}" list="policy-interface-roles-${entry.id}"
-          .value=${text('egress_role')} maxlength="128" placeholder="Any role" .readOnly=${readOnly} />
-        ${this.renderInterfaceRoleOptions(entry.id)}
-        <label for="policy-create-action-${entry.id}">Action</label>
-        <select id="policy-create-action-${entry.id}" .value=${actionValue} ?disabled=${readOnly}>
-          ${legacyAction ? html`
-            <option value=${actionValue}>Legacy value: ${actionValue || '(empty)'}</option>
-          ` : nothing}
-          <option value="accept">Accept</option><option value="deny">Deny</option>
-          <option value="reject">Reject (legacy)</option>
-        </select>
-        <label for="policy-create-protocol-${entry.id}">Protocol</label>
-        ${this.renderSingleReferenceEditor(
-          entry, `policy-create-protocol-${entry.id}`, 'Protocol', 'protocol', text('proto', 'tcp'), readOnly,
-          false,
-        )}
-        <span class="form-label">Source ports</span>
-        ${this.renderReferenceListEditor(
-          entry, `policy-create-source-ports-${entry.id}`, 'Source ports', 'port', sourcePorts, readOnly,
-        )}
-        <span class="form-label">Destination ports</span>
-        ${this.renderReferenceListEditor(
-          entry, `policy-create-destination-ports-${entry.id}`, 'Destination ports', 'port', destinationPorts,
-          readOnly,
-        )}
-        ${referenceField('tls', 'TLS profile', 'tls', 'tls_profile')}
-        ${referenceField('content', 'Content profile', 'content', 'content_profile')}
-        ${referenceField('detection', 'Detection profile', 'detection', 'detection_profile')}
-        ${referenceField('routing', 'Routing profile', 'routing', 'routing')}
-        ${referenceField('ssh', 'SSH profile', 'ssh', 'ssh_profile')}
-        ${referenceField('dns', 'DNS ALG profile', 'dns', 'alg_dns_profile')}
-        ${referenceField('script', 'Script profile', 'script', 'script_profile')}
-        <label>Features</label>
-        <div id="policy-create-features-${entry.id}" class="choice-group" role="group" aria-label="Features">
-          ${policyFeatures.map(feature => html`<label><input type="checkbox" value=${feature}
-            .checked=${featureValues.includes(feature)} ?disabled=${readOnly} />${feature}</label>`)}
-          ${legacyFeatures.map(feature => html`<label><input type="checkbox" value=${feature} checked
-            ?disabled=${readOnly} />Legacy: ${feature}</label>`)}
-        </div>
-        <label for="policy-create-nat-${entry.id}">NAT</label>
-        <select id="policy-create-nat-${entry.id}" .value=${natValue} ?disabled=${readOnly}>
-          ${legacyNat ? html`<option value=${natValue}>Legacy value: ${natValue || '(empty)'}</option>` : nothing}
-          <option value="auto">Automatic</option><option value="none">None</option>
-        </select>
-      </div>
-      <div class="impact">
-        Policy order affects traffic decisions. This operation remains in the workspace draft until Smithproxy
-        validates and commits it.
-      </div>
       ${prefill ? html`
         <div class="scope-note">
-          Prefilled from ${prefill.sourceName}. Persistent and pending draft values are copied; temporary augment
-          overlays are not baked into the new policy. Nothing is added until Save to draft is selected.
+          Copied from <strong>${prefill.sourceName}</strong> including any pending changes. Temporary overlays are excluded.
         </div>
       ` : nothing}
-      ${prefill && (legacyAction || legacyNat || legacyFeatures.length > 0) ? html`
-        <div class="validation warning" role="status">
-          This copy contains legacy values. Select supported action and NAT values and remove legacy features before
-          saving it as a new policy.
+      <section class="editor-section" aria-labelledby="create-identity-${entry.id}">
+        <div class="editor-section-head">
+          <h3 id="create-identity-${entry.id}">Identity and outcome</h3>
         </div>
-      ` : nothing}
+        <div class="form-grid">
+          <label for="policy-create-name-${entry.id}">Name</label>
+          <input id="policy-create-name-${entry.id}" .value=${text('name')} maxlength="128" required
+            autocomplete="off" .readOnly=${readOnly} />
+          <label for="policy-create-placement-${entry.id}">Placement</label>
+          <select id="policy-create-placement-${entry.id}" ?disabled=${readOnly}>
+            ${renderPlacementOptions('policy', placement, this.snapshot?.policies ?? [], precedingPolicies)}
+          </select>
+          <label>Enabled</label>
+          <label class="policy-toggle"><input id="policy-create-enabled-${entry.id}" type="checkbox"
+            .checked=${Boolean(scalar('disabled', false)) === false} ?disabled=${readOnly} />
+            Accept traffic for evaluation</label>
+          <label for="policy-create-action-${entry.id}">Action</label>
+          <select id="policy-create-action-${entry.id}" .value=${actionValue} ?disabled=${readOnly}>
+            ${legacyAction ? html`
+              <option value=${actionValue}>Legacy value: ${actionValue || '(empty)'}</option>
+            ` : nothing}
+            <option value="accept">Accept</option><option value="deny">Deny</option>
+            <option value="reject">Reject (legacy)</option>
+          </select>
+          <label for="policy-create-nat-${entry.id}">NAT</label>
+          <select id="policy-create-nat-${entry.id}" .value=${natValue} ?disabled=${readOnly}>
+            ${legacyNat ? html`<option value=${natValue}>Legacy value: ${natValue || '(empty)'}</option>` : nothing}
+            <option value="auto">Automatic</option><option value="none">None</option>
+          </select>
+        </div>
+      </section>
+      <section class="editor-section" aria-labelledby="create-traffic-${entry.id}">
+        <div class="editor-section-head">
+          <h3 id="create-traffic-${entry.id}">Traffic match</h3>
+        </div>
+        <div class="form-grid">
+          <span class="form-label">Sources</span>
+          ${this.renderReferenceListEditor(
+            entry, `policy-create-sources-${entry.id}`, 'Sources', 'address', sources, readOnly,
+          )}
+          <span class="form-label">Destinations</span>
+          ${this.renderReferenceListEditor(
+            entry, `policy-create-destinations-${entry.id}`, 'Destinations', 'address', destinations, readOnly,
+          )}
+          <label for="policy-create-ingress-role-${entry.id}">Ingress interface role</label>
+          <input id="policy-create-ingress-role-${entry.id}" list="policy-interface-roles-${entry.id}"
+            .value=${text('ingress_role')} maxlength="128" placeholder="Any role" .readOnly=${readOnly} />
+          <label for="policy-create-egress-role-${entry.id}">Egress interface role</label>
+          <input id="policy-create-egress-role-${entry.id}" list="policy-interface-roles-${entry.id}"
+            .value=${text('egress_role')} maxlength="128" placeholder="Any role" .readOnly=${readOnly} />
+          ${this.renderInterfaceRoleOptions(entry.id)}
+          <label for="policy-create-protocol-${entry.id}">Protocol</label>
+          ${this.renderSingleReferenceEditor(
+            entry, `policy-create-protocol-${entry.id}`, 'Protocol', 'protocol', text('proto', 'tcp'), readOnly,
+            false,
+          )}
+          <span class="form-label">Source ports</span>
+          ${this.renderReferenceListEditor(
+            entry, `policy-create-source-ports-${entry.id}`, 'Source ports', 'port', sourcePorts, readOnly,
+          )}
+          <span class="form-label">Destination ports</span>
+          ${this.renderReferenceListEditor(
+            entry, `policy-create-destination-ports-${entry.id}`, 'Destination ports', 'port', destinationPorts,
+            readOnly,
+          )}
+        </div>
+      </section>
+      <section class="editor-section" aria-labelledby="create-profiles-${entry.id}">
+        <div class="editor-section-head">
+          <h3 id="create-profiles-${entry.id}">Inspection pipeline</h3>
+        </div>
+        <div class="form-grid">
+          ${referenceField('tls', 'TLS profile', 'tls', 'tls_profile')}
+          ${referenceField('content', 'Content profile', 'content', 'content_profile')}
+          ${referenceField('detection', 'Detection profile', 'detection', 'detection_profile')}
+          ${referenceField('routing', 'Routing profile', 'routing', 'routing')}
+          ${referenceField('ssh', 'SSH profile', 'ssh', 'ssh_profile')}
+          ${referenceField('dns', 'DNS ALG profile', 'dns', 'alg_dns_profile')}
+          ${referenceField('script', 'Script profile', 'script', 'script_profile')}
+        </div>
+      </section>
+      <section class="editor-section" aria-labelledby="create-features-${entry.id}">
+        <div class="editor-section-head">
+          <h3 id="create-features-${entry.id}">Features</h3>
+        </div>
+        <div class="form-grid">
+          <span class="form-label">Options</span>
+          <div id="policy-create-features-${entry.id}" class="choice-group" role="group" aria-label="Features">
+            ${policyFeatures.map(feature => html`<label><input type="checkbox" value=${feature}
+              .checked=${featureValues.includes(feature)} ?disabled=${readOnly} />${feature}</label>`)}
+            ${legacyFeatures.map(feature => html`<label><input type="checkbox" value=${feature} checked
+              ?disabled=${readOnly} />Legacy: ${feature}</label>`)}
+          </div>
+        </div>
+      </section>
     `;
   }
 

@@ -765,8 +765,8 @@ export const smithproxyAppStyles = css`
   .form-grid label { align-self: center; color: var(--app-muted); }
   .form-grid input, .form-grid select, .form-grid textarea { width: 100%; padding: 9px 10px; border: 1px solid var(--app-border); border-radius: 3px; background: var(--app-input); color: var(--app-text); }
   .choice-group { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 7px 12px; padding: 10px; border: 1px solid var(--app-border); background: var(--app-input); }
-  .choice-group label { display: flex; gap: 7px; align-items: center; color: var(--app-text); }
-  .choice-group input { width: auto; margin: 0; padding: 0; }
+  .choice-group label, .form-grid .policy-toggle { display: flex; gap: 7px; align-items: center; color: var(--app-text); }
+  .choice-group input, .policy-toggle input { width: auto; margin: 0; padding: 0; }
   .choice-group:has(input:disabled) { border-style: dashed; opacity: .8; }
   .write-only-control { display: grid; grid-template-columns: minmax(150px, .35fr) minmax(180px, 1fr); gap: 8px; }
   .identity-editor { display: grid; gap: 16px; }
@@ -786,6 +786,7 @@ export const smithproxyAppStyles = css`
   .editor-context code { color: var(--app-text); font: 12px ui-monospace, SFMono-Regular, Consolas, monospace; }
   .editor-section { padding: 16px 0 18px; border-top: 1px solid var(--app-border); }
   .editor-section:first-of-type { padding-top: 0; border-top: 0; }
+  .scope-note + .editor-section { margin-top: 16px; }
   .editor-section-head { display: flex; gap: 16px; align-items: baseline; justify-content: space-between; margin-bottom: 13px; }
   .editor-section-head h3 { margin: 0; font-size: 14px; }
   .editor-section-head p { margin: 0; color: var(--app-muted); font-size: 12px; text-align: right; }

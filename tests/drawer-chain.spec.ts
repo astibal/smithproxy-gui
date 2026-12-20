@@ -3866,6 +3866,9 @@ test('creates an ordered policy and opens referenced objects from its drawer', a
   await create.click();
 
   let editor = page.getByRole('dialog', {name: 'Create policy'});
+  await expect(editor.getByRole('heading', {level: 3})).toHaveText([
+    'Identity and outcome', 'Traffic match', 'Inspection pipeline', 'Features',
+  ]);
   await setReferenceList(editor, 'Sources', ['office']);
   await setReferenceList(editor, 'Destinations', ['internet']);
   await editor.getByRole('group', {name: 'Sources', exact: true})
@@ -3942,6 +3945,27 @@ test('creates an ordered policy and opens referenced objects from its drawer', a
   await expect(editor.getByRole('group', {name: 'Features'}).getByLabel('access-request')).toBeChecked();
 });
 
+test('keeps new policy controls inside the drawer on phones and desktops', async ({page}) => {
+  await mockSystemApi(page, {
+    smithproxy: 'ready', validationReady: true, commitReady: true, policyStructuralDraftsReady: true,
+  }, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Policy', exact: true}).click();
+  await page.getByRole('button', {name: 'New policy'}).click();
+  const editor = page.getByRole('dialog', {name: 'Create policy'});
+  const enabled = editor.getByLabel('Accept traffic for evaluation');
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({width, height: 800});
+    await expect(enabled).toBeVisible();
+    await expect.poll(() => enabled.evaluate(input => {
+      const label = input.closest('label')!;
+      return input.clientWidth < 32 && label.clientHeight < 36;
+    })).toBe(true);
+    await expect.poll(() => editor.locator('.drawer-body').evaluate(body =>
+      body.scrollWidth <= body.clientWidth)).toBe(true);
+  }
+});
+
 test('duplicates a real policy into an explicit draft create without baking augment overlays', async ({page}) => {
   const state: MockState = {
     smithproxy: 'ready', commitReady: true, structuralDraftsReady: true, secondPolicy: true,
@@ -3969,8 +3993,9 @@ test('duplicates a real policy into an explicit draft create without baking augm
   await expect(createEditor.getByLabel('Placement')).toHaveValue('before:policy-1');
   await expect(createEditor.getByLabel('Action', {exact: true})).toHaveValue('deny');
   await expect(createEditor.getByLabel('TLS profile')).toHaveValue('inspect');
-  await expect(createEditor.locator('.scope-note').filter({hasText: 'Prefilled from'}))
-    .toContainText(/temporary augment\s+overlays are not baked/u);
+  await expect(createEditor.locator('.scope-note')).toContainText(
+    'Copied from Policy 1 revised including any pending changes. Temporary overlays are excluded.',
+  );
   await expect(createEditor.getByRole('group', {name: 'Features'}).getByLabel('Legacy: sinkhole')).toBeChecked();
   await expect(createEditor.getByLabel('NAT', {exact: true}).locator('option:checked'))
     .toHaveText('Legacy value: (empty)');
