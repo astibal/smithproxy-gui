@@ -192,6 +192,7 @@ export function renderAudit(
     succeeded: 'Succeeded', conflict: 'Conflict', rejected: 'Rejected',
   })[outcome];
   const query = filters.query.trim().toLowerCase();
+  const lookupOnly = filters.exactRequest && filters.outcome === 'all';
   const auditEntries = snapshot.entries.filter(entry => {
     if (filters.outcome !== 'all' && filters.outcome !== entry.outcome) return false;
     if (filters.exactRequest) return entry.requestId === query;
@@ -231,7 +232,9 @@ export function renderAudit(
     </div>
     ${error ? html`<div class="metrics-message" role="status">${error} Showing the last available records.</div>` : nothing}
     ${auditEntries.length === 0 ? html`
-      <div class="metrics-message">No audit records match the current filters.</div>
+      <div class="metrics-message" role="status">${lookupOnly
+        ? 'No record for this request in the recent audit history.'
+        : 'No audit records match the current filters.'}</div>
     ` : html`
       <div class="event-list" role="list" aria-label="Management audit">
         ${repeat(auditEntries, entry => entry.id, entry => {

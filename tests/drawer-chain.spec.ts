@@ -3017,7 +3017,7 @@ test('shows and reopens pending security rules and flow creates in context', asy
   await expect(editor.getByLabel('New signature flow expression')).toHaveValue('');
 });
 
-for (const scenario of ['validation', 'commit', 'invalid header'] as const) {
+for (const scenario of ['validation', 'commit', 'invalid header', 'missing record'] as const) {
   test(`looks up a failed draft request in audit · ${scenario}`, async ({page}) => {
     const revision = `sha256:${'1'.repeat(64)}`;
     await mockSystemApi(page, {
@@ -3037,13 +3037,22 @@ for (const scenario of ['validation', 'commit', 'invalid header'] as const) {
     }));
     await page.route('**/api/v1/audit/recent', route => route.fulfill({json: {
       source: 'gui-core', actor_available: false,
-      entries: ['abc123-7', 'abc123-71'].map((request, index) => ({
+      entries: scenario === 'missing record' ? [] : ['abc123-7', 'abc123-71'].map((request, index) => ({
         id: `audit-${index + 1}`, occurred_at_unix_ms: Date.now() - 1000 + index, request_id: request,
         operation: `config.draft.${operation}`, outcome: 'rejected', authentication: 'gateway', actor: null,
         target_count: 1, targets: ['policy.[0].action'], targets_truncated: false,
       })),
     }}));
     await page.goto('/');
+    const click = (name: string) => page.getByRole('button', {name, exact: true}).click();
+    const regularSearch = page.getByRole('searchbox', {name: /Request ID/});
+    const outcome = page.getByRole('combobox', {name: 'Outcome', exact: true});
+    if (committing) {
+      await click('Logs');
+      await click('Management audit');
+      await regularSearch.fill('policy');
+      await outcome.selectOption('conflict');
+    }
     await page.getByRole('button', {name: 'Review draft · 1'}).click();
     await page.getByRole('button', {name: 'Commit configuration'}).click();
     const find = page.getByRole('button', {name: 'Find in audit'});
@@ -3057,9 +3066,24 @@ for (const scenario of ['validation', 'commit', 'invalid header'] as const) {
     await expect(page.locator('.logs-content')).toBeFocused();
     const search = page.getByRole('searchbox', {name: 'Exact request ID'});
     await expect(search).toHaveValue('abc123-7');
+    if (scenario === 'missing record') {
+      await expect(page.getByText('No record for this request in the recent audit history.')).toBeVisible();
+      await click('Clear filters');
+      await expect(page.getByText('No recent audit records.')).toBeVisible();
+      return;
+    }
     const audit = page.getByRole('list', {name: 'Management audit'});
     await expect(audit.getByRole('listitem')).toHaveCount(1);
     await expect(audit.getByText('abc123-7')).toBeVisible();
+    if (committing) {
+      await page.getByRole('button', {name: 'Review draft · 1'}).click();
+      await expect(find).toBeVisible();
+      await click('Logs');
+      await click('Management audit');
+      await expect(regularSearch).toHaveValue('policy');
+      await expect(outcome).toHaveValue('conflict');
+      return;
+    }
     await search.fill('abc123');
     await expect(audit.getByRole('listitem')).toHaveCount(2);
     await page.getByRole('button', {name: 'Clear filters'}).click();

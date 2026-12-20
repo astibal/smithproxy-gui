@@ -471,6 +471,7 @@ export class SmithproxyApp extends LitElement {
   @state() private eventStreamLastDisconnectAtUnixMs: number | null = null;
   @state() private eventStreamReconnectCount = 0;
   @state() private eventFilters = defaultEventFilters;
+  @state() private draftAuditLookup: AuditFilters | undefined;
   @state() private auditFilters: AuditFilters = {outcome: 'all', query: ''};
   @state() private policyListQuery = '';
   @state() private policyStatusFilter: PolicyStatusFilter = 'all';
@@ -1084,6 +1085,7 @@ export class SmithproxyApp extends LitElement {
     }
     if (!this.auditAvailable) {
       this.managementAudit = initialAudit;
+      this.draftAuditLookup = undefined;
       this.auditError = 'Management audit is not available for this management session.';
     }
     if (!this.jobsAvailable) {
@@ -4698,6 +4700,9 @@ export class SmithproxyApp extends LitElement {
     if (this.activeSection !== 'System' || this.systemView !== 'administrators') {
       this.administratorActionArmed = undefined;
     }
+
+    // A draft lookup temporarily overlays the operator's own audit filters.
+    if (this.activeSection !== 'Logs' || this.logsView !== 'audit') this.draftAuditLookup = undefined;
 
     // Leaving results through navigation ends the search. Opening a drawer
     // over the results keeps the query for the return trip.
@@ -12911,7 +12916,7 @@ export class SmithproxyApp extends LitElement {
 
   private async findAuditRequest(requestId: string): Promise<void> {
     if (!this.auditAvailable) return;
-    this.auditFilters = {outcome: 'all', query: requestId, exactRequest: true};
+    this.draftAuditLookup = {outcome: 'all', query: requestId, exactRequest: true};
     this.activeSection = 'Logs';
     this.logsView = 'audit';
     this.logsNavigationExpanded = true;
@@ -12929,7 +12934,10 @@ export class SmithproxyApp extends LitElement {
     return html`<div class="content dashboard logs-content" tabindex="0">
       ${this.logsView === 'events'
         ? renderEvents(events, eventsError, this.eventFilters, filters => { this.eventFilters = filters; })
-        : renderAudit(audit, this.auditError, this.auditFilters, filters => { this.auditFilters = filters; })}
+        : renderAudit(audit, this.auditError, this.draftAuditLookup ?? this.auditFilters, filters => {
+            if (this.draftAuditLookup) this.draftAuditLookup = filters;
+            else this.auditFilters = filters;
+          })}
     </div>`;
   }
 
