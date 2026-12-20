@@ -2416,6 +2416,9 @@ test('selects only known policy references while editing', async ({page}) => {
   await setReferenceList(editor, 'Sources', ['any', 'any6']);
   await expect(sources.locator('.reference-builtin')).toHaveText(['any IPv4', 'any6 IPv6']);
   await expect(sources.locator('.reference-advisory')).toHaveCount(0);
+  await expect(sources.getByLabel('Select value to add to Sources')).toHaveValue('');
+  await sources.getByRole('button', {name: 'Add to Sources'}).click();
+  await expect(sources.getByRole('button', {name: 'internet', exact: true})).toHaveCount(0);
   await setReferenceList(editor, 'Sources', ['any', 'internet']);
   const summary = editor.locator('[aria-label="Policy at a glance"]');
   await expect(summary).toContainText('From any, internet to internet');
@@ -2463,6 +2466,7 @@ test('uses pending routing references for links and live previews', async ({page
   await addresses.getByRole('button', {name: 'Remove office from Destination addresses'}).click();
   await addresses.getByLabel('Select value to add to Destination addresses').selectOption('internet');
   await addresses.getByRole('button', {name: 'Add to Destination addresses'}).click();
+  await expect(addresses.getByLabel('Select value to add to Destination addresses')).toHaveValue('');
   await addresses.getByLabel('Custom value for Destination addresses').fill('upstream-literal');
   await addresses.getByRole('button', {name: 'Add custom value to Destination addresses'}).click();
   await expect(addresses.getByRole('button', {name: 'internet', exact: true})).toBeVisible();

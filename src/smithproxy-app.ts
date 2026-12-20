@@ -13340,8 +13340,10 @@ export class SmithproxyApp extends LitElement {
     entry: DrawerEntry, inputId: string, fallback: ReadonlyArray<string>, selectId: string,
   ): void {
     const select = this.renderRoot.querySelector<HTMLSelectElement>(`#${selectId}`);
-    const value = select?.value ?? '';
-    if (value.length === 0) return;
+    if (!select || !select.value) return;
+    const value = select.value;
+    // The next render reuses the option slot for another object.
+    select.value = '';
     const current = this.previewReferenceNames(entry, inputId, fallback);
     if (!current.includes(value)) this.setReferenceList(entry, inputId, [...current, value]);
   }
