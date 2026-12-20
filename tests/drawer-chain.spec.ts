@@ -9542,3 +9542,19 @@ test('keeps draft values and actions inside the review table at tablet widths', 
     await expect(table.getByText('192.0.2.1/32', {exact: false}).last()).toBeVisible();
   }
 });
+
+test('shows readable tablet navigation labels without overlapping counts', async ({page}) => {
+  await page.setViewportSize({width: 768, height: 900});
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.goto('/');
+  const nav = page.getByRole('navigation', {name: 'Primary navigation'});
+  for (const section of ['Network', 'Objects', 'Monitoring', 'Logs', 'System']) {
+    await nav.getByRole('button', {name: section, exact: true}).click();
+    const labels = nav.locator('button:visible .nav-label');
+    await expect(labels.first()).toBeVisible();
+    expect(await labels.evaluateAll(items => items.filter(item =>
+      !item.clientWidth || item.scrollWidth > item.clientWidth,
+    ).map(item => item.textContent))).toEqual([]);
+    await expect(nav.locator('.nav-count:visible, .nav-badge:visible')).toHaveCount(0);
+  }
+});

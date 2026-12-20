@@ -684,10 +684,10 @@ export const smithproxyAppStyles = css`
   }
 
   @media (max-width: 900px) {
-    .shell { grid-template-columns: 76px minmax(0, 1fr); }
-    .brand span:last-child, .nav-label { display: none; }
+    .shell { grid-template-columns: 144px minmax(0, 1fr); }
+    .brand span:last-child { display: none; }
     .brand { justify-content: center; margin-inline: 0; }
-    nav button { text-align: center; }
+
     .drawer { left: 8%; min-width: 0; }
     .drawer[data-depth='1'] { left: calc(8% + 18px); }
     .drawer[data-depth='2'] { left: calc(8% + 36px); }
@@ -713,6 +713,16 @@ export const smithproxyAppStyles = css`
     .status-tertiary { display: none; }
   }
 
+  @media (min-width: 621px) and (max-width: 900px) {
+    .sidebar { padding: 14px 6px; }
+    .nav-badge, .nav-icon, .object-subnav .nav-count { display: none; }
+    .nav-expand { right: 8px; }
+    nav button, .object-subnav button { grid-template-columns: minmax(0, 1fr); min-height: 40px; }
+    nav button { padding: 8px 20px 8px 10px; }
+    .nav-label { white-space: normal; overflow-wrap: anywhere; }
+    .object-subnav { margin-left: 5px; padding-left: 2px; }
+  }
+
   @media (max-width: 620px) {
     .shell { grid-template: 52px minmax(0, 1fr) 36px / minmax(0, 1fr); }
     /* Keep primary actions in place while the active category row scrolls independently. */
@@ -724,7 +734,7 @@ export const smithproxyAppStyles = css`
     nav { display: flex; flex-wrap: wrap; flex: 1; min-width: 0; gap: 2px; }
     .nav-item { display: contents; }
     .nav-item > button { display: grid; place-items: center; grid-template-columns: 1fr; flex: 1; min-width: 0; height: 42px; padding: 0; }
-    .nav-badge, .nav-expand { display: none; }
+    .nav-badge, .nav-expand, .nav-item > button .nav-label { display: none; }
     .object-subnav { display: flex; order: 1; flex: 0 0 100%; min-width: 0; overflow-x: auto; margin: 0; padding: 0; border-left: 0; }
     .object-subnav button { display: flex; flex: none; width: auto; min-height: 42px; padding: 0 10px; }
     .object-subnav .nav-icon, .object-subnav .nav-count { display: none; }
