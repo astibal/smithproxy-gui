@@ -8,6 +8,7 @@ export interface ApplicationHeaderViewModel {
   liveConfiguration: boolean;
   runningUnsaved: boolean;
   draftChangeCount: number;
+  reviewingDraft: boolean;
   editorOpen: boolean;
   revisionDrift: boolean;
   saveAvailable: boolean;
@@ -54,6 +55,7 @@ export interface StatusBarViewModel {
   operationTitle: string;
   operationLabel: string;
   draftChangeCount: number;
+  reviewingDraft: boolean;
   unmappedConfigurationCount: number;
   configurationTitle: string;
   configurationLabel: string;
@@ -92,7 +94,7 @@ export function renderApplicationHeader(model: ApplicationHeaderViewModel): Temp
             ? `${model.draftChangeCount} draft change${model.draftChangeCount === 1 ? '' : 's'}`
             : 'No draft changes'}
         </span>
-        ${model.draftChangeCount > 0 ? html`
+        ${model.draftChangeCount > 0 && !model.reviewingDraft ? html`
           <button class="primary" type="button"
             ?disabled=${model.editorOpen}
             aria-label=${`Review draft · ${model.draftChangeCount}${
@@ -162,6 +164,7 @@ export function renderApplicationHeader(model: ApplicationHeaderViewModel): Temp
 
 /** Renders the compact global status strip; destinations remain application-owned. */
 export function renderStatusBar(model: StatusBarViewModel): TemplateResult {
+  const draftLabel = `Draft: ${model.draftChangeCount} ${model.draftChangeCount === 1 ? 'change' : 'changes'}`;
   return html`<footer class="statusbar" aria-label="System status" tabindex="0"
     aria-description="On narrow screens, scroll horizontally to inspect every status.">
     ${model.runningUnsaved ? html`
@@ -201,12 +204,14 @@ export function renderStatusBar(model: StatusBarViewModel): TemplateResult {
         ● Operations: ${model.operationLabel}
       </button>
     ` : nothing}
-    ${model.draftChangeCount > 0 ? html`
+    ${model.draftChangeCount === 0 ? nothing : model.reviewingDraft ? html`
+      <span class="status-secondary draft">${draftLabel}</span>
+    ` : html`
       <button class="status-action status-secondary draft" type="button"
         title="Open pending configuration changes" @click=${() => model.openDraft()}>
-        Draft: ${model.draftChangeCount} changes
+        ${draftLabel}
       </button>
-    ` : nothing}
+    `}
     ${model.unmappedConfigurationCount > 0 ? html`
       <button class="status-action status-secondary system-state danger" type="button"
         title="Open configuration fields that this GUI version cannot safely edit"

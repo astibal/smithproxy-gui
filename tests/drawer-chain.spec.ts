@@ -1512,7 +1512,7 @@ test('loads authenticated runtime configuration and saves an atomic policy draft
   const updatedPolicyRow = page.getByRole('button', {name: /Office outbound office office, internet reject/i});
   await expect(updatedPolicyRow).toContainText('office, internet');
   await expect(updatedPolicyRow).not.toContainText('office +1');
-  await expect(page.getByText(/Draft: \d+ changes/u)).toBeVisible();
+  await expect(page.getByText(/Draft: \d+ changes?\b/u)).toBeVisible();
   await expect(page.getByText('Config: Ready')).toBeVisible();
   await updatedPolicyRow.click();
   editor = page.getByRole('dialog', {name: 'Edit Office outbound'});
@@ -1522,7 +1522,7 @@ test('loads authenticated runtime configuration and saves an atomic policy draft
   await protocolEditor.getByLabel('IP protocol number').fill('17');
   await protocolEditor.getByRole('button', {name: 'Save to draft'}).click();
   await expect(protocolEditor).not.toBeVisible();
-  await expect(page.getByText(/Draft: \d+ changes/u)).toBeVisible();
+  await expect(page.getByText(/Draft: \d+ changes?\b/u)).toBeVisible();
   await editor.getByRole('group', {name: 'Destination ports', exact: true})
     .getByRole('button', {name: 'https', exact: true}).click();
   const portEditor = page.getByRole('dialog', {name: 'Edit https'});
@@ -1531,12 +1531,12 @@ test('loads authenticated runtime configuration and saves an atomic policy draft
   await portEditor.getByLabel('End').fill('8000');
   await portEditor.getByRole('button', {name: 'Save to draft'}).click();
   await expect(portEditor.getByText(/valid port range from 0 to 65535/i)).toBeVisible();
-  await expect(page.getByText(/Draft: \d+ changes/u)).toBeVisible();
+  await expect(page.getByText(/Draft: \d+ changes?\b/u)).toBeVisible();
   await portEditor.getByLabel('Start').fill('8443');
   await portEditor.getByLabel('End').fill('8443');
   await portEditor.getByRole('button', {name: 'Save to draft'}).click();
   await expect(portEditor).not.toBeVisible();
-  await expect(page.getByText(/Draft: \d+ changes/u)).toBeVisible();
+  await expect(page.getByText(/Draft: \d+ changes?\b/u)).toBeVisible();
   await editor.getByRole('button', {name: 'inspect', exact: true}).click();
   const tlsEditor = page.getByRole('dialog', {name: 'Edit inspect'});
   await expect(tlsEditor).toBeVisible();
@@ -1547,7 +1547,7 @@ test('loads authenticated runtime configuration and saves an atomic policy draft
     'Client hello timeout must be a whole number from 1 through 2147483647 ms.',
   )).toBeVisible();
   await expect(tlsEditor.getByLabel('Client hello timeout')).toBeFocused();
-  await expect(page.getByText(/Draft: \d+ changes/u)).toBeVisible();
+  await expect(page.getByText(/Draft: \d+ changes?\b/u)).toBeVisible();
   await tlsEditor.getByLabel('Client hello timeout').fill('4000');
   await tlsEditor.getByLabel('Allow invalid certificates').selectOption('true');
   await tlsEditor.getByLabel('Downstream PFS').selectOption('false');
@@ -1562,7 +1562,7 @@ test('loads authenticated runtime configuration and saves an atomic policy draft
   await tlsEditor.getByLabel('SNI bypass name 2', {exact: true}).fill('*.private.example');
   await tlsEditor.getByRole('button', {name: 'Save to draft'}).click();
   await expect(tlsEditor).not.toBeVisible();
-  await expect(page.getByText(/Draft: \d+ changes/u)).toBeVisible();
+  await expect(page.getByText(/Draft: \d+ changes?\b/u)).toBeVisible();
   await editor.getByRole('button', {name: 'capture', exact: true}).click();
   const contentEditor = page.getByRole('dialog', {name: 'Edit capture'});
   await expect(contentEditor.getByRole('group', {name: 'Payload capture'})).toBeVisible();
@@ -1576,7 +1576,7 @@ test('loads authenticated runtime configuration and saves an atomic policy draft
   await contentEditor.getByLabel('Session filter', {exact: true}).fill('policy == "office-secret"');
   await contentEditor.getByRole('button', {name: 'Save to draft'}).click();
   await expect(contentEditor).not.toBeVisible();
-  await expect(page.getByText(/Draft: \d+ changes/u)).toBeVisible();
+  await expect(page.getByText(/Draft: \d+ changes?\b/u)).toBeVisible();
   await editor.getByRole('button', {name: 'default-ssh', exact: true}).click();
   const sshEditor = page.getByRole('dialog', {name: 'Edit default-ssh'});
   await expect(sshEditor.getByRole('group', {name: 'Upstream host identity'})).toBeVisible();
@@ -1590,7 +1590,7 @@ test('loads authenticated runtime configuration and saves an atomic policy draft
   await sshEditor.getByLabel('Local forwarding').selectOption('pass');
   await sshEditor.getByRole('button', {name: 'Save to draft'}).click();
   await expect(sshEditor).not.toBeVisible();
-  await expect(page.getByText(/Draft: \d+ changes/u)).toBeVisible();
+  await expect(page.getByText(/Draft: \d+ changes?\b/u)).toBeVisible();
   await editor.getByRole('button', {name: 'audit', exact: true}).click();
   const scriptEditor = page.getByRole('dialog', {name: 'Edit audit'});
   await expect(scriptEditor.getByRole('group', {name: 'Script execution'})).toBeVisible();
@@ -1600,7 +1600,7 @@ test('loads authenticated runtime configuration and saves an atomic policy draft
   await scriptEditor.getByLabel('Runtime').selectOption('go');
   await scriptEditor.getByRole('button', {name: 'Save to draft'}).click();
   await expect(scriptEditor).not.toBeVisible();
-  await expect(page.getByText(/Draft: \d+ changes/u)).toBeVisible();
+  await expect(page.getByText(/Draft: \d+ changes?\b/u)).toBeVisible();
   await editor.getByRole('button', {name: 'detect', exact: true}).click();
   const detectionEditor = page.getByRole('dialog', {name: 'Edit detect'});
   await expect(detectionEditor.getByRole('group', {name: 'Detection pipeline'})).toBeVisible();
@@ -1609,7 +1609,7 @@ test('loads authenticated runtime configuration and saves an atomic policy draft
   await detectionEditor.getByLabel('Knowledge base').selectOption('true');
   await detectionEditor.getByRole('button', {name: 'Save to draft'}).click();
   await expect(detectionEditor).not.toBeVisible();
-  await expect(page.getByText(/Draft: \d+ changes/u)).toBeVisible();
+  await expect(page.getByText(/Draft: \d+ changes?\b/u)).toBeVisible();
   await editor.getByRole('button', {name: 'resolver', exact: true}).click();
   const dnsEditor = page.getByRole('dialog', {name: 'Edit resolver'});
   await expect(dnsEditor.getByRole('group', {name: 'DNS transaction handling'})).toBeVisible();
@@ -1618,7 +1618,7 @@ test('loads authenticated runtime configuration and saves an atomic policy draft
   await dnsEditor.getByLabel('Cached responses').selectOption('true');
   await dnsEditor.getByRole('button', {name: 'Save to draft'}).click();
   await expect(dnsEditor).not.toBeVisible();
-  await expect(page.getByText(/Draft: \d+ changes/u)).toBeVisible();
+  await expect(page.getByText(/Draft: \d+ changes?\b/u)).toBeVisible();
   await editor.getByRole('button', {name: 'main', exact: true}).click();
   let routingEditor = page.getByRole('dialog', {name: 'Edit main'});
   await expect(routingEditor.getByRole('group', {name: 'Upstream destinations'})).toBeVisible();
@@ -1630,11 +1630,11 @@ test('loads authenticated runtime configuration and saves an atomic policy draft
   await routingEditor.getByLabel('Rewrite SNI match').fill('old.example');
   await routingEditor.getByRole('button', {name: 'Save to draft'}).click();
   await expect(routingEditor.getByText(/SNI rewrite requires both values/i)).toBeVisible();
-  await expect(page.getByText(/Draft: \d+ changes/u)).toBeVisible();
+  await expect(page.getByText(/Draft: \d+ changes?\b/u)).toBeVisible();
   await routingEditor.getByLabel('Rewrite SNI target').fill('new.example');
   await routingEditor.getByRole('button', {name: 'Save to draft'}).click();
   await expect(routingEditor).not.toBeVisible();
-  await expect(page.getByText(/Draft: \d+ changes/u)).toBeVisible();
+  await expect(page.getByText(/Draft: \d+ changes?\b/u)).toBeVisible();
   await editor.getByRole('button', {name: 'main', exact: true}).click();
   routingEditor = page.getByRole('dialog', {name: 'Edit main'});
   await routingEditor.getByRole('button', {name: 'internet', exact: true}).click();
@@ -1667,7 +1667,7 @@ test('loads authenticated runtime configuration and saves an atomic policy draft
   );
   await addressEditor.getByRole('button', {name: 'Save to draft'}).click();
   await expect(addressEditor).not.toBeVisible();
-  await expect(page.getByText(/Draft: \d+ changes/u)).toBeVisible();
+  await expect(page.getByText(/Draft: \d+ changes?\b/u)).toBeVisible();
   await editor.getByRole('button', {name: 'Cancel'}).click();
   await expect(editor).not.toBeVisible();
   const trustPosture = await selectSecurityCategory(page, 'Trust');
@@ -1676,7 +1676,7 @@ test('loads authenticated runtime configuration and saves an atomic policy draft
   await authorityEditor.getByLabel('CA path', {exact: true}).fill('/etc/smithproxy/private/new-default-ca');
   await authorityEditor.getByRole('button', {name: 'Save to draft'}).click();
   await expect(authorityEditor).not.toBeVisible();
-  await expect(page.getByText(/Draft: \d+ changes/u)).toBeVisible();
+  await expect(page.getByText(/Draft: \d+ changes?\b/u)).toBeVisible();
   await page.getByRole('button', {name: /Review draft · \d+/u}).click();
   await expect(page.getByRole('heading', {name: 'Workspace draft'})).toBeVisible();
   const preflight = page.getByRole('region', {name: 'Draft preflight'});
@@ -1726,11 +1726,11 @@ test('loads authenticated runtime configuration and saves an atomic policy draft
   await expect(page.getByRole('button', {name: 'Edit tls_ca.[0].path'})).toBeVisible();
   await page.getByRole('button', {name: 'Remove policy.[0].action from draft'}).click();
   await expect(page.getByRole('button', {name: 'Remove policy.[0].action from draft'})).toHaveCount(0);
-  await expect(page.getByText(/Draft: \d+ changes/u)).toBeVisible();
+  await expect(page.getByText(/Draft: \d+ changes?\b/u)).toBeVisible();
   await page.getByRole('button', {name: 'Discard draft'}).click();
   const confirmDiscard = page.getByRole('button', {name: /Confirm discard \d+ operations/u});
   await expect(confirmDiscard).toBeVisible();
-  await expect(page.getByText(/Draft: \d+ changes/u)).toBeVisible();
+  await expect(page.getByText(/Draft: \d+ changes?\b/u)).toBeVisible();
   await confirmDiscard.click();
   await expect(page.getByText('Draft: 0 changes')).toHaveCount(0);
   await expect(page.getByText('No pending changes')).toBeVisible();
@@ -2156,6 +2156,13 @@ test('returns from draft review to the matching system settings section', async 
   }, true);
   await page.goto('/');
   await page.getByRole('button', {name: 'Review draft · 3'}).click();
+  await expect(page.getByRole('button', {name: /Review draft/})).toHaveCount(0);
+  const table = page.getByRole('table', {name: 'Pending draft changes'});
+  const values = table.getByRole('row').filter({hasText: 'settings.ssl_workers'}).locator('.draft-transition-value');
+  await expect(values).toHaveCount(2);
+  const [before, after] = await values.evaluateAll(items => items.map(item => item.getBoundingClientRect()));
+  expect(before.right).toBeLessThan(after.left);
+  expect(await table.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   const editor = page.getByRole('dialog', {name: 'Edit System settings'});
   for (const [field, label] of [
     ['ssl_workers', 'TLS workers'],
@@ -2921,8 +2928,9 @@ test('does not report its own revision when polling overlaps an atomic commit', 
   await expect(page.getByRole('status').filter({
     hasText: 'Running configuration changed.',
   })).toHaveCount(0);
-  await expect(page.getByText('Draft: 0 changes')).toHaveCount(0);
-  await expect(page.getByRole('button', {name: /Review draft/u})).toHaveCount(0);
+  await expect(page.getByRole('status').filter({hasText: 'Configuration committed:'})).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'No pending changes'})).toBeVisible();
+  await expect(page.getByRole('contentinfo')).not.toContainText('Draft:');
 
   // Once the committed revision has been acknowledged, a later unrelated
   // revision must still be reported as external work.
@@ -5040,7 +5048,7 @@ test('detects an external revision while preserving and blocking the active draf
   await expect(page.getByRole('alert')).toContainText('Live configuration changed.');
   const preflight = page.getByRole('region', {name: 'Draft preflight'});
   await expect(preflight.getByRole('button', {name: 'Commit configuration'})).toBeDisabled();
-  await expect(page.getByText('Draft: 1 changes')).toBeVisible();
+  await expect(page.getByText('Draft: 1 change')).toBeVisible();
 });
 
 test('identifies the refresh action while an external configuration notice is active', async ({page}) => {
@@ -7185,7 +7193,7 @@ test('clears draft state without discarding live config when draft capability is
 
   const statusbar = page.getByRole('contentinfo', {name: 'System status'});
   await expect(statusbar).toContainText('Config: Ready');
-  await expect(statusbar).toContainText('Draft: 1 changes');
+  await expect(statusbar).toContainText('Draft: 1 change');
   await page.getByRole('button', {name: 'Policy', exact: true}).click();
   const pendingPolicy = page.getByRole('button', {name: /Policy 1 office internet reject/i});
   await pendingPolicy.click();
@@ -9377,7 +9385,7 @@ test('shows and saves the complete typed system and capture configuration', asyn
   await settingsEditor.getByLabel('proxy module override').fill('8');
   await settingsEditor.getByRole('button', {name: 'Save to draft'}).click();
   await expect(settingsEditor).not.toBeVisible();
-  await expect(page.getByText(/Draft: \d+ changes/u)).toBeVisible();
+  await expect(page.getByText(/Draft: \d+ changes?\b/u)).toBeVisible();
 
   const pendingSystemValues = page.getByRole('status').filter({
     hasText: 'Pending draft values are shown in these cards.',
@@ -9461,7 +9469,7 @@ test('shows and saves the complete typed system and capture configuration', asyn
   await captureEditor.getByLabel('Bound interface').fill('test0');
   await captureEditor.getByRole('button', {name: 'Save to draft'}).click();
   await expect(captureEditor).not.toBeVisible();
-  await expect(page.getByText(/Draft: \d+ changes/u)).toBeVisible();
+  await expect(page.getByText(/Draft: \d+ changes?\b/u)).toBeVisible();
   await expect(captureCard).toContainText('Local captureEnabled');
   await expect(captureCard).toContainText('Format / quotasmcap / 1024 MiB');
   await expect(captureCard).toContainText('Local target/new/private/captures');
@@ -10295,7 +10303,7 @@ test('limits discard confirmation to the reviewed draft version and visit', asyn
   await discard.click();
   await expect(confirm).toBeVisible();
   await page.getByRole('button', {name: 'Remove policy.[0].action from draft'}).click();
-  await expect(page.getByRole('button', {name: 'Review draft · 1'})).toBeVisible();
+  await expect(page.getByText(/Version \d+ · 1 pending operation$/)).toBeVisible();
   await expect(discard).toBeVisible();
 
   await discard.click();

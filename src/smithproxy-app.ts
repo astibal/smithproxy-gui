@@ -16818,6 +16818,7 @@ export class SmithproxyApp extends LitElement {
             liveConfiguration: this.snapshot?.source === 'live',
             runningUnsaved: this.snapshot?.unsaved === true,
             draftChangeCount: this.draftChangeCount,
+            reviewingDraft: this.activeSection === 'Draft',
             editorOpen: this.drawers.length > 0,
             revisionDrift: this.configRevisionDrift,
             saveAvailable: this.configSaveAvailable,
@@ -16904,6 +16905,7 @@ export class SmithproxyApp extends LitElement {
                 ? `${failedJobCount} failed`
                 : activeJobCount > 0 ? `${activeJobCount} active` : 'Idle',
           draftChangeCount: this.draftChangeCount,
+          reviewingDraft: this.activeSection === 'Draft',
           unmappedConfigurationCount,
           configurationTitle: this.configRefreshDeferred
             ? 'The current view is held while an editor or draft is active. Pending updates will load afterward.'

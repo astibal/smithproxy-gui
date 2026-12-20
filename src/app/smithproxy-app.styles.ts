@@ -666,13 +666,14 @@ export const smithproxyAppStyles = css`
   .action-badge.accept { border-color: color-mix(in srgb, var(--app-success) 55%, var(--app-border)); color: var(--app-success); }
   .action-badge.deny, .action-badge.reject { border-color: color-mix(in srgb, var(--app-danger) 55%, var(--app-border)); color: var(--app-danger); }
   .policy-transport { overflow: hidden; color: var(--app-muted); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-  .draft-row { display: grid; grid-template-columns: minmax(220px, .8fr) minmax(260px, 1.2fr) auto; gap: 18px; align-items: center; padding: 12px 14px; border-bottom: 1px solid var(--app-border); }
+  .draft-row { display: grid; grid-template-columns: minmax(220px, .8fr) minmax(260px, 1.2fr) 156px; gap: 18px; align-items: center; padding: 12px 14px; border-bottom: 1px solid var(--app-border); }
   .draft-table { container-type: inline-size; }
   @container (max-width: 720px) {
     .draft-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
     .draft-row.heading { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
   }
   .draft-row:last-child { border-bottom: 0; }
+  .draft-row.heading > :last-child { text-align: right; }
   .draft-row.heading { color: var(--app-muted); font-size: 12px; }
   .draft-path { overflow-wrap: anywhere; color: var(--app-muted); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; }
   .draft-path strong { display: block; margin-bottom: 4px; color: var(--app-text); font: 600 14px system-ui, sans-serif; }
@@ -682,14 +683,14 @@ export const smithproxyAppStyles = css`
   .draft-transition-value { min-width: 0; padding: 7px 9px; border: 1px solid var(--app-border); background: var(--app-canvas); overflow-wrap: anywhere; }
   .draft-transition-value small { display: block; margin-bottom: 2px; color: var(--app-muted); font-size: 10px; text-transform: uppercase; }
   .draft-transition-arrow { color: var(--app-muted); }
+  @container (max-width: 290px) {
+    .draft-transition { grid-template-columns: minmax(0, 1fr); }
+    .draft-transition-arrow { rotate: 90deg; justify-self: center; }
+  }
   .preflight { padding: 15px; border: 1px solid var(--app-border); border-radius: 3px; background: var(--app-surface); }
   .preflight h3 { margin: 0; font-size: 15px; }
   .preflight-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .preflight-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
-  .preflight-grid { display: grid; grid-template-columns: repeat(3, minmax(150px, 1fr)); gap: 10px; margin-top: 12px; }
-  .preflight-check { padding: 10px 11px; border: 1px solid var(--app-border); background: var(--app-canvas); }
-  .preflight-check small { display: block; color: var(--app-muted); }
-  .preflight-check strong { display: block; margin-top: 3px; }
   .preflight-sections { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
   .preflight-section { padding: 4px 7px; border: 1px solid var(--app-border); color: var(--app-muted); font-size: 12px; }
   .preflight-blockers { margin: 12px 0 0; padding-left: 20px; color: var(--app-warning); }
@@ -948,8 +949,6 @@ export const smithproxyAppStyles = css`
     .workspace .drawer[data-depth] { inset: 0; left: 0; }
     .form-grid { grid-template-columns: 1fr; gap: 7px; }
     .form-grid.wide-form-grid { grid-template-columns: 1fr; }
-    .draft-transition { grid-template-columns: 1fr; }
-    .draft-transition-arrow { rotate: 90deg; justify-self: center; }
     .write-only-control { grid-template-columns: 1fr; }
     .identity-row { grid-template-columns: 1fr; }
     .form-grid > *, .reference-edit { min-width: 0; }
@@ -978,7 +977,6 @@ export const smithproxyAppStyles = css`
     .audit-row { grid-template-columns: minmax(110px, 1fr) 82px; }
     .audit-operation { grid-column: 1 / -1; }
     .job-row { grid-template-columns: 1fr; gap: 7px; }
-    .preflight-grid { grid-template-columns: 1fr; }
     .preflight-heading { align-items: stretch; flex-direction: column; }
     .preflight-actions { justify-content: stretch; }
     .preflight-actions button { flex: 1; }
