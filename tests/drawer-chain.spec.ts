@@ -7390,6 +7390,34 @@ test('keeps network listener state and byte totals readable on phones and tablet
   }
 });
 
+test('opens each delayed data source from mobile collection diagnostics', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await mockSystemApi(page, {smithproxy: 'ready', collectorLastSuccessAgeMs: 200_000});
+  await page.goto('/');
+  const table = page.getByRole('table', {name: 'Data freshness'});
+  const destinations = [
+    ['Runtime metrics', 'Runtime metrics summary'],
+    ['Session activity', 'Session activity'],
+    ['TLS cache', 'TLS interception cache'],
+    ['Network neighbors', 'Neighborhood activity'],
+    ['Network interfaces', 'Network interfaces'],
+  ] as const;
+  for (const [source, destination] of destinations) {
+    await page.getByRole('button', {name: 'Monitoring', exact: true}).click();
+    const link = table.getByRole('button', {name: `Open ${source} details`});
+    await expect(link).toBeVisible();
+    const row = table.getByRole('row').filter({hasText: source});
+    await row.evaluate(element => element.scrollIntoView({block: 'center'}));
+    await expect(row.getByRole('cell').last()).toBeInViewport({ratio: 0.99});
+    await expect(row.getByText('Ready', {exact: true})).toBeVisible();
+    await expect(row).toContainText('Stale');
+    expect(await table.evaluate(node => node.scrollWidth <= node.parentElement!.clientWidth)).toBe(true);
+    await link.click();
+    await expect(page.getByRole('region', {name: destination, exact: true})).toBeVisible();
+    await expect(page.locator('.workspace .content')).toBeFocused();
+  }
+});
+
 test('marks delayed aggregate collectors and retained values as stale', async ({page}) => {
   const now = Date.now();
   await mockSystemApi(page, {

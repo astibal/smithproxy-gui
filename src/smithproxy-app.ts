@@ -11588,9 +11588,8 @@ export class SmithproxyApp extends LitElement {
     state: string,
     lastSuccessAtUnixMs: number | null,
     expectedIntervalMs: number,
-    knownFreshness?: FreshnessState,
   ): CollectorPresentation {
-    const freshness = knownFreshness ?? classifyFreshness(lastSuccessAtUnixMs, expectedIntervalMs).state;
+    const freshness = classifyFreshness(lastSuccessAtUnixMs, expectedIntervalMs).state;
     const ready = state === 'ready';
     const tone: StatusTone = !ready
       ? state === 'unavailable' ? 'danger' : 'warning'
@@ -11621,30 +11620,42 @@ export class SmithproxyApp extends LitElement {
     </div>`;
   }
 
+  // The dashboard and diagnostics must agree on cadence and drill-down destinations.
+  private monitoringSources() {
+    return [
+      ...(this.metricsAvailable ? [{
+        name: 'Traffic metrics', source: 'Runtime metrics', detail: this.runtimeMetrics.detail,
+        state: this.runtimeMetrics.state, checked: this.runtimeMetrics.checkedAtUnixMs,
+        lastSuccess: this.runtimeMetrics.lastSuccessAtUnixMs, intervalMs: 5_000, target: 'traffic',
+      }] : []),
+      ...(this.sessionActivityAvailable ? [{
+        name: 'Session activity', source: 'Session activity', detail: this.sessionActivity.detail,
+        state: this.sessionActivity.state, checked: this.sessionActivity.checkedAtUnixMs,
+        lastSuccess: this.sessionActivity.lastSuccessAtUnixMs, intervalMs: 10_000, target: 'sessions',
+      }] : []),
+      ...(this.tlsMonitoringAvailable ? [{
+        name: 'TLS cache', source: 'TLS cache', detail: this.tlsCache.detail,
+        state: this.tlsCache.state, checked: this.tlsCache.checkedAtUnixMs,
+        lastSuccess: this.tlsCache.lastSuccessAtUnixMs, intervalMs: 5_000, target: 'tls',
+      }] : []),
+      ...(this.neighborMonitoringAvailable ? [{
+        name: 'Neighborhood', source: 'Network neighbors', detail: this.neighbors.detail,
+        state: this.neighbors.state, checked: this.neighbors.checkedAtUnixMs,
+        lastSuccess: this.neighbors.lastSuccessAtUnixMs, intervalMs: 30_000, target: 'neighborhood',
+      }] : []),
+      ...(this.interfaceMonitoringAvailable ? [{
+        name: 'Interfaces', source: 'Network interfaces', detail: this.interfaces.detail,
+        state: this.interfaces.state, checked: this.interfaces.checkedAtUnixMs,
+        lastSuccess: this.interfaces.lastSuccessAtUnixMs, intervalMs: 30_000, target: 'interfaces',
+      }] : []),
+    ];
+  }
+
   private renderOperationalHealth() {
     const items = [
       {name: 'Management connection', state: this.systemStatus.smithproxy, checked: this.systemStatus.checkedAtUnixMs,
         lastSuccess: this.systemStatus.lastSuccessAtUnixMs, intervalMs: 5_000, target: 'connectivity'},
-      ...(this.metricsAvailable ? [{
-        name: 'Traffic metrics', state: this.runtimeMetrics.state, checked: this.runtimeMetrics.checkedAtUnixMs,
-        lastSuccess: this.runtimeMetrics.lastSuccessAtUnixMs, intervalMs: 5_000, target: 'traffic',
-      }] : []),
-      ...(this.sessionActivityAvailable ? [{
-        name: 'Session activity', state: this.sessionActivity.state, checked: this.sessionActivity.checkedAtUnixMs,
-        lastSuccess: this.sessionActivity.lastSuccessAtUnixMs, intervalMs: 10_000, target: 'sessions',
-      }] : []),
-      ...(this.tlsMonitoringAvailable ? [{
-        name: 'TLS cache', state: this.tlsCache.state, checked: this.tlsCache.checkedAtUnixMs,
-        lastSuccess: this.tlsCache.lastSuccessAtUnixMs, intervalMs: 5_000, target: 'tls',
-      }] : []),
-      ...(this.neighborMonitoringAvailable ? [{
-        name: 'Neighborhood', state: this.neighbors.state, checked: this.neighbors.checkedAtUnixMs,
-        lastSuccess: this.neighbors.lastSuccessAtUnixMs, intervalMs: 30_000, target: 'neighborhood',
-      }] : []),
-      ...(this.interfaceMonitoringAvailable ? [{
-        name: 'Interfaces', state: this.interfaces.state, checked: this.interfaces.checkedAtUnixMs,
-        lastSuccess: this.interfaces.lastSuccessAtUnixMs, intervalMs: 30_000, target: 'interfaces',
-      }] : []),
+      ...this.monitoringSources(),
       ...(this.configReadAvailable || this.snapshot ? [{
         name: 'Configuration', state: this.snapshot?.state ?? 'starting',
         checked: this.snapshot?.checkedAtUnixMs ?? null,
@@ -12152,76 +12163,49 @@ export class SmithproxyApp extends LitElement {
   }
 
   private renderCollectorMatrix() {
-    const collectors = [
-      ...(this.metricsAvailable ? [{
-        name: 'Runtime metrics', state: this.runtimeMetrics.state,
-        lastSuccessAtUnixMs: this.runtimeMetrics.lastSuccessAtUnixMs,
-        expectedIntervalMs: 5_000, detail: this.runtimeMetrics.detail,
-      }] : []),
-      ...(this.sessionActivityAvailable ? [{
-        name: 'Session activity', state: this.sessionActivity.state,
-        lastSuccessAtUnixMs: this.sessionActivity.lastSuccessAtUnixMs,
-        expectedIntervalMs: 10_000, detail: this.sessionActivity.detail,
-      }] : []),
-      ...(this.tlsMonitoringAvailable ? [{
-        name: 'TLS cache', state: this.tlsCache.state,
-        lastSuccessAtUnixMs: this.tlsCache.lastSuccessAtUnixMs,
-        expectedIntervalMs: 5_000, detail: this.tlsCache.detail,
-      }] : []),
-      ...(this.neighborMonitoringAvailable ? [{
-        name: 'Network neighbors', state: this.neighbors.state,
-        lastSuccessAtUnixMs: this.neighbors.lastSuccessAtUnixMs,
-        expectedIntervalMs: 30_000, detail: this.neighbors.detail,
-      }] : []),
-      ...(this.interfaceMonitoringAvailable ? [{
-        name: 'Network interfaces', state: this.interfaces.state,
-        lastSuccessAtUnixMs: this.interfaces.lastSuccessAtUnixMs,
-        expectedIntervalMs: 30_000, detail: this.interfaces.detail,
-      }] : []),
-    ].map(item => {
-      const freshness = classifyFreshness(
-        item.lastSuccessAtUnixMs, item.expectedIntervalMs,
-      ).state;
+    const collectors = this.monitoringSources().map(item => {
+      const freshness = classifyFreshness(item.lastSuccess, item.intervalMs).state;
+      const ready = item.state === 'ready';
       return {
-        ...item,
-        freshness,
-        presentation: this.collectorPresentation(
-          item.state, item.lastSuccessAtUnixMs, item.expectedIntervalMs, freshness,
-        ),
+        ...item, freshness,
+        current: ready && freshness === 'fresh',
+        statusTone: ready ? '' : item.state === 'unavailable' ? 'danger' : 'warning',
       };
     });
     if (collectors.length === 0) return nothing;
-    const currentCount = collectors.filter(item => item.presentation.current).length;
+    const currentCount = collectors.filter(item => item.current).length;
     return html`
       <details class="monitor-panel diagnostic-section" aria-label="Data collection diagnostics"
         ?open=${currentCount < collectors.length}>
         <summary class="runtime-heading">
-          <div><h3>Data collection diagnostics</h3><p>Source freshness and refresh cadence for troubleshooting</p></div>
+          <div><h3>Data collection diagnostics</h3></div>
           <span class="runtime-state ${currentCount < collectors.length ? 'warning' : 'success'}">
             ${currentCount}/${collectors.length} current
           </span>
         </summary>
-        <div class="table collector-table" tabindex="0" aria-label="Scrollable data freshness table">
+        <div class="table collector-table">
           <table class="listener-table" aria-label="Data freshness">
             <thead><tr>
               <th>Data source</th><th>Status</th><th>Freshness</th>
-              <th>Refresh interval</th><th>Last update</th><th>Technical detail</th>
+              <th>Refresh interval</th><th>Last success</th><th>Last report</th>
             </tr></thead>
             <tbody>
               ${collectors.map(item => {
                 return html`<tr>
-                  <td class="listener-name">${item.name}</td>
-                  <td><span class="runtime-state ${item.presentation.tone}">
-                    ● ${displayState(item.state)}
+                  <td><button class="health-link" type="button"
+                    aria-label=${`Open ${item.source} details`}
+                    @click=${() => this.openOperationalHealthDetails(item.target)}>${item.source}</button></td>
+                  <td data-label="Status"><span class="runtime-state ${item.statusTone}">
+                    ${displayState(item.state)}
                   </span></td>
-                  <td><span class="runtime-state ${this.freshnessTone(item.freshness)}">
+                  <td data-label="Freshness"><span class="runtime-state ${this.freshnessTone(item.freshness)}">
                     ● ${freshnessLabel(item.freshness)}
                   </span></td>
-                  <td>${item.expectedIntervalMs / 1_000}s</td>
-                  <td title=${this.timeLabel(item.lastSuccessAtUnixMs)}>
-                    ${this.sampleAgeLabel(item.lastSuccessAtUnixMs)}
+                  <td data-label="Refresh interval">${item.intervalMs / 1_000}s</td>
+                  <td data-label="Last success" title=${this.timeLabel(item.lastSuccess)}>
+                    ${this.sampleAgeLabel(item.lastSuccess)}
                   </td>
-                  <td>${item.detail}</td>
+                  <td data-label="Last report">${item.detail}</td>
                 </tr>`;
               })}
             </tbody>

@@ -435,7 +435,18 @@ export const smithproxyAppStyles = css`
   .session-detail dt { color: var(--app-muted); font-size: 11px; }
   .session-detail dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
   .listener-name { font-weight: 650; }
-  .collector-table { overflow-x: auto; margin-top: 14px; }
+  .dashboard:has(> .diagnostic-section) { grid-template-columns: minmax(0, 1fr); }
+  .collector-table { container-type: inline-size; margin-top: 14px; }
+  .collector-table td { overflow-wrap: anywhere; }
+  @container (max-width: 760px) {
+    .collector-table thead { position: absolute; clip-path: inset(50%); }
+    .collector-table tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 12px; }
+    .collector-table tbody tr + tr { border-top: 1px solid var(--app-border); }
+    .collector-table tbody td { border: 0; padding: 0; text-align: left; }
+    .collector-table td:first-child, .collector-table td:last-child { grid-column: 1 / -1; }
+    .collector-table td[data-label]::before { display: block; content: attr(data-label); color: var(--app-muted); font-size: 12px; }
+    .collector-table .health-link { min-height: 32px; }
+  }
   .metrics-message { padding: 11px 13px; border: 1px solid var(--app-border); border-radius: 3px; color: var(--app-muted); }
   .privacy-note { padding: 10px 13px; border-left: 3px solid var(--app-success); background: var(--app-success-bg); color: var(--app-muted); }
   .address-insight { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; padding: 9px 12px; border-left: 3px solid var(--app-success); background: var(--app-success-bg); color: var(--app-muted); }
