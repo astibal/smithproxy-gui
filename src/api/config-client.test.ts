@@ -830,6 +830,17 @@ describe('ApiConfigClient', () => {
     await expect(oversized.loadSnapshot()).rejects.toThrow('size limit');
   });
 
+  it('distinguishes a read timeout from an unconfirmed save', async () => {
+    const client = new ApiConfigClient('/api/v1', (_input, init) => new Promise<Response>((_, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), {once: true});
+    }), 0);
+
+    await expect(client.loadSnapshot()).rejects.toThrow('Loading the configuration timed out');
+    await expect(client.saveConfiguration('0123456789abcdef0123456789abcdef')).rejects.toThrow(
+      'Save confirmation timed out. Refresh the configuration before retrying.',
+    );
+  });
+
   it('cancels an in-flight privileged snapshot request', async () => {
     let signal: AbortSignal | undefined;
     const fetcher = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {

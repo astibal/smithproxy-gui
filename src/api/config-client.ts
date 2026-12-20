@@ -1476,31 +1476,22 @@ export class ApiConfigClient implements ConfigClient {
   }
 
   async loadSnapshot(): Promise<ConfigSnapshot> {
-    const controller = new AbortController();
-    this.#pendingRequests.add(controller);
-    const timeout = globalThis.setTimeout(() => controller.abort(), this.#timeoutMs);
-    try {
+    return this.#withTimeout('Loading the configuration timed out.', async signal => {
       const response = await this.#fetch(this.#endpoint, {
         cache: 'no-store',
         credentials: 'same-origin',
         headers: {Accept: 'application/json'},
         redirect: 'error',
-        signal: controller.signal,
+        signal,
       });
       if (!response.ok) throw httpStatusError(response, 'Configuration API');
       return parseConfigSnapshot(await boundedJson(response, MAX_RESPONSE_BYTES, 'Configuration'));
-    } finally {
-      globalThis.clearTimeout(timeout);
-      this.#pendingRequests.delete(controller);
-    }
+    });
   }
 
   async saveConfiguration(expectedRevision: string): Promise<ConfigSaveResult> {
     if (!isConfigRevision(expectedRevision)) throw new Error('Invalid configuration revision.');
-    const controller = new AbortController();
-    this.#pendingRequests.add(controller);
-    const timeout = globalThis.setTimeout(() => controller.abort(), this.#timeoutMs);
-    try {
+    return this.#withTimeout('Save confirmation timed out. Refresh the configuration before retrying.', async signal => {
       const response = await this.#fetch(this.#saveEndpoint, {
         method: 'POST',
         body: JSON.stringify({expected_revision: expectedRevision}),
@@ -1512,10 +1503,24 @@ export class ApiConfigClient implements ConfigClient {
           'X-Smithproxy-GUI-CSRF': '1',
         },
         redirect: 'error',
-        signal: controller.signal,
+        signal,
       });
       if (!response.ok) throw httpStatusError(response, 'Configuration save API');
       return parseConfigSave(await boundedJson(response, MAX_RESPONSE_BYTES, 'Configuration save'));
+    });
+  }
+
+  async #withTimeout<T>(message: string, request: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const controller = new AbortController();
+    this.#pendingRequests.add(controller);
+    const deadline = new Error(message);
+    const timeout = globalThis.setTimeout(() => controller.abort(deadline), this.#timeoutMs);
+    try {
+      return await request(controller.signal);
+    } catch (error) {
+      // Reading the response body can discard the original abort reason.
+      if (controller.signal.reason === deadline) throw deadline;
+      throw error;
     } finally {
       globalThis.clearTimeout(timeout);
       this.#pendingRequests.delete(controller);
