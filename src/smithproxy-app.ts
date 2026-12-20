@@ -2,6 +2,9 @@ import {LitElement, html, nothing} from 'lit';
 import {customElement, property, state} from 'lit/decorators.js';
 import {keyed} from 'lit/directives/keyed.js';
 import {ApiConfigClient, MAXIMUM_CAPTURE_QUOTA_MIB} from './api/config-client';
+import {
+  draftChangeRemovalBlocker, draftReferences, pendingCreateRemovalBlocker, type RemovalBlocker,
+} from './state/draft-dependencies';
 import {isHttpStatusError} from './api/http-error';
 import {
   DraftClient,
@@ -2825,9 +2828,9 @@ export class SmithproxyApp extends LitElement {
 
   private async removeDraftChange(path: string): Promise<void> {
     if (!this.draftAvailable || !this.draftClient || this.draftSaving || this.draftCommitting) return;
-    const dependencyBlocker = this.draftChangeRemovalBlocker(path);
+    const dependencyBlocker = draftChangeRemovalBlocker(this.workspaceDraft, path);
     if (dependencyBlocker) {
-      this.draftError = dependencyBlocker;
+      this.draftError = dependencyBlocker.message;
       return;
     }
     this.draftSaving = true;
@@ -2850,9 +2853,9 @@ export class SmithproxyApp extends LitElement {
 
   private async removeDraftOperation(localId: string): Promise<void> {
     if (!this.draftAvailable || !this.draftClient || this.draftSaving || this.draftCommitting) return;
-    const dependencyBlocker = this.pendingCreateRemovalBlocker(localId);
+    const dependencyBlocker = pendingCreateRemovalBlocker(this.workspaceDraft, localId);
     if (dependencyBlocker) {
-      this.draftError = dependencyBlocker;
+      this.draftError = dependencyBlocker.message;
       return;
     }
     this.draftSaving = true;
@@ -3084,116 +3087,6 @@ export class SmithproxyApp extends LitElement {
       operation.entityId === target.entityId) ?? false;
   }
 
-  private referenceSpecifications(collection: DraftCreateOperation['collection']): ReadonlyArray<{
-    collection: DraftCreateOperation['collection'];
-    fields: ReadonlyArray<string>;
-  }> {
-    if (collection === 'address_objects') return [
-      {collection: 'policy', fields: ['src', 'dst']},
-      {collection: 'routing', fields: ['dnat_address']},
-    ];
-    if (collection === 'port_objects') return [
-      {collection: 'policy', fields: ['sport', 'dport']},
-      {collection: 'routing', fields: ['dnat_port']},
-    ];
-    if (collection === 'proto_objects') return [{collection: 'policy', fields: ['proto']}];
-    const profileFields: Partial<Record<DraftCreateOperation['collection'], string>> = {
-      routing: 'routing', tls_profiles: 'tls_profile', ssh_profiles: 'ssh_profile',
-      detection_profiles: 'detection_profile', content_profiles: 'content_profile',
-      auth_profiles: 'auth_profile', alg_dns_profiles: 'alg_dns_profile',
-      script_profiles: 'script_profile',
-    };
-    const field = profileFields[collection];
-    return field ? [{collection: 'policy', fields: [field]}] : [];
-  }
-
-  private draftReferenceCount(
-    name: string,
-    specifications: ReturnType<SmithproxyApp['referenceSpecifications']>,
-    excludedLocalId?: string,
-  ): number {
-    if (!this.workspaceDraft) return 0;
-    const references = (value: DraftScalar | undefined) =>
-      value === name || (Array.isArray(value) && value.includes(name));
-    const structuralReferences = this.workspaceDraft.structuralOperations.filter(operation =>
-      operation.op === 'create' && operation.localId !== excludedLocalId &&
-      specifications.some(specification =>
-        operation.collection === specification.collection &&
-        specification.fields.some(field => references(operation.fields[field])))).length;
-    const changedReferences = this.workspaceDraft.changes.filter(change => specifications.some(specification =>
-      change.path.startsWith(`${specification.collection}.[`) &&
-      specification.fields.some(field => change.path.endsWith(`].${field}`)) &&
-      references(change.value))).length;
-    return structuralReferences + changedReferences;
-  }
-
-  private draftReferencesName(
-    name: string,
-    specifications: ReturnType<SmithproxyApp['referenceSpecifications']>,
-    excludedLocalId?: string,
-  ): boolean {
-    return this.draftReferenceCount(name, specifications, excludedLocalId) > 0;
-  }
-
-  private pendingCreateRemovalBlocker(localId: string): string | undefined {
-    const operation = this.workspaceDraft?.structuralOperations.find(item => item.localId === localId);
-    if (operation?.op !== 'create') return undefined;
-    const removedCreates = new Set<DraftCreateOperation>([operation]);
-    const signatureCollection = operation.collection === 'starttls_signatures' ||
-      operation.collection === 'detection_signatures';
-    const flowCollection = operation.collection === 'starttls_signatures.flow' ||
-      operation.collection === 'detection_signatures.flow';
-    const linkedParent = flowCollection
-      ? this.workspaceDraft?.structuralOperations.find(candidate => candidate.op === 'create' &&
-          (candidate.collection === 'starttls_signatures' ||
-            candidate.collection === 'detection_signatures') &&
-          candidate.clientId === operation.parentId)
-      : operation;
-    if ((signatureCollection || flowCollection) && linkedParent?.op === 'create') {
-      removedCreates.add(linkedParent);
-      this.workspaceDraft?.structuralOperations.forEach(candidate => {
-        if (candidate.op === 'create' && candidate.parentId === linkedParent.clientId &&
-            (candidate.collection === 'starttls_signatures.flow' ||
-              candidate.collection === 'detection_signatures.flow')) {
-          removedCreates.add(candidate);
-        }
-      });
-    }
-    const removedReferences = new Set(
-      [...removedCreates].map(candidate => `client:${candidate.clientId}`),
-    );
-    const removedLocalIds = new Set([...removedCreates].map(candidate => candidate.localId));
-    const orderedDependent = this.workspaceDraft?.structuralOperations.some(candidate =>
-      !removedLocalIds.has(candidate.localId) &&
-      (candidate.op === 'create' || candidate.op === 'move') &&
-      candidate.position.reference !== null && removedReferences.has(candidate.position.reference));
-    if (orderedDependent) {
-      return 'Remove dependent draft changes before removing this pending item.';
-    }
-    const name = operation.fields['name'];
-    if (typeof name !== 'string') return undefined;
-    const specifications = this.referenceSpecifications(operation.collection);
-    return specifications.length > 0 && this.draftReferencesName(name, specifications, localId)
-      ? 'Remove pending draft references before removing this create operation.'
-      : undefined;
-  }
-
-  private draftChangeRemovalBlocker(path: string): string | undefined {
-    const change = this.workspaceDraft?.changes.find(item => item.path === path);
-    if (!change || typeof change.value !== 'string' || !path.endsWith('].name')) return undefined;
-    const collections: ReadonlyArray<DraftCreateOperation['collection']> = [
-      'address_objects', 'port_objects', 'proto_objects', 'routing', 'tls_profiles',
-      'content_profiles', 'ssh_profiles', 'detection_profiles', 'alg_dns_profiles',
-      'script_profiles', 'auth_profiles',
-    ];
-    const collection = collections.find(candidate => path.startsWith(`${candidate}.[`));
-    if (!collection) return undefined;
-    const specifications = this.referenceSpecifications(collection);
-    return specifications.length > 0 && this.draftReferencesName(change.value, specifications)
-      ? 'Remove pending references before removing this rename change.'
-      : undefined;
-  }
-
   private pendingDraftReferences(
     entry: DrawerEntry, target: {collection: DraftDeleteOperation['collection']},
   ): boolean {
@@ -3208,9 +3101,7 @@ export class SmithproxyApp extends LitElement {
     } else if (entry.kind === 'profile') {
       name = this.snapshot.profiles.find(item => item.id === entry.id)?.name;
     }
-    const specifications = this.referenceSpecifications(target.collection);
-    if (!name || specifications.length === 0) return false;
-    return this.draftReferencesName(name, specifications);
+    return !!name && draftReferences(this.workspaceDraft, name, target.collection).length > 0;
   }
 
   private structuralDeleteBlocker(entry: DrawerEntry, target: {
@@ -8573,6 +8464,36 @@ export class SmithproxyApp extends LitElement {
     this.openSystemDrawer('settings', origin, section?.group, path);
   }
 
+  private renderDraftDependencies(blocker: RemovalBlocker | undefined) {
+    if (!blocker) return nothing;
+    const links = blocker.dependencies.map(item => {
+      const key = 'path' in item ? `field:${item.path}` : `operation:${item.localId}`;
+      let label: string;
+      if ('path' in item) {
+        label = item.path;
+      } else if (item.op === 'create') {
+        const name = item.fields['name'];
+        label = typeof name === 'string' && name ? name : item.clientId;
+      } else {
+        label = `${displayState(item.op)} ${item.entityId}`;
+      }
+      return html`<button type="button" class="secondary"
+        @click=${() => this.revealDraftRow(key)}>${label}</button>`;
+    });
+    if (links.length <= 2) return html`<span class="draft-dependencies">Used by ${links}</span>`;
+
+    return html`<details class="draft-usage">
+      <summary>Used by ${links.length} changes</summary>
+      <span class="draft-dependencies">${links}</span>
+    </details>`;
+  }
+
+  private revealDraftRow(key: string): void {
+    const row = this.renderRoot.querySelector<HTMLElement>(`[data-draft-row="${CSS.escape(key)}"]`);
+    row?.focus({preventScroll: true});
+    row?.scrollIntoView({block: 'center', inline: 'nearest'});
+  }
+
   private renderDraftReview() {
     const changes = this.workspaceDraft?.changes ?? [];
     const structuralOperations = this.workspaceDraft?.structuralOperations ?? [];
@@ -8688,12 +8609,13 @@ export class SmithproxyApp extends LitElement {
             </div>
             ${changes.map(change => {
               const target = this.draftTargetForPath(change.path);
-              const removalBlocker = this.draftChangeRemovalBlocker(change.path);
-              return html`<div class="draft-row" role="row">
-                <span class="draft-path" role="cell">
+              const removalBlocker = draftChangeRemovalBlocker(this.workspaceDraft, change.path);
+              return html`<div class="draft-row" role="row" tabindex="-1" data-draft-row=${`field:${change.path}`}>
+                <div class="draft-path" role="cell">
                   ${target && change.path.includes('.[') ? html`<strong>${target.title}</strong>` : nothing}
                   <span>${change.path}</span>
-                </span>
+                  ${this.renderDraftDependencies(removalBlocker)}
+                </div>
                 <span class="draft-value" role="cell">
                   <span class="draft-transition">
                     <span class="draft-transition-value">
@@ -8715,7 +8637,7 @@ export class SmithproxyApp extends LitElement {
                   ` : nothing}
                   <button class="secondary" type="button"
                     aria-label=${`Remove ${change.path} from draft`}
-                    title=${removalBlocker ?? nothing}
+                    title=${removalBlocker?.message ?? nothing}
                     ?disabled=${removalBlocker !== undefined || this.draftSaving ||
                       this.draftValidating || this.draftCommitting}
                     @click=${() => this.removeDraftChange(change.path)}>Remove</button>
@@ -8723,7 +8645,7 @@ export class SmithproxyApp extends LitElement {
               </div>`;
             })}
             ${structuralOperations.map(operation => {
-              const removalBlocker = this.pendingCreateRemovalBlocker(operation.localId);
+              const removalBlocker = pendingCreateRemovalBlocker(this.workspaceDraft, operation.localId);
               const before = operation.op === 'create' ? 'Does not exist'
                 : operation.op === 'delete' ? operation.entityId : `${operation.entityId} · Current position`;
               const position = operation.op === 'create' || operation.op === 'move'
@@ -8736,10 +8658,11 @@ export class SmithproxyApp extends LitElement {
                   ? operation.fields['name'] : operation.clientId} · ${Object.keys(operation.fields).length} fields · ${position}`
                 : operation.op === 'delete' ? 'Deleted' : position!;
               return html`
-              <div class="draft-row" role="row">
-                <span class="draft-path" role="cell">
+              <div class="draft-row" role="row" tabindex="-1" data-draft-row=${`operation:${operation.localId}`}>
+                <div class="draft-path" role="cell">
                   ${operation.collection} · ${operation.op}
-                </span>
+                  ${this.renderDraftDependencies(removalBlocker)}
+                </div>
                 <span class="draft-value" role="cell">
                   <span class="draft-transition">
                     <span class="draft-transition-value"><small>Persistent</small>${before}</span>
@@ -8767,7 +8690,7 @@ export class SmithproxyApp extends LitElement {
                   ` : nothing}
                   <button class="secondary" type="button"
                     aria-label=${`Remove ${operation.op} operation ${operation.localId} from draft`}
-                    title=${removalBlocker ?? nothing}
+                    title=${removalBlocker?.message ?? nothing}
                     ?disabled=${removalBlocker !== undefined || this.draftSaving ||
                       this.draftValidating || this.draftCommitting}
                     @click=${() => this.removeDraftOperation(operation.localId)}>Remove</button>
@@ -10598,7 +10521,7 @@ export class SmithproxyApp extends LitElement {
     const liveUsage = (
       name: string, liveCount: number, collection: DraftCreateOperation['collection'],
     ) => {
-      const pendingCount = this.draftReferenceCount(name, this.referenceSpecifications(collection));
+      const pendingCount = draftReferences(this.workspaceDraft, name, collection).length;
       return {
         used: liveCount > 0 || pendingCount > 0,
         label: pendingCount > 0
@@ -10609,9 +10532,7 @@ export class SmithproxyApp extends LitElement {
     };
     const pendingUsage = (operation: DraftCreateOperation) => {
       const name = fieldText(operation, 'name');
-      return name ? this.draftReferenceCount(
-        name, this.referenceSpecifications(operation.collection), operation.localId,
-      ) : 0;
+      return name ? draftReferences(this.workspaceDraft, name, operation.collection, operation.localId).length : 0;
     };
     const addressRows = (this.snapshot?.addresses ?? []).map((item, index) => {
       const base = `address_objects.[${index}]`;

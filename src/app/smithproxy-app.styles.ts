@@ -672,6 +672,10 @@ export const smithproxyAppStyles = css`
     .draft-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
     .draft-row.heading { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
   }
+  .draft-row:focus { outline: 2px solid var(--app-focus); outline-offset: -2px; }
+  .draft-usage summary { margin-top: 6px; cursor: pointer; font: 13px system-ui, sans-serif; }
+  .draft-dependencies { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; font: 12px system-ui, sans-serif; }
+  .draft-dependencies button { min-height: 28px; max-width: 100%; padding: 3px 6px; font: 12px monospace; overflow-wrap: anywhere; }
   .draft-row:last-child { border-bottom: 0; }
   .draft-row.heading > :last-child { text-align: right; }
   .draft-row.heading { color: var(--app-muted); font-size: 12px; }

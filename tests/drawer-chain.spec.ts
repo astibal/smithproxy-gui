@@ -2245,6 +2245,30 @@ test('removes a pending rename and its cascaded references when restored', async
   await expect(page.getByText('Draft: 0 changes')).toHaveCount(0);
 });
 
+test('reveals long draft dependency lists on demand without mutating the draft', async ({page}) => {
+  const state: MockState = {
+    smithproxy: 'ready', draftRemovalRequests: [],
+    initialDraftChanges: [
+      {path: 'address_objects.[1].name', value: 'public-internet'},
+      {path: 'policy.[0].src', value: ['public-internet']},
+      {path: 'policy.[0].dst', value: ['public-internet']},
+      {path: 'routing.[0].dnat_address', value: ['public-internet']},
+    ],
+  };
+  await mockSystemApi(page, state, true);
+  await page.setViewportSize({width: 390, height: 800});
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Review draft · 4'}).click();
+  const link = page.getByRole('button', {name: 'routing.[0].dnat_address', exact: true});
+  await expect(link).toBeHidden();
+  await page.getByText('Used by 3 changes').click();
+  await link.click();
+  const remove = page.getByRole('button', {name: 'Remove routing.[0].dnat_address from draft'});
+  await expect(page.getByRole('row').filter({has: remove})).toBeFocused();
+  await expect(remove).toBeInViewport();
+  expect(state.draftRemovalRequests).toHaveLength(0);
+});
+
 test('removes a pending rename only after its draft reference changes', async ({page}) => {
   const state: MockState = {
     smithproxy: 'ready', draftRemovalRequests: [],
@@ -2265,7 +2289,15 @@ test('removes a pending rename only after its draft reference changes', async ({
   await expect(renameRemove).toHaveAttribute(
     'title', 'Remove pending references before removing this rename change.',
   );
+  const policyLink = page.getByRole('button', {name: 'policy.[0].dst', exact: true});
+  await policyLink.press('Enter');
+  const policyRow = page.getByRole('row').filter({has: page.getByRole('button', {name: 'Edit policy.[0].dst'})});
+  await expect(policyRow).toBeFocused();
+  await expect(policyRow).toBeInViewport();
+  expect(state.draftRemovalRequests).toHaveLength(0);
   await page.getByRole('button', {name: 'Remove policy.[0].dst from draft'}).click();
+  await expect(policyLink).toHaveCount(0);
+  await expect(page.getByRole('button', {name: 'routing.[0].dnat_address', exact: true})).toBeVisible();
   await expect(renameRemove).toBeDisabled();
   await page.getByRole('button', {name: 'Remove routing.[0].dnat_address from draft'}).click();
   await expect(renameRemove).toBeEnabled();
@@ -3013,6 +3045,9 @@ test('removes pending create operations only after their draft dependents', asyn
     'title', 'Remove pending draft references before removing this create operation.',
   );
 
+  await addressRow.getByRole('button', {name: 'pending-policy', exact: true}).click();
+  await expect(policyRow).toBeFocused();
+  expect(state.structuralRemovalRequests).toHaveLength(0);
   await policyRow.getByRole('button', {name: /Remove create operation/u}).click();
   await expect(addressRemove).toBeEnabled();
   await addressRemove.click();
@@ -3054,6 +3089,9 @@ test('blocks removal of pending ordered anchors until position dependents are re
     'title', 'Remove dependent draft changes before removing this pending item.',
   );
 
+  await anchorRow.getByRole('button', {name: 'Move policy-0', exact: true}).click();
+  await expect(dependentRow).toBeFocused();
+  expect(state.structuralRemovalRequests).toHaveLength(0);
   await dependentRow.getByRole('button', {name: /Remove move operation/u}).click();
   await expect(anchorRemove).toBeEnabled();
   await anchorRemove.click();
