@@ -48,11 +48,18 @@ export function renderRunningConfiguration(
 interface StartupState {
   operation: ArchiveOperation | undefined;
   busy: boolean;
-  canSave: boolean;
+  saveAvailable: boolean;
+  hasRevision: boolean;
   inventory: ArchiveInventory | undefined;
   list: ArchiveListState;
   updateList(state: ArchiveListState): void;
   formatBytes(size: number): string;
+}
+
+function startupReadOnlyReason(model: StartupState): string | undefined {
+  if (!model.saveAvailable) return 'Saving startup configuration is unavailable.';
+  if (!model.hasRevision) return 'The running configuration revision is unavailable.';
+  return undefined;
 }
 
 interface BackupView extends StartupState {
@@ -85,8 +92,9 @@ function selectionStatus(model: BackupView) {
 export function renderBackup(model: BackupView) {
   const {currentUrl, previousUrl} = model;
   const backupStatus = selectionStatus(model);
-  const canAcknowledge = model.canSave && !model.busy && !model.restored;
-  const canRestore = canAcknowledge && model.consent;
+  const readOnlyReason = startupReadOnlyReason(model);
+  const showRestore = model.validation && !model.restored && !readOnlyReason;
+  const canRestore = !model.busy && model.consent;
   const selectedArchiveEntries = model.validation?.entries ?? [];
 
   return html`
@@ -127,10 +135,13 @@ export function renderBackup(model: BackupView) {
           formatBytes: model.formatBytes,
         })}
       ` : nothing}
-      ${model.validation && !model.restored ? html`
+      ${model.validation && !model.restored && readOnlyReason ? html`
+        <p class="metric-note">Restore unavailable. ${readOnlyReason}</p>
+      ` : nothing}
+      ${showRestore ? html`
         <label class="archive-confirm">
           <input type="checkbox" .checked=${model.consent}
-            ?disabled=${!canAcknowledge}
+            ?disabled=${model.busy}
             @change=${(event: Event) => {
               const input = event.currentTarget;
               if (input instanceof HTMLInputElement) model.acknowledge(input.checked);
@@ -145,7 +156,7 @@ export function renderBackup(model: BackupView) {
       ` : nothing}
       ${model.fileName ? html`
         <div class="archive-actions">
-          ${model.validation && !model.restored ? html`
+          ${showRestore ? html`
             <button class="danger" type="button"
               ?disabled=${!canRestore}
               @click=${model.restore}>
@@ -188,18 +199,20 @@ interface ResourceView extends StartupState {
 export function renderManagedResources(model: ResourceView) {
   const {removingPath} = model;
   const managedResources = model.inventory?.resources ?? [];
-  const canRemoveResource = model.canSave && !model.busy;
+  const readOnlyReason = startupReadOnlyReason(model);
+  const canEdit = readOnlyReason === undefined;
+  const canRemoveResource = canEdit && !model.busy;
   const storedBytes = managedResources.reduce((total, entry) => total + entry.size, 0);
   const resourcePath = model.path.trim();
   const validResourcePath = managedArchiveResourcePath(resourcePath);
   const replacesResource = validResourcePath && managedResources.some(entry => entry.path === resourcePath);
-  const canWriteResource = validResourcePath && model.hasFile && model.canSave && !model.busy;
+  const canWriteResource = validResourcePath && model.hasFile && canEdit && !model.busy;
 
   return html`
     <article class="domain-card job-card" data-system-section="configuration">
       <header>
         <div><h3>Managed resources</h3>
-          <p>Changes to startup files take effect after restart.</p>
+          <p>${readOnlyReason ? `Read only. ${readOnlyReason}` : 'Changes to startup files take effect after restart.'}</p>
         </div>
         <button class="secondary" type="button" ?disabled=${model.busy}
           @click=${model.refresh}>
@@ -219,10 +232,12 @@ export function renderManagedResources(model: ResourceView) {
             <span class="archive-resource-actions">
               <a class="secondary" href=${model.downloadUrl(entry.path)}
                 aria-label=${`Download ${entry.path}`} download>Download</a>
-              <button class="secondary" type="button" data-remove-resource=${entry.path}
-                ?disabled=${!canRemoveResource || removingPath === entry.path}
-                aria-label=${`Remove ${entry.path}`}
-                @click=${() => model.review(entry.path)}>Remove</button>
+              ${canEdit ? html`
+                <button class="secondary" type="button" data-remove-resource=${entry.path}
+                  ?disabled=${model.busy || removingPath === entry.path}
+                  aria-label=${`Remove ${entry.path}`}
+                  @click=${() => model.review(entry.path)}>Remove</button>
+              ` : nothing}
             </span>`,
         })}
         ${removingPath ? html`
@@ -238,7 +253,7 @@ export function renderManagedResources(model: ResourceView) {
       ` : model.inventory ? html`
         <div class="metrics-message">No managed resources are stored in the current startup configuration.</div>
       ` : nothing}
-      ${model.inventory ? html`
+      ${model.inventory && canEdit ? html`
         <details class="diagnostic-section">
           <summary>
             <div><h4>Add or replace resource</h4></div>

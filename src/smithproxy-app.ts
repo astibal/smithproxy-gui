@@ -4814,6 +4814,10 @@ export class SmithproxyApp extends LitElement {
 
     const viewingBackups = this.activeSection === 'System' && this.systemView === 'configuration';
     if (!viewingBackups || !this.restoreConsentCurrent) this.restoreConsent = undefined;
+    // The file input disappears when startup edits become unavailable.
+    if (this.archiveResourceFile && (!this.configSaveAvailable || !this.snapshot?.revision)) {
+      this.clearResourceEditor();
+    }
 
     const removal = this.archiveResourceDeleteArmed;
     if (removal && (!viewingBackups || this.archiveBusy || !this.configSaveAvailable || changed.has('archiveInventory') ||
@@ -12707,7 +12711,8 @@ export class SmithproxyApp extends LitElement {
     const startup = {
       operation: this.archiveOperation,
       busy: this.archiveBusy,
-      canSave: this.configSaveAvailable && Boolean(this.snapshot?.revision),
+      saveAvailable: this.configSaveAvailable,
+      hasRevision: Boolean(this.snapshot?.revision),
       inventory: this.archiveInventory,
       formatBytes: (size: number) => this.formatBytes(size),
     };

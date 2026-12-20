@@ -8377,6 +8377,10 @@ test('loads startup resources directly from the status bar and reuses them on me
       resources: [{path: 'templates/notice.html', size: 32, executable: false}],
     }});
   });
+  await page.route('**/api/v1/config/archive/validate', route => route.fulfill({json: {
+    state: 'valid', content_hash: `sha256:${'4'.repeat(64)}`, archive_size: 128, payload_size: 64,
+    format_version: 1, entries: [{path: 'templates/restored.html', size: 64, executable: false}],
+  }}));
   await page.goto('/');
   const unsaved = page.getByRole('button', {name: '● Running config: Unsaved'});
   await expect(unsaved).toBeVisible();
@@ -8387,6 +8391,15 @@ test('loads startup resources directly from the status bar and reuses them on me
   await page.getByRole('button', {name: 'Operations', exact: true}).click();
   await page.getByRole('button', {name: 'Startup & backups', exact: true}).click();
   await expect(download).toBeVisible();
+  await expect(page.getByText('Read only. Saving startup configuration is unavailable.', {exact: false})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Remove templates/notice.html'})).toHaveCount(0);
+  await expect(page.getByText('Add or replace resource')).toHaveCount(0);
+  await page.getByLabel('Select backup to validate').setInputFiles({
+    name: 'startup.cftar', mimeType: 'application/x-tar', buffer: Buffer.alloc(128, 42),
+  });
+  await expect(page.getByText('Restore unavailable. Saving startup configuration is unavailable.', {exact: false})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Restore validated archive'})).toHaveCount(0);
+  await page.getByRole('button', {name: 'Clear selection'}).click();
   expect(reads).toBe(1);
 });
 
@@ -8794,6 +8807,10 @@ test('writes the selected startup resource and clears the file only after succes
   await page.getByRole('button', {name: 'Startup & backups'}).click();
   const card = page.getByRole('article').filter({has: page.getByRole('heading', {name: 'Managed resources'})});
   await card.getByText('Add or replace resource', {exact: true}).click();
+  await expect(card).toContainText('Managed paths are gui.cfg or begin with pki/, templates/, or commands/.');
+  await expect(card).not.toContainText('messages/');
+  await expect(card).not.toContainText('ssh/');
+  await expect(card.getByLabel('Managed resource path')).toHaveAttribute('maxlength', '1024');
   const path = card.getByLabel('Managed resource path');
   const picker = card.getByLabel('Managed resource file');
   const file = (name: string) => ({name, mimeType: 'text/html', buffer: Buffer.from(name)});
@@ -10028,10 +10045,7 @@ test('exposes network, object, and system vertical slices', async ({page}) => {
   await expect(backups).not.toContainText('pki/trust/live.pem');
   await expect(resources).toContainText('pki/trust/live.pem');
   await expect(resources).not.toContainText('templates/restored.html');
-  await expect(resources).toContainText('Managed paths are gui.cfg or begin with pki/, templates/, or commands/.');
-  await expect(resources).not.toContainText('messages/');
-  await expect(resources).not.toContainText('ssh/');
-  await expect(resources.getByLabel('Managed resource path')).toHaveAttribute('maxlength', '1024');
+  await expect(resources.getByLabel('Managed resource path')).toHaveCount(0);
   await expect(page.getByRole('heading', {name: 'Trust and signatures'})).toHaveCount(0);
   await page.getByRole('button', {name: 'Objects', exact: true}).click();
   await page.getByRole('button', {name: 'Trust', exact: true}).click();
