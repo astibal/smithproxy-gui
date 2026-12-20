@@ -586,8 +586,9 @@ export class SmithproxyApp extends LitElement {
   @state() private archiveValidation: ArchiveValidation | undefined;
   @state() private archiveRestore: ArchiveRestore | undefined;
   @state() private archiveFileName = '';
-  @state() private archiveBusy = false;
+  @state() private archiveOperation: 'inventory' | 'validate' | 'restore' | 'write' | 'delete' | undefined;
   @state() private archiveRestoreAcknowledged = false;
+  @state() private archiveSelectionError: string | undefined;
   @state() private archiveError: string | undefined;
   @state() private archiveResourcePath = '';
   @state() private archiveResourceExecutable = false;
@@ -1205,13 +1206,10 @@ export class SmithproxyApp extends LitElement {
     this.configSaving = false;
     this.configSaveError = undefined;
     this.archiveInventory = undefined;
-    this.archiveValidation = undefined;
+    this.resetArchiveSelection();
     this.archiveRestore = undefined;
-    this.archivePayload = undefined;
     this.archiveResourcePayload = undefined;
-    this.archiveFileName = '';
-    this.archiveBusy = false;
-    this.archiveRestoreAcknowledged = false;
+    this.archiveOperation = undefined;
     this.archiveError = undefined;
     this.archiveResourcePath = '';
     this.archiveResourceExecutable = false;
@@ -1580,7 +1578,7 @@ export class SmithproxyApp extends LitElement {
 
   private async loadArchiveInventory(): Promise<void> {
     if (!this.systemClient || !this.configReadAvailable || this.archiveBusy) return;
-    this.archiveBusy = true;
+    this.archiveOperation = 'inventory';
     this.archiveError = undefined;
     const accessEpoch = this.configurationAccessEpoch;
     try {
@@ -1593,7 +1591,7 @@ export class SmithproxyApp extends LitElement {
       this.archiveError = error instanceof Error
         ? error.message : 'Configuration archive inventory is unavailable.';
     } finally {
-      if (accessEpoch === this.configurationAccessEpoch) this.archiveBusy = false;
+      if (accessEpoch === this.configurationAccessEpoch) this.archiveOperation = undefined;
     }
   }
 
@@ -2078,31 +2076,59 @@ export class SmithproxyApp extends LitElement {
     }
   }
 
-  private async selectArchive(event: Event): Promise<void> {
-    const input = event.currentTarget;
-    if (!(input instanceof HTMLInputElement)) return;
-    const file = input.files?.item(0);
+  private get archiveBusy(): boolean {
+    return this.archiveOperation !== undefined;
+  }
+
+  private backupStatus() {
+    if (this.archiveOperation === 'validate') return {tone: 'warning', text: 'Validating…'};
+    if (this.archiveOperation === 'restore') return {tone: 'warning', text: 'Restoring…'};
+    if (this.archiveSelectionError) {
+      return {tone: 'danger', text: this.archiveValidation ? 'Restore failed' : 'Validation failed'};
+    }
+    if (this.archiveRestore) return {tone: 'warning', text: 'Restart required'};
+    if (this.archiveValidation) return {tone: 'success', text: 'Validated'};
+    return undefined;
+  }
+
+  private resetArchiveSelection(file?: File): void {
     this.archivePayload = undefined;
     this.archiveValidation = undefined;
-    this.archiveRestore = undefined;
     this.archiveRestoreAcknowledged = false;
-    this.archiveError = undefined;
+    this.archiveSelectionError = undefined;
     this.archiveFileName = file?.name ?? '';
+
+    // The browser keeps its own selection and may suppress a repeat change event.
+    if (!file) {
+      const picker = this.renderRoot?.querySelector<HTMLInputElement>('#backup-picker');
+      if (picker) picker.value = '';
+    }
+  }
+
+  private async selectArchive(event: Event): Promise<void> {
+    const input = event.currentTarget;
+    if (!(input instanceof HTMLInputElement) || this.archiveBusy) return;
+
+    const file = input.files?.item(0) ?? undefined;
+    this.resetArchiveSelection(file);
     if (!file || !this.systemClient || !this.configReadAvailable) return;
-    this.archiveBusy = true;
+
+    this.archiveRestore = undefined;
+    this.archiveOperation = 'validate';
     const accessEpoch = this.configurationAccessEpoch;
     try {
       const payload = await file.arrayBuffer();
+      if (!this.configurationAccessIsCurrent(accessEpoch)) return;
       const validation = await this.systemClient.validateArchive(payload);
       if (!this.configurationAccessIsCurrent(accessEpoch)) return;
       this.archivePayload = payload;
       this.archiveValidation = validation;
     } catch (error) {
       if (!this.configurationAccessIsCurrent(accessEpoch)) return;
-      this.archiveError = error instanceof Error
+      this.archiveSelectionError = error instanceof Error
         ? error.message : 'Configuration archive validation failed.';
     } finally {
-      if (accessEpoch === this.configurationAccessEpoch) this.archiveBusy = false;
+      if (accessEpoch === this.configurationAccessEpoch) this.archiveOperation = undefined;
     }
   }
 
@@ -2111,24 +2137,25 @@ export class SmithproxyApp extends LitElement {
     if (!this.systemClient || !this.configSaveAvailable || !this.archivePayload ||
         !this.archiveValidation || !revision ||
         !this.archiveRestoreAcknowledged || this.archiveBusy) return;
-    this.archiveBusy = true;
-    this.archiveError = undefined;
+    this.archiveOperation = 'restore';
+    this.archiveSelectionError = undefined;
     const accessEpoch = this.configurationAccessEpoch;
     let restored = false;
     try {
-      this.archiveRestore = await this.systemClient.restoreArchive(
+      const result = await this.systemClient.restoreArchive(
         this.archivePayload,
         revision,
         this.archiveValidation.contentHash,
       );
       if (!this.configurationAccessIsCurrent(accessEpoch)) return;
+      this.archiveRestore = result;
       restored = true;
     } catch (error) {
       if (!this.configurationAccessIsCurrent(accessEpoch)) return;
-      this.archiveError = error instanceof Error
+      this.archiveSelectionError = error instanceof Error
         ? error.message : 'Configuration archive restore failed.';
     } finally {
-      if (accessEpoch === this.configurationAccessEpoch) this.archiveBusy = false;
+      if (accessEpoch === this.configurationAccessEpoch) this.archiveOperation = undefined;
     }
     if (restored) await this.loadArchiveInventory();
   }
@@ -2149,7 +2176,7 @@ export class SmithproxyApp extends LitElement {
     const archiveHash = this.archiveInventory?.contentHash;
     if (!this.systemClient || !this.configSaveAvailable || !this.archiveResourcePayload ||
         !revision || !archiveHash || this.archiveBusy) return;
-    this.archiveBusy = true;
+    this.archiveOperation = 'write';
     this.archiveError = undefined;
     const accessEpoch = this.configurationAccessEpoch;
     try {
@@ -2170,7 +2197,7 @@ export class SmithproxyApp extends LitElement {
         ? error.message : 'Configuration resource could not be written.';
       return;
     } finally {
-      if (accessEpoch === this.configurationAccessEpoch) this.archiveBusy = false;
+      if (accessEpoch === this.configurationAccessEpoch) this.archiveOperation = undefined;
     }
     await this.loadArchiveInventory();
   }
@@ -2184,7 +2211,7 @@ export class SmithproxyApp extends LitElement {
       this.archiveResourceDeleteArmed = path;
       return;
     }
-    this.archiveBusy = true;
+    this.archiveOperation = 'delete';
     this.archiveError = undefined;
     const accessEpoch = this.configurationAccessEpoch;
     try {
@@ -2197,7 +2224,7 @@ export class SmithproxyApp extends LitElement {
         ? error.message : 'Configuration resource could not be removed.';
       return;
     } finally {
-      if (accessEpoch === this.configurationAccessEpoch) this.archiveBusy = false;
+      if (accessEpoch === this.configurationAccessEpoch) this.archiveOperation = undefined;
     }
     await this.loadArchiveInventory();
   }
@@ -12593,6 +12620,9 @@ export class SmithproxyApp extends LitElement {
     const previousArchiveUrl = this.systemClient?.archiveDownloadUrl('previous');
     // Keep a selected backup separate from the current archive inventory. A
     // restore candidate must never look like an editable live resource list.
+    const backupStatus = this.backupStatus();
+    const canRestore = this.archiveRestoreAcknowledged && !this.archiveBusy && this.configSaveAvailable &&
+      !this.archiveRestore && Boolean(this.snapshot?.revision);
     const selectedArchiveEntries = this.archiveValidation?.entries ?? [];
     const managedResources = this.archiveInventory?.resources ?? [];
     // A system page reports only drafts belonging to the task shown on that page.
@@ -12655,11 +12685,9 @@ export class SmithproxyApp extends LitElement {
           <article class="domain-card job-card" data-system-section="configuration">
             <header>
               <div><h3>Configuration backups</h3><p>Download or restore a portable CFtar startup configuration</p></div>
-              <span class="runtime-state ${this.archiveRestore ? 'warning' :
-                this.archiveValidation || this.archiveInventory ? 'success' : 'warning'}">
-                ● ${this.archiveRestore ? 'Restart required' : this.archiveValidation ? 'Validated' :
-                  this.archiveInventory ? 'Ready' : 'Not loaded'}
-              </span>
+              ${backupStatus ? html`
+                <span class="runtime-state ${backupStatus.tone}" role="status">● ${backupStatus.text}</span>
+              ` : nothing}
             </header>
             <dl>
               <dt>Current backup</dt><dd title=${this.archiveInventory?.contentHash ?? ''}>
@@ -12667,11 +12695,10 @@ export class SmithproxyApp extends LitElement {
               </dd>
               ${this.archiveFileName ? html`
                 <dt>Selected file</dt><dd>${this.archiveFileName}</dd>
-                <dt>Validation</dt><dd>${this.archiveValidation
-                  ? `CFtar v${this.archiveValidation.formatVersion} · ${selectedArchiveEntries.length} ${selectedArchiveEntries.length === 1 ? 'entry' : 'entries'}`
-                  : this.archiveBusy ? 'Validating…' : 'Not valid'}</dd>
               ` : nothing}
               ${this.archiveValidation ? html`
+                <dt>Format</dt><dd>CFtar v${this.archiveValidation.formatVersion} ·
+                  ${selectedArchiveEntries.length} ${selectedArchiveEntries.length === 1 ? 'entry' : 'entries'}</dd>
                 <dt>Archive size</dt><dd>${this.formatBytes(this.archiveValidation.archiveSize)}</dd>
                 <dt>Content SHA-256</dt><dd title=${this.archiveValidation.contentHash}>
                   ${this.archiveValidation.contentHash.slice(0, 22)}…
@@ -12681,10 +12708,11 @@ export class SmithproxyApp extends LitElement {
             <div class="archive-actions">
               ${currentArchiveUrl ? html`<a class="secondary" href=${currentArchiveUrl} download>Download current</a>` : nothing}
               ${previousArchiveUrl ? html`<a class="secondary" href=${previousArchiveUrl} download>Download previous</a>` : nothing}
-              <label>
+              <label class="backup-picker">
                 <span>Select backup to validate</span>
-                <input type="file" accept=".cftar,application/vnd.smithproxy.cftar,application/x-tar"
-                  ?disabled=${this.archiveBusy} @change=${(event: Event) => { void this.selectArchive(event); }}>
+                <input id="backup-picker" type="file" accept=".cftar,application/vnd.smithproxy.cftar,application/x-tar"
+                  ?disabled=${this.archiveBusy || !this.configReadAvailable}
+                  @change=${(event: Event) => { void this.selectArchive(event); }}>
               </label>
             </div>
             ${selectedArchiveEntries.length > 0 ? html`
@@ -12704,20 +12732,25 @@ export class SmithproxyApp extends LitElement {
                   }}>
                 <span>I understand this replaces the saved startup archive. Running configuration is not reloaded; a controlled restart is required.</span>
               </label>
+            ` : nothing}
+            ${this.archiveFileName ? html`
               <div class="archive-actions">
-                <button class="danger" type="button"
-                  ?disabled=${!this.archiveRestoreAcknowledged || this.archiveBusy || !this.configSaveAvailable || Boolean(this.archiveRestore) || !this.snapshot?.revision}
-                  @click=${() => { void this.restoreSelectedArchive(); }}>
-                  ${this.archiveBusy ? 'Restoring…' : 'Restore validated archive'}
-                </button>
+                ${this.archiveValidation ? html`
+                  <button class="danger" type="button"
+                    ?disabled=${!canRestore}
+                    @click=${() => { void this.restoreSelectedArchive(); }}>
+                    ${this.archiveOperation === 'restore' ? 'Restoring…' : 'Restore validated archive'}
+                  </button>
+                ` : nothing}
                 <button class="secondary" type="button" ?disabled=${this.archiveBusy}
                   @click=${() => {
-                    this.archivePayload = undefined;
-                    this.archiveValidation = undefined;
-                    this.archiveFileName = '';
-                    this.archiveRestoreAcknowledged = false;
+                    this.resetArchiveSelection();
+                    this.renderRoot.querySelector<HTMLInputElement>('#backup-picker')?.focus();
                   }}>Clear selection</button>
               </div>
+            ` : nothing}
+            ${this.archiveSelectionError ? html`
+              <div class="metrics-message danger" role="alert">${this.archiveSelectionError}</div>
             ` : nothing}
             ${this.archiveRestore ? html`<div class="metrics-message warning" role="status">
               Archive restored at revision ${this.archiveRestore.revision}. Restart Smithproxy to activate it.
@@ -12741,7 +12774,7 @@ export class SmithproxyApp extends LitElement {
             <div class="archive-actions">
               <button class="secondary" type="button" ?disabled=${this.archiveBusy}
                 @click=${() => { void this.loadArchiveInventory(); }}>
-                ${this.archiveBusy && !this.archiveFileName ? 'Loading…' : 'Refresh resources'}
+                ${this.archiveOperation === 'inventory' ? 'Loading…' : 'Refresh resources'}
               </button>
             </div>
             ${managedResources.length > 0 ? html`

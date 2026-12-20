@@ -631,7 +631,10 @@ export const smithproxyAppStyles = css`
   .system-grid[data-view='integrations'] > [data-system-section~='integrations'],
   .system-grid[data-view='operations'] > [data-system-section~='operations'] { display: block; }
   .archive-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 16px; }
-  .archive-actions input[type='file'] { min-width: min(100%, 280px); color: var(--app-muted); }
+  .archive-actions a.secondary { color: var(--app-text); text-decoration: none; }
+  .archive-actions a.secondary:hover { text-decoration: underline; }
+  .backup-picker { display: grid; gap: 5px; min-width: 0; max-width: 100%; }
+  .archive-actions input[type='file'] { max-width: 100%; min-width: min(100%, 280px); color: var(--app-muted); }
   .archive-confirm { display: flex; gap: 8px; align-items: start; margin-top: 14px; color: var(--app-muted); }
   .archive-confirm input { margin-top: 2px; }
   .archive-resources { max-height: 190px; overflow: auto; margin-top: 14px; border: 1px solid var(--app-border); }
@@ -976,7 +979,14 @@ export const smithproxyAppStyles = css`
     .policy-row-main > :nth-child(3), .policy-row-main > :nth-child(5), .policy-row-main > :nth-child(6) { display: none; }
     .metric-grid { grid-template-columns: repeat(2, minmax(150px, 1fr)); }
     .trend-grid { grid-template-columns: 1fr; }
-    .system-grid { grid-template-columns: 1fr; }
+    .system-grid { grid-template-columns: minmax(0, 1fr); }
+    .system-grid [data-system-section='configuration'] { min-width: 0; }
+    .archive-resource { grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+    .archive-resource-actions { grid-column: 1 / -1; flex-wrap: wrap; }
+    .archive-resource-editor:not(.gui-config-editor) { grid-template-columns: minmax(0, 1fr); }
+    .archive-resource-editor input { min-width: 0; max-width: 100%; }
+    [data-system-section='configuration'] .diagnostic-section > summary { flex-wrap: wrap; }
+    [data-system-section='configuration'] .diagnostic-section > summary > div { flex-basis: 145px; }
     .management-diagnostics-grid { grid-template-columns: 1fr; }
     .gui-config-editor { grid-template-columns: 1fr; }
     .gui-config-fields { grid-template-columns: 1fr; }

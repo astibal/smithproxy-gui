@@ -8473,6 +8473,67 @@ test('distinguishes an unavailable GUI service configuration from an absent file
   await expect(gui).not.toContainText('started from this saved GUI configuration');
 });
 
+test('clears and revalidates the same startup backup without retaining consent', async ({page}) => {
+  const revision = `sha256:${'2'.repeat(64)}`;
+  await mockSystemApi(page, {
+    smithproxy: 'ready', configSaveReady: true,
+    configRevision: revision, savedConfigRevision: revision,
+  }, true);
+  await page.route('**/api/v1/config/archive', route => route.fulfill({json: {
+    state: 'ready', content_hash: revision, resources: [],
+  }}));
+  let attempts = 0;
+  await page.route('**/api/v1/config/archive/validate', route => {
+    attempts += 1;
+    if (attempts === 2) return route.fulfill({status: 422, json: {error: 'Invalid archive'}});
+    return route.fulfill({json: {
+      state: 'valid', content_hash: `sha256:${'a'.repeat(64)}`,
+      archive_size: 128, payload_size: 64, format_version: 1,
+      entries: [{path: 'templates/restored.html', size: 64, executable: false}],
+    }});
+  });
+  await page.setViewportSize({width: 320, height: 800});
+  await page.goto('/');
+  await page.getByRole('button', {name: 'System', exact: true}).click();
+  await page.getByRole('button', {name: 'Startup & backups'}).click();
+  const card = page.getByRole('article').filter({has: page.getByRole('heading', {name: 'Configuration backups'})});
+  const picker = card.getByLabel('Select backup to validate');
+  const file = {name: 'production-before-upgrade-2026-12-20.cftar', mimeType: 'application/x-tar', buffer: Buffer.alloc(128)};
+  const consent = card.getByRole('checkbox');
+  const clear = card.getByRole('button', {name: 'Clear selection'});
+  const restore = card.getByRole('button', {name: 'Restore validated archive'});
+  await expect(picker).toBeEnabled();
+  await picker.setInputFiles(file);
+  await consent.check();
+  await expect(restore).toBeEnabled();
+  await clear.click();
+  await expect(picker).toHaveValue('');
+  await expect(card).not.toContainText(file.name);
+  await expect(consent).toHaveCount(0);
+
+  await picker.setInputFiles(file);
+  await expect(card.getByRole('alert')).toBeVisible();
+  await expect(restore).toHaveCount(0);
+  await expect(card.getByRole('status')).toContainText('Validation failed');
+  await clear.click();
+  await expect(card.getByRole('alert')).toHaveCount(0);
+  await expect(picker).toBeFocused();
+  await picker.setInputFiles(file);
+  await expect(consent).not.toBeChecked();
+  await expect(card.getByRole('status')).toContainText('Validated');
+  await expect(restore).toBeDisabled();
+  await expect(card).toContainText('templates/restored.html');
+  expect(attempts).toBe(3);
+  await page.getByText('Add or replace resource', {exact: true}).first().click();
+  const resourceFile = page.getByLabel('Managed resource file');
+  await expect(resourceFile).toBeVisible();
+  for (const element of [picker, restore, resourceFile, page.getByLabel('Managed resource path')]) {
+    const bounds = await element.boundingBox();
+    expect(bounds!.x).toBeGreaterThanOrEqual(0);
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(320);
+  }
+});
+
 test('edits gui.cfg through the core archive API without exposing boot credentials', async ({page}) => {
   const revision = `sha256:${'2'.repeat(64)}`;
   const archiveHash = `sha256:${'a'.repeat(64)}`;
