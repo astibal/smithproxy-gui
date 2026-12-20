@@ -4733,6 +4733,12 @@ export class SmithproxyApp extends LitElement {
     }
   }
 
+  protected willUpdate(): void {
+    // Leaving results through navigation ends the search. Opening a drawer
+    // over the results keeps the query for the return trip.
+    if (this.activeSection !== 'Search' && this.searchQuery) this.searchQuery = '';
+  }
+
   protected updated(): void {
     this.syncDrawerEditLocks();
     this.syncSensitiveConfigurationVisibility();

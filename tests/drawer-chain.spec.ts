@@ -9341,3 +9341,23 @@ test('meets automated WCAG rules across primary and nested views', async ({page}
   await expect(page.getByRole('dialog', {name: 'Edit office'})).toHaveCSS('left', '0px');
   await expectNoWcagViolations(page);
 });
+
+test('leaves configuration search when navigating and returns to the latest section', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.goto('/');
+  const search = page.getByRole('searchbox', {name: 'Search', exact: true});
+  const results = page.getByRole('group', {name: 'Search results'});
+  await search.fill('office');
+  await expect(results).toBeVisible();
+  await page.getByRole('button', {name: 'Policy', exact: true}).click();
+  await expect(search).toHaveValue('');
+  await search.fill('10.0.0.0/24');
+  await results.getByRole('button').click();
+  await expect(page.getByRole('dialog', {name: 'Edit office'})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(results).toBeVisible();
+  await expect(search).toHaveValue('10.0.0.0/24');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('heading', {name: 'Policies', exact: true})).toBeVisible();
+  await expect(search).toHaveValue('');
+});
