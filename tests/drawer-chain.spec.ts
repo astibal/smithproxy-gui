@@ -2292,6 +2292,40 @@ test('jumps to field and structural draft sections without narrowing the commit'
   expect(state.commitRequests).toHaveLength(0);
 });
 
+test('returns from draft review to the exact interface field after a rule insertion', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 680});
+  await mockSystemApi(page, {
+    smithproxy: 'ready', secondInterfaceRole: true,
+    initialDraftChanges: [
+      {path: 'settings.interfaces.[1].description', value: 'External network'},
+      {path: 'settings.interfaces.[1].match_type', value: 'if_address'},
+      {path: 'settings.interfaces.[1].match', value: '198.51.100.0/24'},
+      {path: 'settings.interfaces.[1].role', value: 'External'},
+    ],
+    initialStructuralOperations: [
+      {op: 'create', local_id: 'add-dmz', client_id: 'dmz', collection: 'settings.interfaces',
+        position: {first: true}, fields: {description: 'DMZ link', match_type: 'if_name', match: 'dmz0', role: 'DMZ'}},
+    ],
+  }, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Review draft · 5'}).click();
+  const editor = page.getByRole('dialog', {name: 'Edit System settings'});
+  for (const [field, label, value] of [
+    ['description', 'Description', 'External network'],
+    ['match_type', 'Match type', 'if_address'],
+    ['match', 'Match', '198.51.100.0/24'],
+    ['role', 'Assigned role', 'External'],
+  ] as const) {
+    const edit = page.getByRole('button', {name: `Edit settings.interfaces.[1].${field}`, exact: true});
+    await edit.click();
+    const control = editor.getByRole('group', {name: 'Interface roles'}).getByLabel(label, {exact: true}).nth(2);
+    await expect(control).toHaveValue(value);
+    await expect(control).toBeInViewport({ratio: 1});
+    await page.keyboard.press('Escape');
+    await expect(edit).toBeFocused();
+  }
+});
+
 test('returns from draft review to the matching system settings section', async ({page}) => {
   await page.setViewportSize({width: 390, height: 844});
   await mockSystemApi(page, {

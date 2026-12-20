@@ -44,3 +44,7 @@ export function draftSignatureParent(
     candidate.op === 'create' && draftEditors[candidate.collection]?.kind === 'signature' &&
     candidate.clientId === step.parentId);
 }
+
+export function hasMoveEditor(kind: DrawerKind): boolean {
+  return kind === 'policy' || kind === 'content-rule' || kind === 'signature-flow';
+}

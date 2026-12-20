@@ -6,7 +6,7 @@ import {ApiConfigClient, MAXIMUM_CAPTURE_QUOTA_MIB} from './api/config-client';
 import {
   draftChangeRemovalBlocker, draftReferences, pendingCreateRemovalBlocker,
 } from './state/draft-dependencies';
-import {draftEditors, draftSignatureParent} from './state/draft-editors';
+import {draftEditors, draftSignatureParent, hasMoveEditor} from './state/draft-editors';
 import {HttpStatusError, isHttpStatusError} from './api/http-error';
 import {
   DraftClient,
@@ -2673,8 +2673,7 @@ export class SmithproxyApp extends LitElement {
 
       const {kind} = editor;
       if (operation.op !== 'create') {
-        const movable = kind === 'policy' || kind === 'content-rule' || kind === 'signature-flow';
-        if (operation.op === 'delete' || movable) objects.add(`${kind}:${operation.entityId}`);
+        if (operation.op === 'delete' || hasMoveEditor(kind)) objects.add(`${kind}:${operation.entityId}`);
         continue;
       }
 
@@ -8674,6 +8673,12 @@ export class SmithproxyApp extends LitElement {
       return;
     }
 
+    // Interface roles have their own Network preview, outside the system cards.
+    if (path.startsWith('settings.interfaces.')) {
+      this.openSystemDrawer('settings', origin, 'interfaces', path);
+      return;
+    }
+
     // Some settings affect multiple cards. The first section in editor order
     // owns the control (e.g. accept_api is edited under Traffic admission).
     const groups = pendingSettingsGroups([{path}]);
@@ -8859,6 +8864,9 @@ export class SmithproxyApp extends LitElement {
             })}
             ${repeat(structuralOperations, operation => operation.localId, operation => {
               const removalBlocker = pendingCreateRemovalBlocker(this.workspaceDraft, operation.localId);
+              const editor = draftEditors[operation.collection];
+              const editable = editor && (operation.op === 'create' ||
+                (operation.op === 'move' && hasMoveEditor(editor.kind)));
               const summary = draftOperationSummary(operation, entityNames);
               const undoDeletion = operation.op === 'delete';
               const removalLabel = undoDeletion
@@ -8872,17 +8880,7 @@ export class SmithproxyApp extends LitElement {
                 </div>
                 <div class="draft-value" role="cell">${renderDraftOperation(operation, summary)}</div>
                 <span class="draft-actions" role="cell">
-                  ${(operation.op === 'create' && [
-                    'address_objects', 'port_objects', 'proto_objects', 'policy',
-                    'content_profiles.content_rules',
-                    'starttls_signatures', 'detection_signatures',
-                    'starttls_signatures.flow', 'detection_signatures.flow',
-                    ...Object.values(profileCreateCollections),
-                    'tls_ca',
-                  ].includes(operation.collection)) ||
-                    (operation.op === 'move' && (operation.collection === 'policy' ||
-                      operation.collection === 'content_profiles.content_rules' ||
-                      operation.collection.endsWith('_signatures.flow'))) ? html`
+                  ${editable ? html`
                     <button class="secondary" type="button"
                       ?disabled=${!this.structuralOperationTransactionsAvailable(operation)}
                       @click=${(event: MouseEvent) => this.openDraftStructuralOperation(
@@ -15112,12 +15110,12 @@ export class SmithproxyApp extends LitElement {
             const fieldId = pending ? `pending-interface-role-${rowIndex}` : `settings-interface-role-${liveIndex}`;
             return html`<div class="form-grid">
               <strong class="role-priority">Rule ${rowIndex + 1}</strong>
-              <label for="${fieldId}-description">Description</label>
+              <label data-setting=${pending ? nothing : `${base}.description`} for="${fieldId}-description">Description</label>
               <input id="${fieldId}-description" maxlength="128"
                 .value=${rule.description}
                 .readOnly=${pending || locked(`${base}.description`)}
                 placeholder="Optional administrator note" />
-              <label for="${fieldId}-match-type">Match type</label>
+              <label data-setting=${pending ? nothing : `${base}.match_type`} for="${fieldId}-match-type">Match type</label>
               <select id="${fieldId}-match-type"
                 .value=${rule.matchType}
                 ?disabled=${pending || locked(`${base}.match_type`)}>
@@ -15125,7 +15123,7 @@ export class SmithproxyApp extends LitElement {
                 <option value="if_name">Interface name</option>
                 <option value="if_address">Interface address</option>
               </select>
-              <label for="${fieldId}-match">Match</label>
+              <label data-setting=${pending ? nothing : `${base}.match`} for="${fieldId}-match">Match</label>
               <input id="${fieldId}-match" maxlength="128"
                 .value=${rule.match}
                 .readOnly=${pending || locked(`${base}.match`)}
