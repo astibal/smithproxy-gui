@@ -7597,7 +7597,18 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
   await expect(gui).not.toContainText('boot-token-value');
   await gui.getByRole('button', {name: 'Edit GUI startup settings'}).click();
   await expect(gui).toContainText('Smithproxy Core owns credential generation and rotation.');
-  await gui.getByLabel('Override the packaged frontend asset directory').check();
+  const assets = gui.getByLabel('Override the packaged frontend asset directory');
+  await assets.check();
+  await gui.getByLabel('Frontend asset root').fill('/srv/discard');
+  await assets.uncheck();
+  await gui.getByRole('button', {name: 'Cancel'}).click();
+  await gui.getByRole('button', {name: 'Edit GUI startup settings'}).click();
+  await assets.check();
+  await expect(gui.getByLabel('Frontend asset root')).toHaveValue('/usr/share/smithproxy-gui');
+  await gui.getByLabel('Backend port').clear();
+  await expect(gui.getByLabel('Backend port')).toHaveValue('');
+  await expect(gui.getByRole('button', {name: 'Publish GUI startup settings'})).toBeDisabled();
+  await gui.getByLabel('Backend port').fill('18082');
   await gui.getByLabel('Frontend asset root').fill('/srv/smithproxy-gui/assets');
   await gui.getByLabel('Require a trusted frontend gateway for browser access').uncheck();
   await expect(gui.getByText('Direct standalone browser authentication is used')).toBeVisible();
@@ -7633,6 +7644,10 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
   await gui.getByLabel('Current GUI API credential file')
     .fill('/run/credentials/gui.next-api-token');
   await gui.getByLabel('CLI broker Unix socket').fill('/run/smithproxy-cli-next.sock');
+  for (const toggle of [assets, gateway, gui.getByLabel('Enable authenticated Smithproxy management')]) {
+    await toggle.uncheck();
+    await toggle.check();
+  }
   await gui.getByRole('button', {name: 'Publish GUI startup settings'}).click();
   await expect.poll(() => published).toContain('"port":19082');
   expect(published).toContain('"bind_address":"0.0.0.0"');

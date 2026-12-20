@@ -1,17 +1,51 @@
 import {html, nothing, type TemplateResult} from 'lit';
 import {
   guiBootstrapConfigurationIssue,
+  type GuiBootstrapConfiguration,
   type GuiBootstrapConfigurationField,
   type GuiBootstrapConfigurationIssue,
   type GuiConfiguration,
 } from '../api/system-client';
 
-export type EditableGuiConfiguration = {
-  backend: NonNullable<GuiConfiguration['backend']>;
-  frontend: GuiConfiguration['frontend'];
-  smithproxy: GuiConfiguration['smithproxy'];
-  gateway: GuiConfiguration['gateway'];
+type OptionalSections = Pick<GuiBootstrapConfiguration, 'frontend' | 'smithproxy' | 'gateway'>;
+
+export type EditableGuiConfiguration = GuiBootstrapConfiguration & {
+  // Disabled sections stay in this edit only. The API serializes active sections by name.
+  disabled?: Partial<OptionalSections>;
 };
+
+export const guiSectionDefaults = {
+  frontend: {
+    assetRoot: '/usr/share/smithproxy-gui',
+  },
+  smithproxy: {
+    apiUrl: 'https://127.0.0.1:55555',
+    caCert: '/run/smithproxy-gui/api-ca.pem',
+    apiTokenFile: '/run/smithproxy/gui-api.key',
+    previousApiTokenFile: '/run/smithproxy/gui-api.previous.key',
+    credentialEnabled: true,
+    bootstrapFreshnessSeconds: 300,
+    rotationSeconds: 86400,
+    overlapSeconds: 3600,
+    cliSocket: '/run/smithproxy-cli.sock',
+  },
+  gateway: {
+    secretFile: '/run/smithproxy/gui-gateway.key',
+    previousSecretFile: '/run/smithproxy/gui-gateway.previous.key',
+    credentialEnabled: true,
+    bootstrapFreshnessSeconds: 300,
+    rotationSeconds: 86400,
+    overlapSeconds: 3600,
+  },
+};
+
+function toggleSection(draft: EditableGuiConfiguration, section: keyof OptionalSections, enabled: boolean) {
+  if (enabled) {
+    const restored = draft.disabled?.[section] ?? guiSectionDefaults[section];
+    return {...draft, [section]: restored};
+  }
+  return {...draft, disabled: {...draft.disabled, [section]: draft[section]}, [section]: undefined};
+}
 
 export interface GuiConfigurationViewModel {
   value: GuiConfiguration | undefined;
@@ -61,10 +95,10 @@ function renderEditor(
           <label><span>Backend port</span><input type="number" min="1" max="65535"
             aria-invalid=${validationIssue?.field === 'backend.port' ? 'true' : 'false'}
             aria-describedby=${validationIssue?.field === 'backend.port' ? 'gui-configuration-error' : nothing}
-            .value=${String(draft.backend.port)} @input=${(event: Event) => {
+            .value=${Number.isNaN(draft.backend.port) ? '' : String(draft.backend.port)} @input=${(event: Event) => {
               const input = event.currentTarget;
               if (input instanceof HTMLInputElement) {
-                model.updateDraft({...draft, backend: {...draft.backend, port: Number(input.value)}});
+                model.updateDraft({...draft, backend: {...draft.backend, port: input.valueAsNumber}});
               }
             }}></label>
           ${textField('backend.basePath', 'Public frontend base path', draft.backend.basePath, next => {
@@ -79,9 +113,7 @@ function renderEditor(
             @change=${(event: Event) => {
               const input = event.currentTarget;
               if (!(input instanceof HTMLInputElement)) return;
-              model.updateDraft({...draft, frontend: input.checked ? {
-                assetRoot: '/usr/share/smithproxy-gui',
-              } : undefined});
+              model.updateDraft(toggleSection(draft, 'frontend', input.checked));
             }}><span>Override the packaged frontend asset directory</span></label>
           ${draft.frontend ? textField(
             'frontend.assetRoot', 'Frontend asset root', draft.frontend.assetRoot,
@@ -97,17 +129,7 @@ function renderEditor(
             @change=${(event: Event) => {
               const input = event.currentTarget;
               if (!(input instanceof HTMLInputElement)) return;
-              model.updateDraft({...draft, smithproxy: input.checked ? {
-                apiUrl: 'https://127.0.0.1:55555',
-                caCert: '/run/smithproxy-gui/api-ca.pem',
-                apiTokenFile: '/run/smithproxy/gui-api.key',
-                previousApiTokenFile: '/run/smithproxy/gui-api.previous.key',
-                credentialEnabled: true,
-                bootstrapFreshnessSeconds: 300,
-                rotationSeconds: 86400,
-                overlapSeconds: 3600,
-                cliSocket: '/run/smithproxy-cli.sock',
-              } : undefined});
+              model.updateDraft(toggleSection(draft, 'smithproxy', input.checked));
             }}><span>Enable authenticated Smithproxy management and configuration access</span></label>
           ${draft.smithproxy ? html`
             <label class="gui-config-toggle"><input type="checkbox"
@@ -168,14 +190,7 @@ function renderEditor(
             @change=${(event: Event) => {
               const input = event.currentTarget;
               if (!(input instanceof HTMLInputElement)) return;
-              model.updateDraft({...draft, gateway: input.checked ? {
-                secretFile: '/run/smithproxy/gui-gateway.key',
-                previousSecretFile: '/run/smithproxy/gui-gateway.previous.key',
-                credentialEnabled: true,
-                bootstrapFreshnessSeconds: 300,
-                rotationSeconds: 86400,
-                overlapSeconds: 3600,
-              } : undefined});
+              model.updateDraft(toggleSection(draft, 'gateway', input.checked));
             }}><span>Require a trusted frontend gateway for browser access</span></label>
           ${draft.gateway ? html`
             <label class="gui-config-toggle"><input type="checkbox"
@@ -330,9 +345,9 @@ export function renderGuiConfigurationCard(model: GuiConfigurationViewModel) {
     <label><span>${label}</span><input type="number" min="1" max="31536000"
       aria-invalid=${validationIssue?.field === field ? 'true' : 'false'}
       aria-describedby=${validationIssue?.field === field ? 'gui-configuration-error' : nothing}
-      .value=${String(current)} @input=${(event: Event) => {
+      .value=${Number.isNaN(current) ? '' : String(current)} @input=${(event: Event) => {
         const input = event.currentTarget;
-        if (input instanceof HTMLInputElement) update(Number(input.value));
+        if (input instanceof HTMLInputElement) update(input.valueAsNumber);
       }}></label>`;
 
   return html`<article class="domain-card job-card" data-system-section="gui-service">

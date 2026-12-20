@@ -122,6 +122,7 @@ import {
 import {renderSidebarNavigation, type ExpandableNavigationItem} from './views/sidebar-navigation';
 import {renderApplicationHeader, renderStatusBar} from './views/application-chrome';
 import {
+  guiSectionDefaults,
   renderGuiConfigurationCard as renderGuiConfigurationCardView,
   type EditableGuiConfiguration,
 } from './views/gui-configuration-view';
@@ -1853,17 +1854,7 @@ export class SmithproxyApp extends LitElement {
         bindAddress: '127.0.0.1', port: 18082, basePath: '/smithproxy-gui',
       },
       frontend: current?.frontend ? {...current.frontend} : undefined,
-      smithproxy: current ? (current.smithproxy ? {...current.smithproxy} : undefined) : {
-        apiUrl: 'https://127.0.0.1:55555',
-        caCert: '/run/smithproxy-gui/api-ca.pem',
-        apiTokenFile: '/run/smithproxy/gui-api.key',
-        previousApiTokenFile: '/run/smithproxy/gui-api.previous.key',
-        credentialEnabled: true,
-        bootstrapFreshnessSeconds: 300,
-        rotationSeconds: 86400,
-        overlapSeconds: 3600,
-        cliSocket: '/run/smithproxy-cli.sock',
-      },
+      smithproxy: current ? current.smithproxy : guiSectionDefaults.smithproxy,
       gateway: current?.gateway ? {...current.gateway} : undefined,
     };
     this.guiConfigurationError = undefined;
@@ -1995,6 +1986,8 @@ export class SmithproxyApp extends LitElement {
       if (!this.configurationAccessIsCurrent(accessEpoch)) return;
       published = true;
       this.guiConfigurationDraft = undefined;
+      // The previous snapshot is obsolete even if confirmation fails.
+      this.guiConfiguration = undefined;
       const [confirmed] = await Promise.all([
         this.systemClient.guiConfiguration(),
         this.loadArchiveInventory(),
