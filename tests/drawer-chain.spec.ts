@@ -1845,14 +1845,11 @@ test('creates and reorders interface-role rules through structural drafts', asyn
   };
   await mockSystemApi(page, state, true);
   await page.goto('/');
-  await page.getByRole('button', {name: 'System', exact: true}).click();
-  await page.getByRole('button', {name: 'System settings', exact: true}).click();
-  const trafficCard = page.getByRole('article').filter({
-    has: page.getByRole('heading', {name: 'Traffic admission'}),
-  });
-  await trafficCard.getByRole('button', {name: 'Open traffic settings'}).click();
-
+  await page.getByRole('button', {name: 'Network', exact: true}).click();
+  await page.getByRole('button', {name: 'Interfaces', exact: true}).click();
+  await page.getByRole('button', {name: 'New role rule'}).click();
   const editor = page.getByRole('dialog', {name: 'Edit System settings'});
+  await expect(editor.getByLabel('Match', {exact: true}).last()).toBeInViewport({ratio: 0.99});
   await editor.getByLabel('Description').last().fill('DMZ link');
   await editor.getByLabel('Match type').last().selectOption('if_name');
   await editor.getByLabel('Match', {exact: true}).last().fill('dmz0');
@@ -1865,6 +1862,10 @@ test('creates and reorders interface-role rules through structural drafts', asyn
     op: 'create', collection: 'settings.interfaces', position: {last: true},
     fields: {description: 'DMZ link', match_type: 'if_name', match: 'dmz0', role: 'DMZ'},
   });
+  await expect(editor.getByLabel('New assigned role')).toHaveValue('');
+  await expect(editor.getByText('Unsaved changes', {exact: true})).toHaveCount(0);
+  await expect(editor.getByLabel('Match', {exact: true}).last()).toHaveValue('');
+  await expect(editor.getByLabel('Description').last()).toHaveValue('');
   await expect(editor.getByText('Pending create')).toBeVisible();
   await editor.getByRole('button', {name: 'Move DMZ role up'}).click();
 
@@ -1879,6 +1880,26 @@ test('creates and reorders interface-role rules through structural drafts', asyn
   await expect(roles.first()).not.toBeEditable();
   await expect(roles.last()).toHaveValue('Inside');
   await expect(roles.last()).toBeEditable();
+});
+
+test('keeps unsaved settings protected when adding an interface-role rule', async ({page}) => {
+  await mockSystemApi(page, {
+    smithproxy: 'ready', commitReady: true, structuralCollections: ['settings.interfaces'],
+  }, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Network', exact: true}).click();
+  await page.getByRole('button', {name: 'Interfaces', exact: true}).click();
+  await page.getByRole('button', {name: 'New role rule'}).click();
+  const editor = page.getByRole('dialog', {name: 'Edit System settings'});
+  await editor.getByLabel('New assigned role').fill('DMZ');
+  await editor.getByLabel('Description').first().fill('Edited LAN');
+  await editor.getByLabel('Match', {exact: true}).last().fill('dmz0');
+  await editor.getByRole('button', {name: 'Add interface role'}).click();
+  await expect(editor.getByLabel('New assigned role')).toHaveValue('');
+  await expect(editor.getByLabel('Description').first()).toHaveValue('Edited LAN');
+  await expect(editor.getByRole('button', {name: 'Add interface role'})).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(editor.getByRole('button', {name: 'Keep editing'})).toBeVisible();
 });
 
 test('requires confirmation before deleting an interface-role rule', async ({page}) => {
@@ -11021,6 +11042,7 @@ test('previews ordered draft interface roles separately from observed assignment
   expect(await rules.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0);
   await expect(rules.getByText('External')).toBeVisible();
   await expect(page.getByText('Draft preview', {exact: true})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'New role rule'})).toHaveCount(0);
   const pending = rules.getByRole('button', {name: 'View rule 1 for DMZ'});
   await pending.click();
   const editor = page.getByRole('dialog', {name: 'Edit System settings'});

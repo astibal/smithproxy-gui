@@ -4778,6 +4778,10 @@ export class SmithproxyApp extends LitElement {
     );
   }
 
+  // Keep the discard confirmation for an unfinished role without treating a
+  // successful Add as a save of unrelated settings in the same drawer.
+  private roleOnlyEdit: WeakRef<HTMLElement> | undefined;
+
   private markDrawerDirty(entry: DrawerEntry, event: Event): void {
     if (!this.drawerEditing(entry)) return;
     const target = event.target;
@@ -4790,6 +4794,10 @@ export class SmithproxyApp extends LitElement {
       return;
     }
     const key = this.drawerKey(entry);
+    if (entry.kind === 'settings') {
+      const form = target.closest<HTMLElement>('[data-new-role]');
+      if (!form || !this.dirtyDrawerKeys.has(key)) this.roleOnlyEdit = form ? new WeakRef(form) : undefined;
+    }
     if (this.draftRemovalArmedKey === key) this.draftRemovalArmedKey = undefined;
     if (this.structuralDeleteArmedKey === key) this.structuralDeleteArmedKey = undefined;
     if (!this.dirtyDrawerKeys.has(key)) {
@@ -7802,6 +7810,7 @@ export class SmithproxyApp extends LitElement {
   }
 
   private markSettingsListDirty(): void {
+    this.roleOnlyEdit = undefined;
     const key = this.drawerKey({kind: 'settings', id: 'settings'});
     if (!this.dirtyDrawerKeys.has(key)) {
       this.dirtyDrawerKeys = new Set(this.dirtyDrawerKeys).add(key);
@@ -8208,21 +8217,24 @@ export class SmithproxyApp extends LitElement {
     return this.draftOrderedRows(liveRoles, operations).filter(row => !deletedIds.has(row.id));
   }
 
-  private async createInterfaceRole(): Promise<void> {
+  private async createInterfaceRole(button: HTMLButtonElement): Promise<void> {
     if (!this.draftClient || !this.collectionTransactionsAvailable('settings.interfaces') ||
         this.draftSaving || this.draftCommitting) return;
-    const value = (field: string) => this.renderRoot.querySelector<HTMLInputElement>(
+    const input = (field: string) => this.renderRoot.querySelector<HTMLInputElement>(
       `#settings-new-interface-role-${field}`,
-    )?.value.trim();
-    const description = value('description');
-    const match = value('match');
-    const role = value('role');
-    const matchType = this.renderRoot.querySelector<HTMLSelectElement>(
-      '#settings-new-interface-role-match-type',
-    )?.value;
-    const values = [description ?? '', match ?? '', role ?? ''];
-    if (description === undefined || matchType === undefined || match === undefined ||
-        role === undefined || !['if_name', 'if_address'].includes(matchType) || !match || !role ||
+    );
+    const note = input('description');
+    const selector = input('match');
+    const assignment = input('role');
+    const type = this.renderRoot.querySelector<HTMLSelectElement>('#settings-new-interface-role-match-type');
+    if (!note || !selector || !assignment || !type) return;
+
+    const description = note.value.trim();
+    const match = selector.value.trim();
+    const role = assignment.value.trim();
+    const matchType = type.value;
+    const values = [description, match, role];
+    if (!['if_name', 'if_address'].includes(matchType) || !match || !role ||
         values.some(item => item.length > 128 || /[\u0000-\u001f\u007f]/u.test(item))) {
       this.draftError = 'A role requires a selector type, match value, and bounded role name.';
       return;
@@ -8238,6 +8250,20 @@ export class SmithproxyApp extends LitElement {
         fields: {description, match_type: matchType, match, role},
       });
       if (!this.draftAccessIsCurrent(accessEpoch)) return;
+      // Preserve any edits made while the server was staging this rule.
+      const unchanged = type.value === matchType && note.value.trim() === description &&
+        selector.value.trim() === match && assignment.value.trim() === role;
+      if (unchanged) {
+        note.value = '';
+        selector.value = '';
+        assignment.value = '';
+        if (note.isConnected && this.roleOnlyEdit?.deref()?.contains(note)) {
+          const dirty = new Set(this.dirtyDrawerKeys);
+          dirty.delete(this.drawerKey({kind: 'settings', id: 'settings'}));
+          this.dirtyDrawerKeys = dirty;
+          this.roleOnlyEdit = undefined;
+        }
+      }
       this.applyDraft(draft);
       await this.loadDraftPreflight();
     } catch (error) {
@@ -8245,7 +8271,12 @@ export class SmithproxyApp extends LitElement {
       this.draftError = error instanceof Error ? error.message : 'The interface role could not be staged.';
       await this.loadDraft();
     } finally {
-      if (accessEpoch === this.configurationAccessEpoch) this.draftSaving = false;
+      if (accessEpoch === this.configurationAccessEpoch) {
+        this.draftSaving = false;
+        await this.updateComplete;
+        // A disabled submit button loses keyboard focus while the request is in flight.
+        if (button.isConnected && document.activeElement === document.body) button.focus();
+      }
     }
   }
 
@@ -11391,6 +11422,12 @@ export class SmithproxyApp extends LitElement {
             )}>
             Edit role rules
           </button>
+          ${settingsAvailable && this.collectionTransactionsAvailable('settings.interfaces') ? html`
+            <button type="button" class="secondary"
+              @click=${(event: MouseEvent) => this.openSystemDrawer(
+                'settings', event.currentTarget as HTMLElement, 'interfaces', 'new-interface-role',
+              )}>New role rule</button>
+          ` : nothing}
         </div>
         <div class="table network-config-table role-rules" tabindex="0">
           <table class="listener-table" aria-label="Configured interface roles">
@@ -15057,7 +15094,8 @@ export class SmithproxyApp extends LitElement {
               </span>
             </div>`;
           }) : html`<div class="metrics-message">No interface role rules are configured.</div>`}
-          ${interfaceRoleStructural ? html`<div class="form-grid section">
+          ${interfaceRoleStructural ? html`<div class="form-grid section" data-new-role>
+            <strong class="role-priority">New role rule</strong>
             <label for="settings-new-interface-role-description">Description</label>
             <input id="settings-new-interface-role-description" maxlength="128"
               placeholder="Optional administrator note" />
@@ -15066,14 +15104,14 @@ export class SmithproxyApp extends LitElement {
               <option value="if_name">Interface name</option>
               <option value="if_address">Interface address</option>
             </select>
-            <label for="settings-new-interface-role-match">Match</label>
+            <label data-setting="new-interface-role" for="settings-new-interface-role-match">Match</label>
             <input id="settings-new-interface-role-match" maxlength="128"
               placeholder="Exact name, address, or CIDR" />
             <label for="settings-new-interface-role-role">New assigned role</label>
             <input id="settings-new-interface-role-role" maxlength="128" required placeholder="Required role" />
             <span></span><span><button class="secondary" type="button"
               ?disabled=${this.draftSaving || this.draftCommitting}
-              @click=${() => this.createInterfaceRole()}>Add interface role</button></span>
+              @click=${(event: MouseEvent) => this.createInterfaceRole(event.currentTarget as HTMLButtonElement)}>Add interface role</button></span>
           </div>` : html`<div class="privacy-note section">
             The connected Smithproxy version does not advertise structural interface-role changes.
           </div>`}
