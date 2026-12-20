@@ -123,6 +123,7 @@ type MockState = {
   interfaceSynchronizationErrors?: number;
   now?: number;
   collectorLastSuccessAgeMs?: number;
+  emptySessions?: boolean;
   configFetches?: number;
   configFailuresRemaining?: number;
   configSnapshotDelayMs?: number;
@@ -428,7 +429,7 @@ async function mockSystemApi(
       checked_at_unix_ms: sampledAt,
       last_success_at_unix_ms: collectorLastSuccess(sampledAt),
       closed_retention_seconds: 300,
-      entries: [
+      entries: state.emptySessions ? [] : [
         {id: 'session-1', source_address: '192.0.2.10', source_port: '51342',
          destination_address: '198.51.100.20', destination_port: '443', protocol: 'tls', policy: 'Policy 1',
          sift_classifications: ['HTTPS'], lored_classifications: ['Web browsing'], lored_status: 'classified',
@@ -6492,6 +6493,32 @@ test('narrows observed connections from a transport summary without losing local
     await expect(transport).toHaveValue('');
     await expect(table.locator('tbody tr')).toHaveCount(2);
   }
+});
+
+test('keeps session details during an outage and forgets a removed connection', async ({page}) => {
+  const state: MockState = {smithproxy: 'ready'};
+  await mockSystemApi(page, state, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Monitoring', exact: true}).click();
+  await page.getByRole('button', {name: 'Sessions', exact: true}).click();
+  const refresh = () => page.evaluate(() => window.dispatchEvent(new Event('online')));
+  const table = page.getByRole('table', {name: 'Observed proxy sessions'});
+  const inspect = table.getByRole('button', {name: /^Inspect session 192/});
+  await inspect.click();
+
+  state.smithproxy = 'unreachable';
+  await refresh();
+  await expect(table.getByText('Last active', {exact: true})).toBeVisible();
+  await expect(table).toContainText('Last seen');
+  await expect(table.getByRole('group', {name: 'Session details'})).toBeVisible();
+
+  state.smithproxy = 'ready';
+  state.emptySessions = true;
+  await refresh();
+  await expect(table.getByText('192.0.2.10:51342')).toHaveCount(0);
+  state.emptySessions = false;
+  await refresh();
+  await expect(inspect).toHaveAttribute('aria-expanded', 'false');
 });
 
 test('sorts session totals and keeps the inspected connection across reordering', async ({page}) => {

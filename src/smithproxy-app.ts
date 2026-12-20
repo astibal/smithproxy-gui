@@ -881,6 +881,11 @@ export class SmithproxyApp extends LitElement {
       }
       if (liveSessions.status === 'fulfilled') {
         this.liveSessions = liveSessions.value;
+        const {state, entries} = liveSessions.value;
+        if (state === 'ready' && this.inspectedSessionId) {
+          const stillListed = entries.some(entry => entry.id === this.inspectedSessionId);
+          if (!stillListed) this.inspectedSessionId = undefined;
+        }
       } else {
         this.liveSessions = {
           ...this.liveSessions,
@@ -1022,6 +1027,7 @@ export class SmithproxyApp extends LitElement {
     if (!this.sessionActivityAvailable) {
       this.sessionActivity = {...initialSessionActivity, state: 'unavailable',
         detail: 'Session activity is not available for this management session.'};
+      this.inspectedSessionId = undefined;
       this.liveSessions = {...initialLiveSessions, state: 'unavailable',
         detail: 'Live sessions are not available for this management session.'};
     }
@@ -11791,7 +11797,10 @@ export class SmithproxyApp extends LitElement {
     return minutes < 60 ? `${minutes}m ${remainder}s` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
   }
 
-  private sessionAgeLabel(entry: LiveSessionSnapshot['entries'][number]): string {
+  private sessionAgeLabel(entry: LiveSessionSnapshot['entries'][number], current: boolean): string {
+    if (entry.active && !current) {
+      return `Last seen ${this.durationLabel(Date.now() - entry.lastSeenAtUnixMs)} ago`;
+    }
     if (entry.active) {
       return `Active ${this.durationLabel(Date.now() - entry.firstSeenAtUnixMs)}`;
     }
@@ -12437,6 +12446,7 @@ export class SmithproxyApp extends LitElement {
     const livePresentation = this.collectorPresentation(
       live.state, live.lastSuccessAtUnixMs, 10_000,
     );
+    const activeLabel = livePresentation.current ? 'Active' : 'Last active';
     const query = this.sessionListQuery.trim().toLocaleLowerCase();
     const visibleSessions = live.entries.filter(entry => {
       if (this.sessionTransport && entry.protocol !== this.sessionTransport) return false;
@@ -12463,7 +12473,7 @@ export class SmithproxyApp extends LitElement {
       <div class="runtime-heading">
         <div>
           <h3>Observed connections</h3>
-          <p>${(live.entries.length - closed).toLocaleString()} active · ${closed.toLocaleString()} recently closed · ${retention}</p>
+          <p>${(live.entries.length - closed).toLocaleString()} ${livePresentation.current ? 'active' : 'active at last check'} · ${closed.toLocaleString()} recently closed · ${retention}</p>
         </div>
         <span class="runtime-state ${livePresentation.tone}" aria-label="Observed connections status">
           ● ${livePresentation.label}
@@ -12521,6 +12531,8 @@ export class SmithproxyApp extends LitElement {
           <tbody>
             ${visibleSessions.map(entry => {
               const inspected = this.inspectedSessionId === entry.id;
+              const activeNow = entry.active && livePresentation.current;
+              const stateLabel = entry.active ? activeLabel : 'Closed';
               const classifications = [...entry.siftClassifications, ...entry.loredClassifications];
               const sourceEndpoint = this.sessionEndpointLabel(entry.sourceAddress, entry.sourcePort);
               const destinationEndpoint = this.sessionEndpointLabel(
@@ -12528,7 +12540,7 @@ export class SmithproxyApp extends LitElement {
               );
               return html`
               <tr class=${entry.active ? '' : 'muted'}>
-                <td><span class="system-state ${entry.active ? 'success' : ''}">${entry.active ? 'Active' : 'Closed'}</span></td>
+                <td><span class="system-state ${activeNow ? 'success' : ''}">${stateLabel}</span></td>
                 <td data-label="Source"><code>${sourceEndpoint}</code></td>
                 <td data-label="Destination"><code>${destinationEndpoint}</code></td>
                 <td data-label="Protocol">${entry.protocol}</td>
@@ -12541,7 +12553,7 @@ export class SmithproxyApp extends LitElement {
                 <td data-label="Seen" title=${entry.active
                   ? `First observed ${this.timeLabel(entry.firstSeenAtUnixMs)} · Last observed ${this.timeLabel(entry.lastSeenAtUnixMs)}`
                   : `First observed ${this.timeLabel(entry.firstSeenAtUnixMs)} · Closed ${this.timeLabel(entry.closedAtUnixMs)}`}>
-                  ${this.sessionAgeLabel(entry)}
+                  ${this.sessionAgeLabel(entry, livePresentation.current)}
                 </td>
                 <td><button class="session-inspect" type="button" aria-expanded=${inspected}
                   aria-label=${`${inspected ? 'Hide' : 'Inspect'} session ${sourceEndpoint} to ${destinationEndpoint}`}
