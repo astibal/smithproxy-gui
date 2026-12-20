@@ -9573,6 +9573,26 @@ test('projects pending listener settings into Network and opens their real edito
   await expect(editor.getByLabel('Require SOCKS authentication')).toHaveValue('true');
 });
 
+for (const [condition, options, expected] of [
+  ['delayed sample', {collectorLastSuccessAgeMs: 200_000}, 'Interface data delayed'],
+  ['invalid snapshot', {interfaceSnapshotValid: false}, 'Invalid interface snapshot'],
+  ['sync error', {interfaceSynchronizationErrors: 1}, 'Interface synchronization errors'],
+  ['unmatched name', {initialDraftChanges: [{path: 'networking.interfaces', value: ['missing0']}]}, 'No current interface matches'],
+] satisfies Array<[string, Partial<MockState>, string]>) {
+  test(`distinguishes Networkd topology results for ${condition}`, async ({page}) => {
+    await mockSystemApi(page, {smithproxy: 'ready', ...options}, true);
+    await page.goto('/');
+    await page.getByRole('button', {name: 'Network', exact: true}).click();
+    await page.getByRole('button', {name: 'Interception', exact: true}).click();
+    const summary = page.getByRole('region', {name: 'Network interception'});
+    const match = summary.getByRole('row', {name: /Current interface match/});
+    await expect(match.getByRole('cell')).toHaveText(expected);
+    await page.setViewportSize({width: 320, height: 800});
+    expect(await summary.evaluate(node => node.getBoundingClientRect().right <= innerWidth)).toBe(true);
+    await expect(match.getByRole('cell')).toBeInViewport({ratio: 0.99});
+  });
+}
+
 test('edits the complete Networkd configuration through one controlled draft', async ({page}) => {
   const state: MockState = {
     smithproxy: 'ready', commitReady: true, draftMutationBatches: [],
@@ -9583,6 +9603,7 @@ test('edits the complete Networkd configuration through one controlled draft', a
   await page.getByRole('button', {name: 'Interception', exact: true}).click();
 
   const summary = page.getByRole('region', {name: 'Network interception'});
+  await expect(summary.getByRole('row', {name: /Interface scope/})).toContainText('Internal routes (−)');
   await expect(summary).toContainText('smithproxy_networkd');
   await expect(summary.getByRole('row', {name: /Plain TCP ports/u})).toContainText('All');
   await expect(summary.getByRole('row', {name: /^TLS ports/u})).toContainText('443');

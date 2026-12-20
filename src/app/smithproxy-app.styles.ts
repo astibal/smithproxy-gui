@@ -682,6 +682,8 @@ export const smithproxyAppStyles = css`
   .job-progress progress { width: 100%; accent-color: var(--app-brand); }
 
   .table { overflow: hidden; border: 1px solid var(--app-border); border-radius: 4px; background: var(--app-surface); }
+  .interception-panel { min-width: 0; overflow-wrap: anywhere; }
+  .interception-panel .listener-table :is(th, td) { white-space: normal; }
   .network-config-table { margin-top: 12px; overflow-x: auto; }
   .row { display: grid; grid-template-columns: minmax(130px, 1.2fr) minmax(130px, 1fr) minmax(110px, 1fr) 90px 80px; gap: 16px; align-items: center; width: 100%; padding: 12px 14px; border: 0; border-bottom: 1px solid var(--app-border); background: transparent; text-align: left; cursor: pointer; }
   .row:last-child { border-bottom: 0; }

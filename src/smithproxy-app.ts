@@ -170,6 +170,12 @@ type ObjectUsageFilter = 'all' | 'used' | 'unused';
 type SettingsResolutionList = 'nameservers' | 'udp-quick-ports';
 type NetworkingList = 'interfaces' | 'tcp-ports' | 'tls-ports' | 'udp-ports' |
   'dtls-ports' | 'drop-udp-ports' | 'redirect-exempt-uids' | 'tenant-ranges';
+const interfaceSelectors = [
+  ['-', 'Internal routes (−)'],
+  ['+', 'Default routes (+)'],
+  ['*', 'All addressed (*)'],
+] as const;
+
 const newRuleActions = {settings: 'Add interface role', networking: 'Add bypass rule'} as const;
 type RuleEditor = keyof typeof newRuleActions;
 
@@ -11210,7 +11216,7 @@ export class SmithproxyApp extends LitElement {
   private renderNetworkInterception() {
     const networking = this.snapshot?.state === 'ready' ? this.snapshot.networking : null;
     if (!networking) {
-      return html`<section class="monitor-panel" aria-label="Network interception">
+      return html`<section class="monitor-panel interception-panel" aria-label="Network interception">
         <div class="runtime-heading"><div><h3>Network interception</h3>
           <p>Native smithproxy-networkd configuration</p></div>
           <span class="runtime-state warning">● Not configured</span></div>
@@ -11248,11 +11254,11 @@ export class SmithproxyApp extends LitElement {
     const enabledProtocols = [tcpAll ? 'All TCP' : portCount(tcpPorts, 'TCP'),
       udpAll ? 'All UDP' : portCount(udpPorts, 'UDP'),
       scalar('ipv6_udp', networking.ipv6Udp) ? 'IPv6 UDP' : 'IPv4 UDP only'];
-    const resolvedInterfaces = this.resolveNetworkingInterfaces(interfaces);
+    const scope = interfaces.length === 1 ? interfaceSelectors.find(([key]) => key === interfaces[0])?.[1] : undefined;
     const manageRouting = scalar('manage_routing', networking.manageRouting);
     const manageSysctls = scalar('manage_sysctls', networking.manageSysctls);
     const bypassRows = preview ? this.networkingBypassRows() : this.draftOrderedRows(networking.bypass, []);
-    return html`<section class="monitor-panel" aria-label="Network interception">
+    return html`<section class="monitor-panel interception-panel" aria-label="Network interception">
       <div class="runtime-heading interception-heading">
         <div><h3>Network interception</h3>
           ${pending ? html`<span class="pending-badge" role="status">${preview ? 'Draft preview' : 'Current configuration'}</span>` : nothing}
@@ -11271,10 +11277,8 @@ export class SmithproxyApp extends LitElement {
       <div class="table network-config-table" tabindex="0"><table class="listener-table">
         <tbody>
           <tr><th>Firewall table</th><td><code>${scalar('table', networking.table)}</code> · ${scalar('placement', networking.placement)} existing rules</td></tr>
-          <tr><th>Interface scope</th><td>${displayList(interfaces)}</td></tr>
-          <tr><th>Current interface match</th><td>${resolvedInterfaces.length > 0
-            ? resolvedInterfaces.join(', ') : this.interfaces.state === 'ready'
-              ? 'No current interface matches' : 'Topology unavailable'}</td></tr>
+          <tr><th>Interface scope</th><td>${scope ?? displayList(interfaces)}</td></tr>
+          <tr><th>Current interface match</th><td>${this.interfaceMatchLabel(interfaces)}</td></tr>
           <tr><th>Interception</th><td>${enabledProtocols.join(' · ')}</td></tr>
           <tr><th>Redirect ports</th><td>TCP ${scalar('redirect_tcp_port', networking.redirectTcpPort)} ·
             TLS ${scalar('redirect_tls_port', networking.redirectTlsPort)} ·
@@ -11342,9 +11346,23 @@ export class SmithproxyApp extends LitElement {
     </section>`;
   }
 
+  private interfaceMatchLabel(selectors: readonly string[]): string {
+    if (!selectors.length) return 'No interfaces selected';
+    const sample = this.interfaces;
+    if (!this.interfaceMonitoringAvailable || sample.lastSuccessAtUnixMs === null) return 'Topology unavailable';
+    if (!sample.snapshotValid) return 'Invalid interface snapshot';
+    if (sample.synchronizationErrors > 0) return 'Interface synchronization errors';
+
+    const presentation = this.collectorPresentation(sample.state, sample.lastSuccessAtUnixMs, 30_000);
+    if (!presentation.reportedReady) return 'Topology unavailable';
+    if (!presentation.current) return 'Interface data delayed';
+
+    const names = this.resolveNetworkingInterfaces(selectors);
+    return names.length ? names.join(', ') : 'No current interface matches';
+  }
+
   /** Resolves Networkd topology selectors against the current API-backed interface inventory. */
   private resolveNetworkingInterfaces(selectors: ReadonlyArray<string>): ReadonlyArray<string> {
-    if (this.interfaces.state !== 'ready') return [];
     const loopbackFlag = 0x8;
     const candidates = this.interfaces.inventory.filter(item => {
       const loopback = (item.flags & loopbackFlag) !== 0;
@@ -14877,15 +14895,11 @@ export class SmithproxyApp extends LitElement {
           <div>${this.renderNetworkingList('interfaces', 'Interface selectors',
             list('interfaces', networking.interfaces, 'string'), locked('interfaces'))}
             <span class="inline-actions section">
-              <button class="secondary" type="button" data-edit-control="true"
-                ?disabled=${locked('interfaces')}
-                @click=${() => chooseInterfaceSelector('-')}>Internal routes (−)</button>
-              <button class="secondary" type="button" data-edit-control="true"
-                ?disabled=${locked('interfaces')}
-                @click=${() => chooseInterfaceSelector('+')}>Default routes (+)</button>
-              <button class="secondary" type="button" data-edit-control="true"
-                ?disabled=${locked('interfaces')}
-                @click=${() => chooseInterfaceSelector('*')}>All addressed (*)</button>
+              ${interfaceSelectors.map(([selector, label]) => html`
+                <button class="secondary" type="button" data-edit-control="true"
+                  ?disabled=${locked('interfaces')}
+                  @click=${() => chooseInterfaceSelector(selector)}>${label}</button>
+              `)}
             </span>
             <small class="muted">A topology selector stands alone. Otherwise add each explicit interface separately.
               An empty list is valid only when TPROXY admission is disabled in the same configuration.</small>
