@@ -145,7 +145,7 @@ import {renderBackup, renderManagedResources, renderRunningConfiguration, type A
 import {renderInterfaceInventory} from './views/interface-inventory';
 import {defaultNeighborFilters, renderNeighbors} from './views/neighbors';
 import {renderListenerMetrics} from './views/listener-metrics';
-import {listenerSettings} from './views/listener-settings';
+import {renderNetworkListeners} from './views/network-listeners';
 import {renderSystemSettingsView} from './views/system-settings-view';
 import {
   renderCapturePostureView,
@@ -11321,78 +11321,12 @@ export class SmithproxyApp extends LitElement {
   }
 
   private renderNetworkConfiguration() {
-    const settings = this.snapshot?.state === 'ready' ? this.snapshot.settings : null;
-    if (!settings) {
-      return html`
-        <section class="monitor-panel" aria-label="Configured network listeners">
-          <div class="runtime-heading">
-            <div><h3>Configured listeners</h3><p>Ports, workers, and ingress acceptance</p></div>
-            <span class="runtime-state warning">● Unavailable</span>
-          </div>
-          <div class="metrics-message" role="status">
-            Listener configuration requires authenticated configuration API access.
-          </div>
-        </section>`;
-    }
-    const scalar = <T extends ConfigScalar>(path: string, fallback: T) =>
-      this.presentedValue(`settings.${path}`, fallback);
-    const listeners = Object.values(listenerSettings(settings, scalar));
-    const ingress = (name: string, path: string, live: boolean, security: string, changed = false) => {
-      const enabled = scalar(path, live);
-      return {name, enabled, security, pending: enabled !== live || changed};
-    };
-    const localProtection = scalar(
-      'extended_local_destination_protection', settings.extendedLocalDestinationProtection,
-    );
-    const socksAuth = scalar('socks.proxy_authorization', settings.auxiliary.socksProxyAuthorization);
-    const connectAuth = scalar('http_connect.proxy_authorization', settings.auxiliary.httpConnectProxyAuthorization);
-    const loopback = scalar('http_api.loopback_only', settings.httpApi.loopbackOnly);
-    const modes = [
-      ingress('TPROXY', 'accept_tproxy', settings.acceptTproxy,
-        localProtection ? 'Local destinations protected' : 'Local destinations allowed',
-        localProtection !== settings.extendedLocalDestinationProtection),
-      ingress('REDIRECT', 'accept_redirect', settings.acceptRedirect, 'Transparent interception'),
-      ingress('SOCKS', 'accept_socks', settings.acceptSocks,
-        socksAuth ? 'Authentication required' : 'Anonymous access',
-        socksAuth !== settings.auxiliary.socksProxyAuthorization),
-      ingress('HTTP CONNECT', 'accept_http_connect', settings.acceptHttpConnect,
-        connectAuth ? 'Authentication required' : 'Anonymous access',
-        connectAuth !== settings.auxiliary.httpConnectProxyAuthorization),
-      ingress('Management API', 'accept_api', settings.acceptApi,
-        loopback ? 'Loopback only' : 'Remote access allowed', loopback !== settings.httpApi.loopbackOnly),
-    ];
-    const pending = this.renderPendingBadge('settings', 'settings');
-    return html`
-      <section class="monitor-panel" aria-label="Configured network listeners">
-        <div class="runtime-heading">
-          <h3>Configured listeners</h3>
-          <div class="preflight-actions">
-            <button class="secondary" type="button"
-              @click=${(event: MouseEvent) => this.openSystemDrawer(
-                'settings', event.currentTarget as HTMLElement, 'listeners',
-              )}>Edit listener configuration</button>
-          </div>
-        </div>
-        <div class="table network-config-table" tabindex="0">
-          <table class="listener-table" aria-label="Configured listener ports and workers">
-            <thead><tr><th>Listener</th><th>Port</th><th>Workers</th></tr></thead>
-            <tbody>${listeners.map(listener => html`<tr>
-              <td class="listener-name">${listener.name} ${listener.pending ? pending : nothing}</td>
-              <td>${listener.port}</td><td>${listener.workers}</td>
-            </tr>`)}</tbody>
-          </table>
-        </div>
-        <div class="table network-config-table" tabindex="0">
-          <table class="listener-table" aria-label="Configured ingress modes">
-            <thead><tr><th>Ingress mode</th><th>State</th><th>Security posture</th></tr></thead>
-            <tbody>${modes.map(mode => html`<tr>
-              <td class="listener-name">${mode.name} ${mode.pending ? pending : nothing}</td>
-              <td><span class="status ${mode.enabled ? '' : 'disabled'}">${mode.enabled ? 'Enabled' : 'Disabled'}</span></td>
-              <td>${mode.security}</td>
-            </tr>`)}</tbody>
-          </table>
-        </div>
-      </section>`;
+    return renderNetworkListeners({
+      settings: this.snapshot?.state === 'ready' ? this.snapshot.settings : null,
+      scalar: (path, fallback) => this.presentedValue(`settings.${path}`, fallback),
+      pending: this.renderPendingBadge('settings', 'settings'),
+      edit: anchor => this.openSystemDrawer('settings', anchor, 'listeners'),
+    });
   }
 
   /** Presents the effective networkd ownership, interception, and routing posture. */
