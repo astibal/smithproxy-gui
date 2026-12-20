@@ -8145,6 +8145,27 @@ export class SmithproxyApp extends LitElement {
     return changes;
   }
 
+  /** Share the draft values between the rule preview and editor, keeping observed roles separate. */
+  private interfaceRoleValues(row: DraftOrderedRow<InterfaceRoleRule>) {
+    if (row.kind === 'create') {
+      const fields = row.operation.fields;
+      return {
+        description: String(fields['description'] ?? ''),
+        matchType: String(fields['match_type'] ?? ''),
+        match: String(fields['match'] ?? ''),
+        role: String(fields['role'] ?? ''),
+      };
+    }
+
+    const base = `settings.interfaces.[${row.configIndex}]`;
+    return {
+      description: this.persistentValue(`${base}.description`, row.item.description),
+      matchType: this.persistentValue(`${base}.match_type`, row.item.matchType),
+      match: this.persistentValue(`${base}.match`, row.item.match),
+      role: this.persistentValue(`${base}.role`, row.item.role),
+    };
+  }
+
   private interfaceRoleRows(): Array<DraftOrderedRow<InterfaceRoleRule>> {
     const deletedIds = this.structuralDeletedEntityIds('settings.interfaces');
     const operations = (this.workspaceDraft?.structuralOperations ?? []).filter(
@@ -11294,6 +11315,11 @@ export class SmithproxyApp extends LitElement {
         'This management connection does not provide interface monitoring.',
       );
     }
+    const settingsAvailable = Boolean(this.snapshot?.settings);
+    const rules = settingsAvailable ? this.interfaceRoleRows().map(row => this.interfaceRoleValues(row)) : [];
+    const preview = settingsAvailable && (this.workspaceDraft?.changes.some(change =>
+      change.path.startsWith('settings.interfaces.')) || this.workspaceDraft?.structuralOperations.some(
+      operation => operation.collection === 'settings.interfaces'));
     const interfaces = this.interfaces;
     const presentation = this.collectorPresentation(
       interfaces.state, interfaces.lastSuccessAtUnixMs, 30_000,
@@ -11345,8 +11371,12 @@ export class SmithproxyApp extends LitElement {
             </tbody>
           </table>
         </div>
-        <div class="runtime-heading">
-          <div><h3>Interface roles</h3><p>Ordered name and address selectors used by policy matching</p></div>
+        <div class="runtime-heading role-heading">
+          <div>
+            <h3>Interface roles ${preview ? html`<span class="pending-badge">Draft preview</span>` : nothing}</h3>
+            <p>${preview ? 'Pending rules are shown below. Observed roles above reflect the running configuration.'
+              : 'Ordered name and address selectors used by policy matching'}</p>
+          </div>
           <button class="secondary" type="button"
             ?disabled=${!this.snapshot?.settings}
             @click=${(event: MouseEvent) => this.openSystemDrawer(
@@ -11355,17 +11385,19 @@ export class SmithproxyApp extends LitElement {
             Edit role rules
           </button>
         </div>
-        <div class="table network-config-table" tabindex="0">
+        <div class="table network-config-table role-rules" tabindex="0">
           <table class="listener-table" aria-label="Configured interface roles">
             <thead><tr><th>Priority</th><th>Description</th><th>Match type</th><th>Match</th><th>Role</th></tr></thead>
             <tbody>
-              ${(this.snapshot?.settings?.interfaceRoles ?? []).map((rule, index) => html`<tr>
+              ${rules.map((rule, index) => html`<tr>
                 <td>${index + 1}</td><td>${rule.description || '—'}</td>
                 <td><code>${rule.matchType || 'Incomplete'}</code></td>
                 <td><code>${rule.match || '—'}</code></td><td><strong>${rule.role || '—'}</strong></td>
               </tr>`)}
-              ${(this.snapshot?.settings?.interfaceRoles.length ?? 0) === 0 ? html`
-                <tr><td colspan="5">No interface role rules are configured.</td></tr>` : nothing}
+              ${rules.length === 0 ? html`
+                <tr><td colspan="5">${!settingsAvailable ? 'Interface role configuration is unavailable.'
+                  : preview ? 'No rules remain in the draft.' : 'No interface role rules are configured.'}</td></tr>
+              ` : nothing}
             </tbody>
           </table>
         </div>
@@ -15033,25 +15065,19 @@ export class SmithproxyApp extends LitElement {
           <p>Ordered selectors assign semantic roles used by policy ingress and egress matching.</p>
           ${interfaceRoleRows.length > 0 ? interfaceRoleRows.map((row, rowIndex) => {
             const liveIndex = row.kind === 'live' ? row.configIndex : -1;
-            const rule = row.kind === 'live' ? row.item : {
-              id: row.id,
-              description: String(row.operation.fields['description'] ?? ''),
-              matchType: String(row.operation.fields['match_type'] ?? '') as InterfaceRoleRule['matchType'],
-              match: String(row.operation.fields['match'] ?? ''),
-              role: String(row.operation.fields['role'] ?? ''),
-            };
+            const rule = this.interfaceRoleValues(row);
             const base = `settings.interfaces.[${liveIndex}]`;
             const pending = row.kind === 'create';
             const fieldId = pending ? `pending-interface-role-${rowIndex}` : `settings-interface-role-${liveIndex}`;
             return html`<div class="form-grid">
               <label for="${fieldId}-description">Description</label>
               <input id="${fieldId}-description" maxlength="128"
-                .value=${pending ? rule.description : scalar(`${base}.description`, rule.description)}
+                .value=${rule.description}
                 .readOnly=${pending || locked(`${base}.description`)}
                 placeholder="Optional administrator note" />
               <label for="${fieldId}-match-type">Match type</label>
               <select id="${fieldId}-match-type"
-                .value=${pending ? rule.matchType : scalar(`${base}.match_type`, rule.matchType)}
+                .value=${rule.matchType}
                 ?disabled=${pending || locked(`${base}.match_type`)}>
                 <option value="">Incomplete</option>
                 <option value="if_name">Interface name</option>
@@ -15059,12 +15085,12 @@ export class SmithproxyApp extends LitElement {
               </select>
               <label for="${fieldId}-match">Match</label>
               <input id="${fieldId}-match" maxlength="128"
-                .value=${pending ? rule.match : scalar(`${base}.match`, rule.match)}
+                .value=${rule.match}
                 .readOnly=${pending || locked(`${base}.match`)}
                 placeholder=${rule.matchType === 'if_address' ? 'Address or CIDR' : 'Exact interface name'} />
               <label for="${fieldId}-role">Assigned role</label>
               <input id="${fieldId}-role" maxlength="128" required
-                .value=${pending ? rule.role : scalar(`${base}.role`, rule.role)}
+                .value=${rule.role}
                 .readOnly=${pending || locked(`${base}.role`)} />
               <span></span><span class="inline-actions">
                 <button class="secondary" type="button" aria-label=${`Move ${rule.role} role up`}

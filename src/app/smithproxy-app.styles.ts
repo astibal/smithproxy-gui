@@ -284,7 +284,26 @@ export const smithproxyAppStyles = css`
   .metric-value.warning { color: var(--app-warning); }
   .metric-value.danger { color: var(--app-danger); }
   .metric-note { display: block; margin-top: 5px; color: var(--app-muted); font-size: 12px; }
-  .interface-inventory { container-type: inline-size; }
+  .interface-inventory, .role-rules { container-type: inline-size; }
+  .role-heading { flex-wrap: wrap; }
+  .role-heading > div { flex: 1 1 280px; }
+  .role-heading button { white-space: nowrap; }
+  .role-rules td { overflow-wrap: anywhere; }
+  @container (max-width: 560px) {
+    .role-rules thead { position: absolute; clip-path: inset(50%); }
+    .role-rules tbody tr {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+      gap: 6px 10px;
+      padding: 10px;
+    }
+    .role-rules tbody tr + tr { border-top: 1px solid var(--app-border); }
+    .role-rules tbody td { border: 0; padding: 0; text-align: left; }
+    .role-rules tbody td:first-child { grid-row: 1 / 3; color: var(--app-muted); }
+    .role-rules tbody td:last-child { grid-area: 1 / 3; text-align: right; }
+    .role-rules tbody td:nth-child(4) { text-align: right; }
+    .role-rules tbody td[colspan] { grid-column: 1 / -1; text-align: left; }
+  }
   .interface-inventory small { display: block; color: var(--app-muted); }
   .interface-addresses { display: grid; gap: 6px; }
   .interface-address code { overflow-wrap: anywhere; }

@@ -9660,3 +9660,39 @@ test('keeps interface role paths stable after removing the preceding rule', asyn
     {path: 'settings.interfaces.[1].role', value: 'External'},
   ]]);
 });
+
+test('previews ordered draft interface roles separately from observed assignments', async ({page}) => {
+  await mockSystemApi(page, {
+    smithproxy: 'ready', secondInterfaceRole: true,
+    initialDraftChanges: [
+      {path: 'settings.interfaces.[1].role', value: 'External'},
+      {path: 'settings.interfaces.[1].match_type', value: 'if_address'},
+      {path: 'settings.interfaces.[1].match', value: '198.51.100.0/24'},
+    ],
+    initialStructuralOperations: [
+      {op: 'delete', local_id: 'remove-lan', collection: 'settings.interfaces', entity_id: 'interface-role-0'},
+      {op: 'create', local_id: 'add-dmz', client_id: 'dmz', collection: 'settings.interfaces',
+        position: {first: true}, fields: {description: 'DMZ link', match_type: 'if_name', match: 'dmz0', role: 'DMZ'}},
+    ],
+  }, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Network', exact: true}).click();
+  await page.getByRole('button', {name: 'Interfaces', exact: true}).click();
+  const live = page.getByRole('table', {name: 'Observed network interfaces'});
+  await expect(live).toContainText('Outside');
+  await expect(live).not.toContainText('External');
+  const rules = page.getByRole('table', {name: 'Configured interface roles'});
+  await expect(rules.getByRole('row').nth(1).getByRole('cell')).toHaveText(['1', 'DMZ link', 'if_name', 'dmz0', 'DMZ']);
+  await expect(rules.getByRole('row').nth(2).getByRole('cell')).toHaveText([
+    '2', 'WAN', 'if_address', '198.51.100.0/24', 'External',
+  ]);
+  await expect(rules).not.toContainText('Inside');
+  await page.setViewportSize({width: 390, height: 844});
+  expect(await rules.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0);
+  await expect(rules.getByText('External')).toBeVisible();
+  await expect(page.getByText('Draft preview', {exact: true})).toBeVisible();
+  await page.getByRole('button', {name: 'Edit role rules'}).click();
+  const editor = page.getByRole('dialog', {name: 'Edit System settings'});
+  await expect(editor.getByLabel('Assigned role', {exact: true}).last()).toHaveValue('External');
+  await expect(editor.getByRole('button', {name: 'Move External role up'})).toBeVisible();
+});
