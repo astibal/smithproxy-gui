@@ -8903,10 +8903,13 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
       gateway: {secret_file: '/run/credentials/gui.gateway', previous_secret_file: ''},
     }});
   });
+  let finishPublish!: () => void;
+  const publishing = new Promise<void>(resolve => { finishPublish = resolve; });
   await page.route('**/api/v1/config/gui/publish', async route => {
     published = route.request().postData() ?? '';
     expect(route.request().headers()['x-smithproxy-expected-revision']).toBe(revision);
     expect(route.request().headers()['x-smithproxy-archive-sha256']).toBe(archiveHash);
+    await publishing;
     await route.fulfill({json: {
       state: 'written', content_hash: `sha256:${'b'.repeat(64)}`, restart_required: true,
     }});
@@ -9031,7 +9034,14 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
     'Changed sections: Listener, Frontend assets, Smithproxy core connection, Browser gateway',
   );
   await gui.getByRole('button', {name: 'Publish GUI startup settings'}).click();
-  await expect.poll(() => published).toContain('"port":19082');
+  try {
+    await expect.poll(() => published).toContain('"port":19082');
+    await expect(gui.getByRole('button', {name: 'Publishing…'})).toBeDisabled();
+    await expect(gui.getByLabel('Frontend asset root')).toBeDisabled();
+    await expect(gui.locator('input:enabled')).toHaveCount(0);
+  } finally {
+    finishPublish();
+  }
   expect(published).toContain('"bind_address":"0.0.0.0"');
   expect(published).toContain('"base_path":"/security"');
   expect(published).toContain('"api_url":"https://127.0.0.1:56555"');
@@ -9092,10 +9102,13 @@ for (const requestedPort of ['20000', '19083']) {
         gateway: null,
       }});
     });
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
     await page.route('**/api/v1/config/gui/publish', async route => {
       publicationRequests += 1;
       expect(route.request().headers()['x-smithproxy-expected-revision']).toBe(initialRevision);
       expect(route.request().headers()['x-smithproxy-archive-sha256']).toBe(initialArchiveHash);
+      await pending;
       concurrent = true;
       state.configRevision = currentRevision;
       state.savedConfigRevision = currentRevision;
@@ -9113,6 +9126,16 @@ for (const requestedPort of ['20000', '19083']) {
     const configFetchesBeforePublication = state.configFetches ?? 0;
     await gui.getByRole('button', {name: 'Publish GUI startup settings'}).click();
 
+    try {
+      await expect.poll(() => publicationRequests).toBe(1);
+      await expect(gui.getByLabel('Backend port')).toBeDisabled();
+      await expect(gui.locator('input:enabled')).toHaveCount(0);
+      await expect(gui.getByRole('button', {name: 'Cancel'})).toBeDisabled();
+      await expect(gui.getByRole('button', {name: 'Publishing…'})).toBeDisabled();
+    } finally {
+      release();
+    }
+    await expect(gui.getByLabel('Backend port')).toBeEnabled();
     await expect(gui.getByRole('alert')).toContainText(
       'GUI startup configuration changed concurrently. Current state was reloaded',
     );

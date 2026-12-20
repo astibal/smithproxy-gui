@@ -120,11 +120,12 @@ function renderEditor(
   validationIssue: GuiBootstrapConfigurationIssue | undefined,
 ) {
   const changes = guiStartupChanges(model.value, draft);
+  const publishLabel = model.value?.state === 'absent' ? 'Create GUI startup settings' : 'Publish GUI startup settings';
   const gatewayRequired = validationIssue?.field === 'gateway.enabled';
 
   return html`
     <div class="archive-resource-editor gui-config-editor">
-      <fieldset class="gui-config-section"><legend>GUI listener and frontend</legend>
+      <fieldset class="gui-config-section" ?disabled=${model.busy}><legend>GUI listener and frontend</legend>
         <div class="gui-config-fields">
           ${textField('backend.bindAddress', 'Bind address', draft.backend.bindAddress, next => {
             model.updateDraft({...draft, backend: {...draft.backend, bindAddress: next}});
@@ -145,7 +146,7 @@ function renderEditor(
           }, '/smithproxy-gui')}
         </div>
       </fieldset>
-      <fieldset class="gui-config-section"><legend>Frontend assets</legend>
+      <fieldset class="gui-config-section" ?disabled=${model.busy}><legend>Frontend assets</legend>
         <div class="gui-config-fields">
           <label class="gui-config-toggle"><input type="checkbox"
             .checked=${draft.frontend !== undefined}
@@ -161,7 +162,7 @@ function renderEditor(
           ) : html`<p>The executable's packaged frontend assets are used.</p>`}
         </div>
       </fieldset>
-      <fieldset class="gui-config-section"><legend>Smithproxy core connection</legend>
+      <fieldset class="gui-config-section" ?disabled=${model.busy}><legend>Smithproxy core connection</legend>
         <div class="gui-config-fields">
           <label class="gui-config-toggle"><input type="checkbox"
             .checked=${draft.smithproxy !== undefined}
@@ -220,7 +221,7 @@ function renderEditor(
           ` : html`<p>After restart this GUI will not connect to Smithproxy core.</p>`}
         </div>
       </fieldset>
-      <fieldset class="gui-config-section"><legend>Browser gateway</legend>
+      <fieldset class="gui-config-section" ?disabled=${model.busy}><legend>Browser gateway</legend>
         <div class="gui-config-fields">
           <label class="gui-config-toggle"><input type="checkbox"
             aria-invalid=${gatewayRequired && !draft.gateway ? 'true' : 'false'}
@@ -287,8 +288,7 @@ function renderEditor(
     ` : nothing}
     <div class="archive-actions">
       <button class="primary" type="button" ?disabled=${Boolean(validationIssue) || !changes.length || model.busy || !model.canPublish}
-        @click=${model.save}>${model.value?.state === 'absent'
-          ? 'Create GUI startup settings' : 'Publish GUI startup settings'}</button>
+        @click=${model.save}>${model.busy ? 'Publishing…' : publishLabel}</button>
       <button class="secondary" type="button" ?disabled=${model.busy}
         @click=${() => model.updateDraft(undefined)}>Cancel</button>
     </div>
