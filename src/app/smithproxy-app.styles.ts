@@ -806,6 +806,24 @@ export const smithproxyAppStyles = css`
     .object-subnav { margin-left: 5px; padding-left: 2px; }
   }
 
+  /* A pending restart can coexist with both draft review and startup save. */
+  @media (max-width: 900px) {
+    .main:has(.config-workflow .primary ~ .restart-required) {
+      grid-template-rows: auto minmax(0, 1fr) var(--console-height, 0px);
+    }
+    .topbar:has(.primary ~ .restart-required) {
+      display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 5px 8px; padding: 8px 12px;
+    }
+    .config-workflow:has(.primary ~ .restart-required) {
+      grid-column: 1 / -1; grid-row: 2; flex-wrap: wrap; justify-self: start;
+    }
+    .topbar:has(.primary ~ .restart-required) .config-refresh { grid-column: 3; grid-row: 1; }
+    .topbar:has(.primary ~ .restart-required) .header-tools {
+      display: flex; grid-column: 1 / -1; gap: 8px;
+    }
+    .topbar:has(.primary ~ .restart-required) .search { max-width: none; flex: 1; }
+  }
+
   @media (max-width: 620px) {
     .shell { grid-template: 52px minmax(0, 1fr) 36px / minmax(0, 1fr); }
     /* Keep primary actions in place while the active category row scrolls independently. */

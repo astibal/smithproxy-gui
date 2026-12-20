@@ -9891,3 +9891,33 @@ test('finds a connection by copying either displayed endpoint into the filter', 
   await filter.fill('192.0.2.10:443');
   await expect(table).toContainText('No sessions match');
 });
+
+for (const draft of [false, true]) {
+  test(`keeps pending GUI restart and sign out reachable with ${draft ? 'draft and startup actions' : 'saved configuration'}`, async ({page}) => {
+    await mockSystemApi(page, {
+      smithproxy: 'ready', gatewayMode: 'standalone', gatewayAuthenticated: true,
+      gatewayAdministrator: 'admin', unsavedConfig: draft, configSaveReady: true,
+      initialDraftChanges: draft ? [{path: 'policy.[0].action', value: 'reject'}] : [],
+    }, true);
+    await page.route('**/api/v1/config/gui', route => route.fulfill({json: {
+      state: 'ready', schema_version: 1, restart_required: true,
+      backend: {bind_address: '127.0.0.1', port: 18082, base_path: '/'},
+      smithproxy: null, gateway: null,
+    }}));
+    await page.goto('/');
+    const header = page.locator('.topbar');
+    const restart = header.getByRole('button', {name: 'GUI restart pending'});
+    await expect(restart).toBeVisible();
+    for (const width of [390, 360, 621, 768, 901, 1024, 1152, 1280]) {
+      await page.setViewportSize({width, height: 844});
+      await expect(restart).toBeInViewport({ratio: 1});
+      await expect(header.getByRole('button', {name: 'Sign out'})).toBeInViewport({ratio: 1});
+      if (draft) {
+        await expect(header.getByRole('button', {name: /Review draft/})).toBeInViewport({ratio: 1});
+        await expect(header.getByRole('button', {name: 'Save startup'})).toBeInViewport({ratio: 1});
+      }
+      expect(await header.evaluate(bar =>
+        bar.scrollWidth <= bar.clientWidth && bar.scrollHeight <= bar.clientHeight), String(width)).toBe(true);
+    }
+  });
+}
