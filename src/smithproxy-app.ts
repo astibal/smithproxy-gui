@@ -8166,6 +8166,14 @@ export class SmithproxyApp extends LitElement {
     };
   }
 
+  private renderInterfaceRoleOptions(entryId: string) {
+    const roles = this.interfaceRoleRows().map(row => this.interfaceRoleValues(row).role);
+    const options = [...new Set(roles.filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    return html`<datalist id="policy-interface-roles-${entryId}">
+      ${options.map(role => html`<option value=${role}></option>`)}
+    </datalist>`;
+  }
+
   private interfaceRoleRows(): Array<DraftOrderedRow<InterfaceRoleRule>> {
     const deletedIds = this.structuralDeletedEntityIds('settings.interfaces');
     const operations = (this.workspaceDraft?.structuralOperations ?? []).filter(
@@ -12945,8 +12953,6 @@ export class SmithproxyApp extends LitElement {
     const legacyFeatures = featureValues.filter(
       feature => !policyFeatures.some(canonical => canonical === feature),
     );
-    const interfaceRoles = [...new Set(this.snapshot?.settings?.interfaceRoles.map(rule => rule.role) ?? [])]
-      .sort((left, right) => left.localeCompare(right));
     return html`
       <div class="form-grid wide-form-grid">
         <label for="policy-create-name-${entry.id}">Name</label>
@@ -12989,9 +12995,7 @@ export class SmithproxyApp extends LitElement {
         <label for="policy-create-egress-role-${entry.id}">Egress interface role</label>
         <input id="policy-create-egress-role-${entry.id}" list="policy-interface-roles-${entry.id}"
           .value=${text('egress_role')} maxlength="128" placeholder="Any role" .readOnly=${readOnly} />
-        <datalist id="policy-interface-roles-${entry.id}">
-          ${interfaceRoles.map(role => html`<option value=${role}></option>`)}
-        </datalist>
+        ${this.renderInterfaceRoleOptions(entry.id)}
         <label for="policy-create-action-${entry.id}">Action</label>
         <select id="policy-create-action-${entry.id}" .value=${actionValue} ?disabled=${readOnly}>
           ${legacyAction ? html`
@@ -13077,8 +13081,6 @@ export class SmithproxyApp extends LitElement {
     const policyEnabled = !this.persistentValue(`${policyBase}.disabled`, !policy.enabled);
     const legacyAction = !policyActions.some(value => value === actionValue);
     const legacyNat = !policyNatModes.some(value => value === natValue);
-    const interfaceRoles = [...new Set(this.snapshot?.settings?.interfaceRoles.map(rule => rule.role) ?? [])]
-      .sort((left, right) => left.localeCompare(right));
     const protocol = this.snapshot?.protocols.find(item => item.name === protocolValue);
     const pendingMove = this.pendingPolicyMove(policy.id);
     const precedingPolicies = this.precedingDraftCreates(pendingMove?.localId ?? '', 'policy', null);
@@ -13199,9 +13201,7 @@ export class SmithproxyApp extends LitElement {
           <input id="policy-egress-role-${entry.id}" list="policy-interface-roles-${entry.id}"
             .value=${this.persistentValue(`${policyBase}.egress_role`, policy.egressRole)} maxlength="128"
             placeholder="Any role" .readOnly=${this.originReadOnly(`${policyBase}.egress_role`, liveReadOnly)} />
-          <datalist id="policy-interface-roles-${entry.id}">
-            ${interfaceRoles.map(role => html`<option value=${role}></option>`)}
-          </datalist>
+          ${this.renderInterfaceRoleOptions(entry.id)}
           <label for="policy-protocol-${entry.id}">Protocol</label>
           ${this.renderSingleReferenceEditor(
             entry, `policy-protocol-${entry.id}`, 'Protocol', 'protocol', protocol?.name ?? protocolValue,

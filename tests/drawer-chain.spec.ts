@@ -9696,3 +9696,31 @@ test('previews ordered draft interface roles separately from observed assignment
   await expect(editor.getByLabel('Assigned role', {exact: true}).last()).toHaveValue('External');
   await expect(editor.getByRole('button', {name: 'Move External role up'})).toBeVisible();
 });
+
+test('suggests the same draft roles in new and existing policies without changing selectors', async ({page}) => {
+  await mockSystemApi(page, {
+    smithproxy: 'ready', secondInterfaceRole: true, commitReady: true, structuralDraftsReady: true,
+    initialDraftChanges: [{path: 'settings.interfaces.[1].role', value: 'External'}],
+    initialStructuralOperations: [
+      {op: 'delete', local_id: 'remove-lan', collection: 'settings.interfaces', entity_id: 'interface-role-0'},
+      {op: 'create', local_id: 'add-dmz', client_id: 'dmz', collection: 'settings.interfaces',
+        position: {first: true}, fields: {description: 'DMZ link', match_type: 'if_name', match: 'dmz0', role: 'DMZ'}},
+    ],
+  }, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Policy', exact: true}).click();
+  for (const create of [false, true]) {
+    const name = create ? 'New policy' : /Policy 1 office internet accept/i;
+    await page.getByRole('button', {name}).click();
+    const editor = page.getByRole('dialog', {name: create ? 'Create policy' : 'Edit Policy 1'});
+    for (const direction of ['Ingress', 'Egress']) {
+      const field = editor.getByLabel(`${direction} interface role`);
+      const options = await field.evaluate(input =>
+        Array.from((input as HTMLInputElement).list?.options ?? [], option => option.value));
+      expect(options).toEqual(['DMZ', 'External']);
+    }
+    await expect(editor.getByLabel('Egress interface role')).toHaveValue(create ? '' : 'Outside');
+    await page.keyboard.press('Escape');
+    await expect(editor).toBeHidden();
+  }
+});
