@@ -367,6 +367,11 @@ export const smithproxyAppStyles = css`
     .traffic-summary .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
     .traffic-summary .metric { min-height: 0; padding: 10px; overflow-wrap: anywhere; }
     .traffic-summary .metric-value { font-size: 20px; }
+  }
+  @container (min-width: 520px) and (max-width: 700px) {
+    .traffic-listeners .listener-table :is(th, td) { padding: 9px 6px; overflow-wrap: anywhere; }
+  }
+  @container (width < 520px) {
     .traffic-listeners thead { position: absolute; clip-path: inset(50%); }
     .traffic-listeners tbody tr { display: grid; padding: 12px; gap: 6px; }
     .traffic-listeners tbody tr + tr { border-top: 1px solid var(--app-border); }

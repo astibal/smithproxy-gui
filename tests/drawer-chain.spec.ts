@@ -7373,6 +7373,23 @@ test('labels retained traffic before showing counters on mobile', async ({page})
   expect(await table.evaluate(node => node.scrollWidth <= node.parentElement!.clientWidth)).toBe(true);
 });
 
+test('keeps network listener state and byte totals readable on phones and tablets', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await mockSystemApi(page, {smithproxy: 'ready', collectorLastSuccessAgeMs: 200_000});
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Network', exact: true}).click();
+  const workload = page.getByRole('table', {name: 'Runtime listener workload'});
+  for (const width of [390, 768, 1024]) {
+    await page.setViewportSize({width, height: 844});
+    await workload.evaluate(node => node.scrollIntoView({block: 'center'}));
+    const tls = workload.getByRole('row').filter({hasText: 'tls'});
+    await expect(tls.getByText('Last known')).toBeInViewport({ratio: 0.99});
+    await expect(tls.getByText('512 B')).toBeInViewport({ratio: 0.99});
+    await expect(tls.getByText('256 B')).toBeInViewport({ratio: 0.99});
+    expect(await workload.evaluate(node => node.scrollWidth <= node.parentElement!.clientWidth)).toBe(true);
+  }
+});
+
 test('marks delayed aggregate collectors and retained values as stale', async ({page}) => {
   const now = Date.now();
   await mockSystemApi(page, {

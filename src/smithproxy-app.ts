@@ -74,7 +74,6 @@ import {
 } from './diagnostics/report';
 import {classifyFreshness, freshnessLabel, type FreshnessState} from './monitoring/freshness';
 import {probeIncidents} from './monitoring/incidents';
-import {orderListenerWorkloads} from './monitoring/listener-order';
 import {drawerRouteSearch, parseDrawerRoute} from './state/drawer-route';
 import {DrawerStore, MAXIMUM_DRAWER_DEPTH, type DrawerEntry} from './state/drawer-store';
 import './console/smithproxy-console';
@@ -127,6 +126,7 @@ import {
   renderGuiConfigurationCard as renderGuiConfigurationCardView,
   type EditableGuiConfiguration,
 } from './views/gui-configuration-view';
+import {renderListenerMetrics} from './views/listener-metrics';
 import {listenerSettings} from './views/listener-settings';
 import {renderSystemSettingsView} from './views/system-settings-view';
 import {
@@ -11304,7 +11304,6 @@ export class SmithproxyApp extends LitElement {
     const presentation = this.collectorPresentation(
       metrics.state, metrics.lastSuccessAtUnixMs, 5_000,
     );
-    const listeners = orderListenerWorkloads(metrics.listeners);
     if (this.networkView === 'neighborhood') {
       return html`<div class="content dashboard" tabindex="0">${this.renderNeighborSummary()}</div>`;
     }
@@ -11327,30 +11326,10 @@ export class SmithproxyApp extends LitElement {
         ${this.metricsAvailable && metrics.lastSuccessAtUnixMs !== null ? html`
         <section class="runtime-summary" aria-label="Listener workload">
           <div class="runtime-heading">
-            <div><h3>Listener workload</h3><p>Active workloads first; unused listeners remain visible at the bottom</p></div>
+            <h3>Listener workload</h3>
             <span class="runtime-state ${presentation.tone}">● ${presentation.label}</span>
           </div>
-          ${listeners.length > 0 ? html`
-            <div class="table network-config-table" tabindex="0">
-              <table class="listener-table" aria-label="Runtime listener workload">
-                <thead><tr><th>Listener</th><th>State</th><th>Workers</th><th>Active sessions</th><th>Total sessions</th>
-                  <th>Upload</th><th>Download</th></tr></thead>
-                <tbody>${listeners.map(listener => {
-                  const active = presentation.current && listener.sessionsActive > 0;
-                  const state = !presentation.current ? 'Last known' : active ? 'Active' : 'Idle';
-                  return html`<tr class=${listener.workers === 0 ? 'listener-unused' :
-                    listener.sessionsActive === 0 ? 'listener-idle' : ''}>
-                    <td class="listener-name">${listener.name}</td>
-                    <td><span class="status ${active ? '' : 'disabled'}">${state}</span></td>
-                    <td>${listener.workers.toLocaleString()}</td>
-                    <td>${listener.sessionsActive.toLocaleString()}</td>
-                    <td>${listener.sessionsTotal.toLocaleString()}</td>
-                    <td>${this.formatBytes(listener.bytesUp)}</td><td>${this.formatBytes(listener.bytesDown)}</td>
-                  </tr>`;
-                })}</tbody>
-              </table>
-            </div>
-          ` : html`<div class="metrics-message">No listener samples are available yet.</div>`}
+          ${renderListenerMetrics(metrics.listeners, {kind: 'workload', current: presentation.current}, this.formatBytes)}
         </section>
         ` : nothing}
       </div>
@@ -12326,25 +12305,8 @@ export class SmithproxyApp extends LitElement {
         ${traffic ? html`
           ${this.renderRuntimeSummary()}
           ${this.metricsAvailable && metrics.lastSuccessAtUnixMs !== null ? html`
-          ${this.renderRuntimeHistory()}
-          <div class="table traffic-listeners">
-          <table class="listener-table" aria-label="Traffic by listener">
-            <thead><tr><th>Listener</th><th>Workers</th><th>Active sessions</th><th>Total sessions</th><th>Up</th><th>Down</th></tr></thead>
-            <tbody>
-              ${metrics.listeners.map(listener => html`
-                <tr>
-                  <td class="listener-name">${listener.name}</td>
-                  <td data-label="Workers">${listener.workers.toLocaleString()}</td>
-                  <td data-label="Active sessions">${listener.sessionsActive.toLocaleString()}</td>
-                  <td data-label="Total sessions">${listener.sessionsTotal.toLocaleString()}</td>
-                  <td data-label="Upload">${this.formatBytes(listener.bytesUp)}</td>
-                  <td data-label="Download">${this.formatBytes(listener.bytesDown)}</td>
-                </tr>
-              `)}
-              ${metrics.listeners.length === 0 ? html`<tr><td colspan="6">No listener samples are available yet.</td></tr>` : nothing}
-            </tbody>
-          </table>
-          </div>
+            ${this.renderRuntimeHistory()}
+            ${renderListenerMetrics(metrics.listeners, {kind: 'traffic'}, this.formatBytes)}
           ` : nothing}
         ` : html`
           ${this.renderActiveAlerts()}
