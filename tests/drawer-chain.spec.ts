@@ -8517,13 +8517,13 @@ test('reloads the running revision after a concurrent startup save conflict', as
   await page.goto('/');
   const configFetchesBeforeSave = state.configFetches ?? 0;
   await page.getByRole('button', {name: 'Save startup'}).click();
-  await expect(page.getByRole('alert').filter({hasText: 'Save failed'}))
-    .toHaveAttribute('title', /Running configuration changed concurrently/u);
+  const details = page.getByRole('button', {name: /Startup save: Review details/});
+  await expect(details).toHaveAttribute('title', /Running configuration changed concurrently/u);
   await expect.poll(() => state.configFetches ?? 0).toBeGreaterThan(configFetchesBeforeSave);
+  await page.setViewportSize({width: 320, height: 740});
+  await expect(details).toBeInViewport({ratio: 1});
+  await details.click();
   expect(saveRequests).toBe(1);
-
-  await page.getByRole('button', {name: 'System', exact: true}).click();
-  await page.getByRole('button', {name: 'Startup & backups', exact: true}).click();
   const running = page.getByRole('article').filter({
     has: page.getByRole('heading', {name: 'Running configuration'}),
   });
@@ -8531,6 +8531,12 @@ test('reloads the running revision after a concurrent startup save conflict', as
     'Current state was reloaded; review it before saving startup configuration',
   );
   await expect(running.getByTitle(currentRevision)).toHaveText('sha256:33333333…');
+  state.savedConfigRevision = currentRevision;
+  state.unsavedConfig = false;
+  await page.getByRole('button', {name: 'Refresh configuration', exact: true}).click();
+  await expect(details).toHaveCount(0);
+  await expect(running.getByRole('alert')).toHaveCount(0);
+  expect(saveRequests).toBe(1);
 });
 
 test('loads management editors once and only on their own pages', async ({page}) => {

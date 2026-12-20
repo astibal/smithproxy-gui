@@ -88,7 +88,6 @@ export const smithproxyAppStyles = css`
   .config-workflow button { min-height: 38px; white-space: nowrap; }
   .config-workflow .save-required { border-color: var(--app-warning); background: var(--app-warning); color: #17120a; }
   .config-workflow .restart-required { border-color: var(--app-warning); color: var(--app-warning); }
-  .config-workflow-error { max-width: 180px; overflow: hidden; color: var(--app-danger); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
   .config-saved { display: none; }
   .config-saved, .config-state { color: var(--app-muted); font-size: 12px; white-space: nowrap; }
   .config-state.danger { color: var(--app-danger); font-weight: 700; }
@@ -1098,7 +1097,6 @@ export const smithproxyAppStyles = css`
     .config-workflow .config-state { display: none; }
     .config-saved { display: inline; }
     .config-workflow button { min-height: 34px; padding: 6px 9px; font-size: 12px; }
-    .config-workflow-error { display: none; }
     .config-refresh { grid-row: 1; grid-column: 3; }
     .header-tools { display: flex; grid-column: 1 / -1; gap: 8px; }
     .header-tools .search { min-width: 0; width: 100%; max-width: none; }

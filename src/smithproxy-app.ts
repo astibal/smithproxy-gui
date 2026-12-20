@@ -1485,6 +1485,10 @@ export class SmithproxyApp extends LitElement {
         this.configError = undefined;
         return;
       }
+      // A later read can confirm a save whose response never arrived.
+      if (!snapshot.unsaved && snapshot.revision && snapshot.savedRevision === snapshot.revision) {
+        this.configSaveError = undefined;
+      }
       this.snapshot = snapshot;
       // Closing updates the drawer stack immediately. Until popstate, the URL
       // can still point at the editor we just closed.
@@ -16690,7 +16694,6 @@ export class SmithproxyApp extends LitElement {
             savingConfiguration: this.configSaving,
             committingDraft: this.draftCommitting,
             guiRestartPending,
-            saveError: this.configSaveError,
             configReadAvailable: this.configReadAvailable,
             configError: this.configError,
             externalConfigNotice: this.externalConfigNotice,
@@ -16735,6 +16738,7 @@ export class SmithproxyApp extends LitElement {
           </aside>
         ` : nothing}
         ${renderStatusBar({
+          saveError: this.configSaveError,
           runningUnsaved: this.snapshot?.unsaved === true,
           managementTone: this.systemStatus.core === 'online'
             ? 'success' : this.systemStatus.core === 'offline' ? 'danger' : 'warning',

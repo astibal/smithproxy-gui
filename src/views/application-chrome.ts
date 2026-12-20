@@ -15,7 +15,6 @@ export interface ApplicationHeaderViewModel {
   savingConfiguration: boolean;
   committingDraft: boolean;
   guiRestartPending: boolean;
-  saveError: string | undefined;
   configReadAvailable: boolean;
   configError: string | undefined;
   externalConfigNotice: boolean;
@@ -32,6 +31,7 @@ export interface ApplicationHeaderViewModel {
 }
 
 export interface StatusBarViewModel {
+  saveError: string | undefined;
   runningUnsaved: boolean;
   managementTone: StatusTone;
   managementLabel: string;
@@ -123,9 +123,6 @@ export function renderApplicationHeader(model: ApplicationHeaderViewModel): Temp
             GUI restart pending
           </button>
         ` : nothing}
-        ${model.saveError ? html`
-          <span class="config-workflow-error" role="alert" title=${model.saveError}>Save failed</span>
-        ` : nothing}
       </div>
     ` : nothing}
     ${model.configReadAvailable && model.draftChangeCount === 0 ? html`
@@ -166,7 +163,14 @@ export function renderStatusBar(model: StatusBarViewModel): TemplateResult {
   const draftLabel = `Draft: ${model.draftChangeCount} ${model.draftChangeCount === 1 ? 'change' : 'changes'}`;
   return html`<footer class="statusbar" aria-label="System status" tabindex="0"
     aria-description="Scroll down for additional statuses when the list exceeds two rows.">
-    ${model.runningUnsaved ? html`
+    ${model.saveError ? html`
+      <span role="alert">
+        <button class="status-action system-state danger" type="button" title=${model.saveError}
+          @click=${() => model.openStartupConfiguration()}>
+          ● Startup save: Review details
+        </button>
+      </span>
+    ` : model.runningUnsaved ? html`
       <button class="status-action system-state warning" type="button"
         title="Running configuration differs from the last explicit Smithproxy save"
         @click=${() => model.openStartupConfiguration()}>
