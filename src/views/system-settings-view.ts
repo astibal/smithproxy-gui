@@ -6,8 +6,7 @@ interface SystemSettingsViewModel {
   settings: SystemSettings;
   setting: <T extends ConfigScalar>(path: string, fallback: T) => T;
   settingStrings: (path: string, fallback: ReadonlyArray<string>) => ReadonlyArray<string>;
-  managementPending: boolean;
-  webhookPending: boolean;
+  pendingGroups: ReadonlySet<SettingsGroup>;
   apiKeyCount: number;
   certificatePasswordConfigured: boolean;
   webRatingKeyConfigured: boolean;
@@ -21,6 +20,8 @@ interface SystemSettingsViewModel {
  */
 export function renderSystemSettingsView(model: SystemSettingsViewModel): TemplateResult {
   const {settings, setting, settingStrings, pendingBadge, openSection} = model;
+  const badge = (...groups: SettingsGroup[]) =>
+    groups.some(group => model.pendingGroups.has(group)) ? pendingBadge : nothing;
   const draftNotice = html`<p class="scope-note" role="status">Draft values · not applied yet</p>`;
   const syslogServer = setting('syslog_server', settings.logging.syslogServer);
   const workers = (value: number) => value === -1 ? 'Disabled' : String(value);
@@ -35,10 +36,8 @@ export function renderSystemSettingsView(model: SystemSettingsViewModel): Templa
 
   return html`
     <article class="domain-card" data-system-section="settings">
-      <header><div><h3>Traffic admission</h3><p>Configured listener and failure policy</p></div>
-        <div class="preflight-actions">${pendingBadge}
-          <button class="secondary" type="button" @click=${open('traffic')}>Open traffic settings</button>
-        </div>
+      <header><div><h3>Traffic admission ${badge('traffic')}</h3><p>Configured listener and failure policy</p></div>
+        <button class="secondary" type="button" @click=${open('traffic')}>Open traffic settings</button>
       </header>
       <dl>
         <dt>TPROXY / REDIRECT</dt><dd>${setting('accept_tproxy', settings.acceptTproxy) ? 'On' : 'Off'} / ${setting('accept_redirect', settings.acceptRedirect) ? 'On' : 'Off'}</dd>
@@ -52,7 +51,7 @@ export function renderSystemSettingsView(model: SystemSettingsViewModel): Templa
       </dl>
     </article>
     <article class="domain-card" data-system-section="settings">
-      <header><div><h3>Worker pools</h3><p>Configured runtime concurrency and capacity</p></div>
+      <header><div><h3>Worker pools ${badge('workers', 'tuning')}</h3><p>Configured runtime concurrency and capacity</p></div>
         <div class="preflight-actions">
           <button class="secondary" type="button" @click=${open('workers')}>Open worker settings</button>
           <button class="secondary" type="button" @click=${open('tuning')}>Open tuning settings</button>
@@ -67,7 +66,7 @@ export function renderSystemSettingsView(model: SystemSettingsViewModel): Templa
       </dl>
     </article>
     <article class="domain-card" data-system-section="settings">
-      <header><div><h3>Listener endpoints</h3><p>Configured local service ports</p></div>
+      <header><div><h3>Listener endpoints ${badge('listeners')}</h3><p>Configured local service ports</p></div>
         <button class="secondary" type="button" @click=${open('listeners')}>Open listener settings</button>
       </header>
       <dl>
@@ -77,7 +76,7 @@ export function renderSystemSettingsView(model: SystemSettingsViewModel): Templa
       </dl>
     </article>
     <article class="domain-card" data-system-section="settings">
-      <header><div><h3>Logging and payloads</h3><p>Output destinations and log level</p></div>
+      <header><div><h3>Logging and payloads ${badge('logging')}</h3><p>Output destinations and log level</p></div>
         <button class="secondary" type="button" @click=${open('logging')}>Open logging settings</button>
       </header>
       <dl>
@@ -87,7 +86,7 @@ export function renderSystemSettingsView(model: SystemSettingsViewModel): Templa
       </dl>
     </article>
     <article class="domain-card" data-system-section="settings">
-      <header><div><h3>Local administration</h3><p>Command-line access and administrator identity</p></div>
+      <header><div><h3>Local administration ${badge('administration')}</h3><p>Command-line access and administrator identity</p></div>
         <button class="secondary" type="button" @click=${open('administration')}>Open administration settings</button>
       </header>
       <dl>
@@ -99,7 +98,7 @@ export function renderSystemSettingsView(model: SystemSettingsViewModel): Templa
       </dl>
     </article>
     <article class="domain-card" data-system-section="settings">
-      <header><div><h3>Name resolution</h3><p>Resolver behavior used by proxy services</p></div>
+      <header><div><h3>Name resolution ${badge('resolution')}</h3><p>Resolver behavior used by proxy services</p></div>
         <button class="secondary" type="button" @click=${open('resolution')}>Open resolver settings</button>
       </header>
       <dl>
@@ -109,7 +108,7 @@ export function renderSystemSettingsView(model: SystemSettingsViewModel): Templa
       </dl>
     </article>
     <article class="domain-card" data-system-section="settings">
-      <header><div><h3>Certificate resources</h3><p>Complete certificate locations and credentials</p></div>
+      <header><div><h3>Certificate resources ${badge('certificates')}</h3><p>Complete certificate locations and credentials</p></div>
         <button class="secondary" type="button" @click=${open('certificates')}>Open certificate settings</button>
       </header>
       <dl>
@@ -119,7 +118,7 @@ export function renderSystemSettingsView(model: SystemSettingsViewModel): Templa
       </dl>
     </article>
     <article class="domain-card" data-system-section="settings">
-      <header><div><h3>Supporting resources</h3><p>Optional message and reputation data</p></div>
+      <header><div><h3>Supporting resources ${badge('assets')}</h3><p>Optional message and reputation data</p></div>
         <button class="secondary" type="button" @click=${open('assets')}>Open resource settings</button>
       </header>
       <dl>
@@ -131,7 +130,7 @@ export function renderSystemSettingsView(model: SystemSettingsViewModel): Templa
       <header><div><h3>Management access</h3><p>Listener exposure and authentication posture</p></div>
         <button class="secondary" type="button" @click=${open('management-api')}>Open access settings</button>
       </header>
-      ${model.managementPending ? draftNotice : nothing}
+      ${model.pendingGroups.has('management-api') ? draftNotice : nothing}
       <dl>
         <dt>Admission</dt><dd>${setting('accept_api', settings.acceptApi) ? 'Enabled' : 'Disabled'}</dd>
         <dt>API keys</dt><dd>${model.apiKeyCount} configured</dd>
@@ -148,7 +147,7 @@ export function renderSystemSettingsView(model: SystemSettingsViewModel): Templa
       <header><h3>Webhook integration</h3>
         <button class="secondary" type="button" @click=${open('webhook')}>Open webhook settings</button>
       </header>
-      ${model.webhookPending ? draftNotice : nothing}
+      ${model.pendingGroups.has('webhook') ? draftNotice : nothing}
       <div class="summary-groups">
         <section>
           <h4>Delivery</h4>

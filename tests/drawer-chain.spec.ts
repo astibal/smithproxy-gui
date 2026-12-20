@@ -8541,6 +8541,12 @@ test('keeps unrelated logging changes out of the listener preview', async ({page
     initialDraftChanges: [{path: 'settings.log_file', value: '/var/log/next.log'}],
   }, true);
   await page.goto('/');
+  await page.getByRole('button', {name: 'System', exact: true}).click();
+  await page.getByRole('button', {name: 'System settings', exact: true}).click();
+  const cards = page.locator('.system-grid[data-view="settings"]');
+  await expect(cards.getByText('/var/log/next.log')).toBeVisible();
+  await expect(cards.getByText('Pending', {exact: true})).toHaveCount(1);
+  await expect(cards.getByRole('heading', {name: 'Logging and payloads'})).toContainText('Pending');
   await page.getByRole('button', {name: 'Network', exact: true}).click();
   await page.getByRole('button', {name: 'Listeners', exact: true}).click();
   const configured = page.getByRole('region', {name: 'Configured network listeners'});
@@ -9018,7 +9024,7 @@ test('shows and saves the complete typed system and capture configuration', asyn
     has: page.getByRole('heading', {name: 'Debug logging'}),
   });
   await expect(debugCard.getByText('Socket eventsEnabled')).toBeHidden();
-  await debugCard.getByText('Debug logging', {exact: true}).click();
+  await debugCard.getByRole('heading', {name: 'Debug logging'}).click();
   await expect(debugCard).toContainText('Socket eventsEnabled');
   await page.getByRole('button', {name: 'Administrators', exact: true}).click();
   const apiPosture = page.getByRole('article').filter({

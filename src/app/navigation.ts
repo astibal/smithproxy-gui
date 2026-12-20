@@ -35,6 +35,44 @@ export type ProfileCreateType =
   'routing' | 'tls' | 'detection' | 'dns' | 'authentication' | 'content' | 'ssh' | 'script';
 export type ProfileObjectFilter = 'all' | Exclude<ProfileCreateType, 'authentication'>;
 
+// Map draft paths to their editor sections. Unrelated or unknown settings
+// must not mark the first card on the page as pending.
+export function pendingSettingsGroups(changes: ReadonlyArray<{path: string}>): Set<SettingsGroup> {
+  const groups = new Set<SettingsGroup>();
+  for (const {path} of changes) {
+    if (path.startsWith('debug.') || path === 'settings.tpool_log') groups.add('debug');
+    if (!path.startsWith('settings.')) continue;
+
+    const field = path.slice('settings.'.length);
+    // The API listener toggle appears in both admission and management.
+    if (field.startsWith('http_api.') || field === 'accept_api') groups.add('management-api');
+    if (field.startsWith('webhook.')) groups.add('webhook');
+    if (field.startsWith('cli.') || field === 'admin.group') groups.add('administration');
+    if (field.startsWith('certs_') || field.startsWith('ca_bundle_') ||
+        field === 'custom_cert_fallback_dir') groups.add('certificates');
+    if (field === 'messages_dir' || field === 'web_rating.wot_key') groups.add('assets');
+
+    if (field.startsWith('accept_') || field.startsWith('policy_') ||
+        field === 'extended_local_destination_protection' ||
+        field === 'socks.proxy_authorization' || field === 'http_connect.proxy_authorization') {
+      groups.add('traffic');
+    }
+    if (field === 'nameservers' || field === 'udp_quick_ports' ||
+        field === 'socks.async_dns' || field === 'socks.ipver_mixing' || field === 'socks.prefer_ipv6') {
+      groups.add('resolution');
+    }
+    if (field.startsWith('tuning.') || field.startsWith('ssl_autodetect') || field === 'ssl_use_ktls') {
+      groups.add('tuning');
+    }
+    if (field.startsWith('log_') || field.startsWith('syslog_') || field.startsWith('write_') ||
+        field === 'default_write_payload' || field === 'sslkeylog_file') groups.add('logging');
+    if (/^(plaintext|ssl|udp|dtls|quic|socks|http_connect)_workers$/u.test(field)) groups.add('workers');
+    if (/^(plaintext|ssl|udp|dtls|quic|socks|http_connect)_port$/u.test(field) ||
+        field === 'ssl_ocsp_status_ttl' || field === 'ssl_crl_status_ttl') groups.add('listeners');
+  }
+  return groups;
+}
+
 export const settingsEditorSections: ReadonlyArray<{group: SettingsGroup; label: string}> = [
   {group: 'interfaces', label: 'Interfaces'},
   {group: 'traffic', label: 'Traffic'},

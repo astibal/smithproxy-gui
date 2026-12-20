@@ -22,11 +22,11 @@ export function renderDebugLoggingView(model: DebugLoggingViewModel): TemplateRe
     <article class="domain-card" data-system-section="settings">
       <details class="diagnostic-section">
         <summary>
-          <div><h3>Debug logging</h3><p>Advanced, potentially expensive diagnostic controls</p></div>
+          <div><h3>Debug logging ${pendingBadge}</h3><p>Advanced, potentially expensive diagnostic controls</p></div>
           <span class="runtime-state warning">Advanced</span>
         </summary>
         <div class="diagnostic-content">
-          <div class="diagnostic-actions">${pendingBadge}
+          <div class="diagnostic-actions">
             <button class="secondary" type="button"
               @click=${(event: Event) => edit(event.currentTarget as HTMLElement)}>Edit debug settings</button>
           </div>

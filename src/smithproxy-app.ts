@@ -106,6 +106,7 @@ import {
   securityObjectNavigation,
   sectionDescriptions,
   settingsEditorSections,
+  pendingSettingsGroups,
   systemViewPresentation,
   type LogsView,
   type MonitoringView,
@@ -12578,8 +12579,10 @@ export class SmithproxyApp extends LitElement {
     const managedResources = this.archiveInventory?.resources ?? [];
     // A system page reports only drafts belonging to the task shown on that page.
     // Trust and signature drafts live exclusively in their dedicated object views.
+    const pendingGroups = pendingSettingsGroups(this.workspaceDraft?.changes ?? []);
+    const pendingSystemCard = [...pendingGroups].some(group => group !== 'management-api' && group !== 'webhook');
     const pendingConfiguration =
-      (this.systemView === 'settings' && this.draftObjects.has('settings:settings')) ||
+      (this.systemView === 'settings' && pendingSystemCard) ||
       (this.systemView === 'captures' && this.draftObjects.has('captures:captures'));
     const systemPresentation = systemViewPresentation[this.systemView];
     return html`
@@ -12869,10 +12872,7 @@ export class SmithproxyApp extends LitElement {
             settings,
             setting,
             settingStrings,
-            managementPending: this.workspaceDraft?.changes.some(({path}) =>
-              path === 'settings.accept_api' || path.startsWith('settings.http_api.')) ?? false,
-            webhookPending: this.workspaceDraft?.changes.some(({path}) =>
-              path.startsWith('settings.webhook.')) ?? false,
+            pendingGroups,
             apiKeyCount: Array.isArray(pendingKeys) ? pendingKeys.length : settings.httpApi.keyCount,
             certificatePasswordConfigured: configured(
               'settings.certs_ca_key_password', settings.auxiliary.certificatePasswordConfigured,
@@ -12884,7 +12884,7 @@ export class SmithproxyApp extends LitElement {
           ${debug ? renderDebugLoggingView({
             debug,
             setting: debugSetting,
-            pendingBadge: this.renderPendingBadge('settings', 'settings'),
+            pendingBadge: pendingGroups.has('debug') ? this.renderPendingBadge('settings', 'settings') : nothing,
             edit: anchor => this.openSystemDrawer('settings', anchor, 'debug'),
           }) : nothing}
           ${captures ? renderCapturePostureView({
