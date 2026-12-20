@@ -3075,6 +3075,12 @@ for (const scenario of ['validation', 'commit', 'invalid header', 'missing recor
     const audit = page.getByRole('list', {name: 'Management audit'});
     await expect(audit.getByRole('listitem')).toHaveCount(1);
     await expect(audit.getByText('abc123-7')).toBeVisible();
+    await expect(audit.locator('strong')).toHaveText(committing ? 'Configuration commit' : 'Draft validation');
+    const status = audit.getByText('Rejected', {exact: true});
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({width, height: 800});
+      await expect.poll(() => status.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    }
     if (committing) {
       await click('Review draft · 1');
       await expect(find).toBeVisible();

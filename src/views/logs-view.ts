@@ -123,7 +123,7 @@ export function renderEvents(
             <time class="event-time" datetime=${new Date(event.occurredAtUnixMs).toISOString()}>
               ${new Date(event.occurredAtUnixMs).toLocaleString()}
             </time>
-            <span class="event-severity ${event.severity}">${event.severity}</span>
+            <span class="event-severity" data-tone=${event.severity}>${event.severity}</span>
             <strong>${event.message}</strong>
             <div class="event-context">
               <span class="event-source">${event.category === 'backend-job' ? 'Background work' : 'Connectivity'}</span>
@@ -181,13 +181,16 @@ export function renderAudit(
   if (!snapshot || (!snapshot.entries.length && !filters.exactRequest)) {
     return emptyHistory('Management audit', error, snapshot ? 'No recent audit records.' : undefined);
   }
-  const auditOperationLabel = (operation: AuditEntry['operation']): string => ({
-    'config.draft.upsert': 'Draft change recorded',
-    'config.draft.clear': 'Draft discarded',
-    'config.draft.validate': 'Draft validated',
-    'config.draft.commit': 'Configuration committed',
-    'api.mutation': 'Management request',
-  })[operation];
+  const auditOperationLabel = ({operation, outcome}: AuditEntry): string => {
+    const succeeded = outcome === 'succeeded';
+    return {
+      'config.draft.upsert': succeeded ? 'Draft change recorded' : 'Draft change',
+      'config.draft.clear': succeeded ? 'Draft discarded' : 'Draft discard',
+      'config.draft.validate': succeeded ? 'Draft validated' : 'Draft validation',
+      'config.draft.commit': succeeded ? 'Configuration committed' : 'Configuration commit',
+      'api.mutation': 'Management request',
+    }[operation];
+  };
   const auditOutcomeLabel = (outcome: AuditEntry['outcome']): string => ({
     succeeded: 'Succeeded', conflict: 'Conflict', rejected: 'Rejected',
   })[outcome];
@@ -196,7 +199,7 @@ export function renderAudit(
   const auditEntries = snapshot.entries.filter(entry => {
     if (filters.outcome !== 'all' && filters.outcome !== entry.outcome) return false;
     if (filters.exactRequest) return entry.requestId === query;
-    return !query || [entry.requestId, entry.operation, auditOperationLabel(entry.operation), ...entry.targets]
+    return !query || [entry.requestId, entry.operation, auditOperationLabel(entry), ...entry.targets]
       .some(value => value.toLowerCase().includes(query));
   }).reverse();
   return html`
@@ -238,16 +241,15 @@ export function renderAudit(
     ` : html`
       <div class="event-list" role="list" aria-label="Management audit">
         ${repeat(auditEntries, entry => entry.id, entry => {
-          const tone = entry.outcome === 'succeeded' ? 'info' : entry.outcome === 'conflict' ? 'warning' : 'error';
           const remainingTargets = Math.max(0, entry.targetCount - entry.targets.length);
           return html`
             <article class="audit-row" role="listitem">
               <time class="event-time" datetime=${new Date(entry.occurredAtUnixMs).toISOString()}>
                 ${new Date(entry.occurredAtUnixMs).toLocaleString()}
               </time>
-              <span class="event-severity ${tone}">${auditOutcomeLabel(entry.outcome)}</span>
+              <span class="event-severity" data-tone=${entry.outcome}>${auditOutcomeLabel(entry.outcome)}</span>
               <div class="audit-operation">
-                <strong>${auditOperationLabel(entry.operation)}</strong>
+                <strong>${auditOperationLabel(entry)}</strong>
                 ${renderAuditPaths(entry.targets, query)}
                 ${remainingTargets ? html`<small>${remainingTargets} ${remainingTargets === 1 ? 'path' : 'paths'} omitted</small>` : nothing}
                 ${entry.targetCount === 0 ? html`<small>No accepted target path</small>` : nothing}

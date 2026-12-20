@@ -485,9 +485,9 @@ export const smithproxyAppStyles = css`
   .event-context .audit-details summary { margin-left: auto; }
   .event-context .audit-details dl { text-align: left; }
   .event-severity { font-size: 12px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; }
-  .event-severity.info { color: var(--app-success); }
-  .event-severity.notice, .event-severity.warning { color: var(--app-warning); }
-  .event-severity.error, .event-severity.critical { color: var(--app-danger); }
+  .event-severity:is([data-tone=info], [data-tone=succeeded]) { color: var(--app-success); }
+  .event-severity:is([data-tone=notice], [data-tone=warning], [data-tone=conflict]) { color: var(--app-warning); }
+  .event-severity:is([data-tone=error], [data-tone=critical], [data-tone=rejected]) { color: var(--app-danger); }
   .event-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
   .event-filters button[aria-pressed='true'] { border-color: var(--app-brand); color: var(--app-text); }
   .logs-content .privacy-note, .logs-content .origin-note { padding-block: 7px; }
