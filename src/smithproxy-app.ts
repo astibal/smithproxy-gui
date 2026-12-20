@@ -119,6 +119,7 @@ import {
   type SettingsGroup,
   type SystemView,
 } from './app/navigation';
+import {systemTuningFields} from './app/tuning-fields';
 import {renderSidebarNavigation, type ExpandableNavigationItem} from './views/sidebar-navigation';
 import {renderApplicationHeader, renderStatusBar} from './views/application-chrome';
 import {
@@ -151,6 +152,11 @@ type SettingsResolutionList = 'nameservers' | 'udp-quick-ports';
 type NetworkingList = 'interfaces' | 'tcp-ports' | 'tls-ports' | 'udp-ports' |
   'dtls-ports' | 'drop-udp-ports' | 'redirect-exempt-uids' | 'tenant-ranges';
 type SettingsDestination = {group: SettingsGroup; path?: string | undefined};
+type SettingsSearchGroup = SettingsDestination & {
+  name: string;
+  detail: string;
+  values: ReadonlyArray<string | number>;
+};
 type StatusTone = 'success' | 'warning' | 'danger';
 interface CollectorPresentation {
   label: string;
@@ -212,20 +218,6 @@ const systemNumericFields = [
   ['webhook.ping_interval', 'webhook-ping-interval', 0, 2147483647],
   ['webhook.nbr_update_interval', 'webhook-neighbor-update-interval', 0, 2147483647],
   ['webhook.nbr_tag_refresh_age', 'webhook-neighbor-tag-refresh-age', 0, 2147483647],
-] as const;
-
-const systemTuningFields = [
-  ['host_bufsz_min', 'host-buffer-min', 1500, 10000000],
-  ['host_bufsz_max_multiplier', 'host-buffer-max-multiplier', 1, 1024000000],
-  ['host_write_full', 'host-write-full', 1024, 1024000000],
-  ['host_io_batch', 'host-io-batch', 16384, 16777216],
-  ['tls_write_chunk', 'tls-write-chunk', 1024, 1048576],
-  ['quic_listener_rcvbuf', 'quic-listener-rcvbuf', 0, 1073741824],
-  ['quic_inbox_packets', 'quic-inbox-packets', 1, 1048576],
-  ['quic_inbox_bytes', 'quic-inbox-bytes', 1024, 1073741824],
-  ['host_open_timeout', 'host-open-timeout', 0, 65535],
-  ['host_idle_timeout', 'host-idle-timeout', 0, 65535],
-  ['nbr_cache_size', 'neighbor-cache-size', 1, 2147483647],
 ] as const;
 
 const debugFields = [
@@ -7428,7 +7420,7 @@ export class SmithproxyApp extends LitElement {
     }
     changes.push({path: 'settings.http_api.key_timeout', value: apiKeyTimeoutValue});
     changes.push({path: 'settings.http_api.port', value: apiPortValue});
-    for (const [path, id, minimum, maximum] of systemTuningFields) {
+    for (const {path, id, minimum, maximum} of systemTuningFields) {
       const input = this.renderRoot.querySelector<HTMLInputElement>(`#settings-tuning-${id}`);
       const value = input?.valueAsNumber ?? Number.NaN;
       if (!input || !Number.isInteger(value) || value < minimum || value > maximum) {
@@ -7436,7 +7428,7 @@ export class SmithproxyApp extends LitElement {
           input, path, `must be a whole number from ${minimum} through ${maximum}`,
         );
       }
-      changes.push({path: `settings.tuning.${path}`, value});
+      changes.push({path, value});
     }
     const siftPayloadLimit = this.renderRoot.querySelector<HTMLInputElement>('#settings-webhook-sift-payload-limit');
     const siftPayloadLimitValue = siftPayloadLimit?.valueAsNumber ?? Number.NaN;
@@ -9895,14 +9887,6 @@ export class SmithproxyApp extends LitElement {
       flag('socks.proxy_authorization', settings.auxiliary.socksProxyAuthorization),
       flag('http_connect.proxy_authorization', settings.auxiliary.httpConnectProxyAuthorization),
       ...strings('udp_quick_ports', settings.auxiliary.udpQuickPorts),
-      scalar('tuning.host_bufsz_min', settings.auxiliary.tuning.hostBufferMin),
-      scalar('tuning.host_bufsz_max_multiplier', settings.auxiliary.tuning.hostBufferMaxMultiplier),
-      scalar('tuning.host_write_full', settings.auxiliary.tuning.hostWriteFull),
-      scalar('tuning.host_io_batch', settings.auxiliary.tuning.hostIoBatch),
-      scalar('tuning.tls_write_chunk', settings.auxiliary.tuning.tlsWriteChunk),
-      scalar('tuning.host_open_timeout', settings.auxiliary.tuning.hostOpenTimeout),
-      scalar('tuning.host_idle_timeout', settings.auxiliary.tuning.hostIdleTimeout),
-      scalar('tuning.nbr_cache_size', settings.auxiliary.tuning.neighborCacheSize),
       flag('ssl_autodetect', settings.tlsAutodetect),
       flag('ssl_autodetect_harder', settings.tlsAutodetectHarder),
       flag('ssl_use_ktls', settings.kernelTls),
@@ -9978,24 +9962,22 @@ export class SmithproxyApp extends LitElement {
   }
 
   /** Groups searchable system values by the administrator task that owns their editor. */
-  private systemSearchGroups(settings: SystemSettings, debug: DebugSettings | null): ReadonlyArray<{
-    group: SettingsGroup;
-    name: string;
-    detail: string;
-    values: ReadonlyArray<string | number>;
-  }> {
+  private systemSearchGroups(
+    settings: SystemSettings, debug: DebugSettings | null, query: string,
+  ): ReadonlyArray<SettingsSearchGroup> {
     const scalar = <T extends ConfigScalar>(path: string, fallback: T): T =>
       this.presentedValue(`settings.${path}`, fallback);
     const strings = (path: string, fallback: ReadonlyArray<string>): ReadonlyArray<string> =>
       this.presentedListValue(`settings.${path}`, fallback, 'string');
     const flag = (path: string, fallback: boolean): number => Number(scalar(path, fallback));
     const configured = (value: boolean): number => Number(value);
-    const groups: Array<{
-      group: SettingsGroup;
-      name: string;
-      detail: string;
-      values: Array<string | number>;
-    }> = [
+    const tuningFields = systemTuningFields.map(({path, key, label}) => ({
+      path, label, value: this.presentedValue(path, settings.auxiliary.tuning[key]),
+    }));
+    const matches = tuningFields.filter(field => this.searchMatches([field.path, field.label, field.value], query));
+    // Broad terms such as "buffer" still open the section as a whole.
+    const tuningMatch = matches.length === 1 ? matches[0] : undefined;
+    const groups: SettingsSearchGroup[] = [
       {
         group: 'interfaces', name: 'Interface roles',
         detail: 'Ordered interface name and address classification',
@@ -10120,20 +10102,13 @@ export class SmithproxyApp extends LitElement {
       },
       {
         group: 'tuning', name: 'Performance tuning',
-        detail: 'Buffers, timeouts, caches, TLS, and QUIC capacity',
+        path: tuningMatch?.path,
+        detail: tuningMatch
+          ? `${tuningMatch.label} · ${tuningMatch.value}`
+          : 'Buffers, timeouts, caches, TLS, and QUIC capacity',
         values: [
-          'performance tuning', 'buffer', 'timeout', 'cache', 'tls autodetect', 'kernel tls', 'quic inbox',
-          scalar('tuning.host_bufsz_min', settings.auxiliary.tuning.hostBufferMin),
-          scalar('tuning.host_bufsz_max_multiplier', settings.auxiliary.tuning.hostBufferMaxMultiplier),
-          scalar('tuning.host_write_full', settings.auxiliary.tuning.hostWriteFull),
-          scalar('tuning.host_io_batch', settings.auxiliary.tuning.hostIoBatch),
-          scalar('tuning.tls_write_chunk', settings.auxiliary.tuning.tlsWriteChunk),
-          scalar('tuning.quic_listener_rcvbuf', settings.auxiliary.tuning.quicListenerReceiveBuffer),
-          scalar('tuning.quic_inbox_packets', settings.auxiliary.tuning.quicInboxPackets),
-          scalar('tuning.quic_inbox_bytes', settings.auxiliary.tuning.quicInboxBytes),
-          scalar('tuning.host_open_timeout', settings.auxiliary.tuning.hostOpenTimeout),
-          scalar('tuning.host_idle_timeout', settings.auxiliary.tuning.hostIdleTimeout),
-          scalar('tuning.nbr_cache_size', settings.auxiliary.tuning.neighborCacheSize),
+          ...tuningFields.flatMap(field => [field.path, field.label, field.value]),
+          'performance tuning', 'timeout', 'cache', 'tls autodetect', 'kernel tls', 'quic inbox',
           flag('ssl_autodetect', settings.tlsAutodetect),
           flag('ssl_autodetect_harder', settings.tlsAutodetectHarder), flag('ssl_use_ktls', settings.kernelTls),
         ],
@@ -10465,7 +10440,7 @@ export class SmithproxyApp extends LitElement {
     }).filter(item => item.matches);
     const settings = this.snapshot.settings;
     const systemGroups = settings
-      ? this.systemSearchGroups(settings, this.snapshot.debug)
+      ? this.systemSearchGroups(settings, this.snapshot.debug, query)
         .filter(group => this.searchMatches([group.name, group.detail, ...group.values], query))
       : [];
     // Keep future upstream fields discoverable until they receive a dedicated
@@ -10508,7 +10483,7 @@ export class SmithproxyApp extends LitElement {
               origin => this.openDraftStructuralOperation(result.operation.localId, origin)))}
             ${systemGroups.map(result => row(
               'System setting', result.name, result.detail,
-              origin => this.openSystemDrawer('settings', origin, result.group),
+              origin => this.openSystemDrawer('settings', origin, result.group, result.path),
             ))}
             ${unclassifiedSystemMatch ? row(
               'System setting', 'Other system settings', 'Typed runtime configuration',
@@ -15039,9 +15014,6 @@ export class SmithproxyApp extends LitElement {
       ['api-key-timeout', 'settings.http_api.key_timeout'],
       ['webhook-sift-payload-limit', 'settings.webhook.sift_payload_limit_per_direction'],
     ]);
-    const tuningPaths: ReadonlyMap<string, string> = new Map(
-      systemTuningFields.map(([path, id]) => [id, `settings.tuning.${path}`]),
-    );
     const scalar = <T extends ConfigScalar>(path: string, fallback: T): T => this.persistentValue(path, fallback);
     const strings = (path: string, fallback: ReadonlyArray<string>): ReadonlyArray<string> =>
       this.persistentListValue(path, fallback, 'string');
@@ -15112,11 +15084,6 @@ export class SmithproxyApp extends LitElement {
       <label data-setting=${numericPaths.get(id)} for="settings-${id}">${label}</label>
       <input id="settings-${id}" type="number" min=${String(minimum)} max=${String(maximum)}
         .value=${String(scalar(numericPaths.get(id)!, value))} .readOnly=${locked(numericPaths.get(id)!)} />
-    `;
-    const tuningField = (id: string, label: string, value: number, minimum: number, maximum: number) => html`
-      <label data-setting=${tuningPaths.get(id)} for="settings-tuning-${id}">${label}</label>
-      <input id="settings-tuning-${id}" type="number" min=${String(minimum)} max=${String(maximum)}
-        .value=${String(scalar(tuningPaths.get(id)!, value))} .readOnly=${locked(tuningPaths.get(id)!)} />
     `;
     const administratorValueField = (id: string, label: string, _configured: boolean, sensitive = false) => {
       const fieldLocked = locked(writeOnlyPaths.get(id)!);
@@ -15368,20 +15335,14 @@ export class SmithproxyApp extends LitElement {
           <legend>Performance tuning</legend>
           <p>Advanced buffer, timeout, cache, and transport behavior.</p>
           <div class="form-grid">
-        ${tuningField('host-buffer-min', 'Initial host buffer (bytes)', settings.auxiliary.tuning.hostBufferMin, 1500, 10000000)}
-        ${tuningField('host-buffer-max-multiplier', 'Maximum buffer multiplier', settings.auxiliary.tuning.hostBufferMaxMultiplier, 1, 1024000000)}
-        ${tuningField('host-write-full', 'Queued write threshold (bytes)', settings.auxiliary.tuning.hostWriteFull, 1024, 1024000000)}
-        ${tuningField('host-io-batch', 'Host I/O batch (bytes)', settings.auxiliary.tuning.hostIoBatch, 16384, 16777216)}
-        ${tuningField('tls-write-chunk', 'TLS write chunk (bytes)', settings.auxiliary.tuning.tlsWriteChunk, 1024, 1048576)}
-        ${tuningField('quic-listener-rcvbuf', 'QUIC listener receive buffer (bytes)', settings.auxiliary.tuning.quicListenerReceiveBuffer, 0, 1073741824)}
-        ${tuningField('quic-inbox-packets', 'QUIC inbox packets per worker', settings.auxiliary.tuning.quicInboxPackets, 1, 1048576)}
-        ${tuningField('quic-inbox-bytes', 'QUIC inbox bytes per worker', settings.auxiliary.tuning.quicInboxBytes, 1024, 1073741824)}
-        ${tuningField('host-open-timeout', 'Host open timeout (seconds)', settings.auxiliary.tuning.hostOpenTimeout, 0, 65535)}
-        ${tuningField('host-idle-timeout', 'Host idle timeout (seconds)', settings.auxiliary.tuning.hostIdleTimeout, 0, 65535)}
-        ${tuningField('neighbor-cache-size', 'Neighbor cache entries', settings.auxiliary.tuning.neighborCacheSize, 1, 2147483647)}
-        ${booleanField('tls-autodetect', 'TLS autodetection', settings.tlsAutodetect)}
-        ${booleanField('tls-autodetect-harder', 'Aggressive TLS autodetection', settings.tlsAutodetectHarder)}
-        ${booleanField('kernel-tls', 'Kernel TLS', settings.kernelTls)}
+            ${systemTuningFields.map(({path, id, key, label, minimum, maximum}) => html`
+              <label data-setting=${path} for="settings-tuning-${id}">${label}</label>
+              <input id="settings-tuning-${id}" type="number" min=${String(minimum)} max=${String(maximum)}
+                .value=${String(scalar(path, settings.auxiliary.tuning[key]))} .readOnly=${locked(path)} />
+            `)}
+            ${booleanField('tls-autodetect', 'TLS autodetection', settings.tlsAutodetect)}
+            ${booleanField('tls-autodetect-harder', 'Aggressive TLS autodetection', settings.tlsAutodetectHarder)}
+            ${booleanField('kernel-tls', 'Kernel TLS', settings.kernelTls)}
           </div>
         </fieldset>
         <fieldset class="editor-group" data-settings-group="management-api">

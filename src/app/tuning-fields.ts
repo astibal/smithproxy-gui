@@ -1,0 +1,26 @@
+// Only these numeric settings participate in field-level tuning search.
+// Use the same paths and bounds for the editor and draft validation.
+export const systemTuningFields = [
+  {path: 'settings.tuning.host_bufsz_min', id: 'host-buffer-min', key: 'hostBufferMin',
+    label: 'Initial host buffer (bytes)', minimum: 1500, maximum: 10000000},
+  {path: 'settings.tuning.host_bufsz_max_multiplier', id: 'host-buffer-max-multiplier', key: 'hostBufferMaxMultiplier',
+    label: 'Maximum buffer multiplier', minimum: 1, maximum: 1024000000},
+  {path: 'settings.tuning.host_write_full', id: 'host-write-full', key: 'hostWriteFull',
+    label: 'Queued write threshold (bytes)', minimum: 1024, maximum: 1024000000},
+  {path: 'settings.tuning.host_io_batch', id: 'host-io-batch', key: 'hostIoBatch',
+    label: 'Host I/O batch (bytes)', minimum: 16384, maximum: 16777216},
+  {path: 'settings.tuning.tls_write_chunk', id: 'tls-write-chunk', key: 'tlsWriteChunk',
+    label: 'TLS write chunk (bytes)', minimum: 1024, maximum: 1048576},
+  {path: 'settings.tuning.quic_listener_rcvbuf', id: 'quic-listener-rcvbuf', key: 'quicListenerReceiveBuffer',
+    label: 'QUIC listener receive buffer (bytes)', minimum: 0, maximum: 1073741824},
+  {path: 'settings.tuning.quic_inbox_packets', id: 'quic-inbox-packets', key: 'quicInboxPackets',
+    label: 'QUIC inbox packets per worker', minimum: 1, maximum: 1048576},
+  {path: 'settings.tuning.quic_inbox_bytes', id: 'quic-inbox-bytes', key: 'quicInboxBytes',
+    label: 'QUIC inbox bytes per worker', minimum: 1024, maximum: 1073741824},
+  {path: 'settings.tuning.host_open_timeout', id: 'host-open-timeout', key: 'hostOpenTimeout',
+    label: 'Host open timeout (seconds)', minimum: 0, maximum: 65535},
+  {path: 'settings.tuning.host_idle_timeout', id: 'host-idle-timeout', key: 'hostIdleTimeout',
+    label: 'Host idle timeout (seconds)', minimum: 0, maximum: 65535},
+  {path: 'settings.tuning.nbr_cache_size', id: 'neighbor-cache-size', key: 'neighborCacheSize',
+    label: 'Neighbor cache entries', minimum: 1, maximum: 2147483647},
+] as const;

@@ -9503,6 +9503,30 @@ test('edits nested content rules with complete expressions', async ({page}) => {
   await expect(page.getByRole('dialog', {name: 'Edit Content rule 1'})).toBeVisible();
 });
 
+test('opens the matching tuning field from a label, path or draft value on phones', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 800});
+  await mockSystemApi(page, {
+    smithproxy: 'ready',
+    initialDraftChanges: [{path: 'settings.tuning.nbr_cache_size', value: 7654321}],
+  }, true);
+  await page.goto('/');
+  await expect(page.getByText('Config: Ready')).toBeAttached();
+  const search = page.getByRole('searchbox', {name: 'Search'});
+  const results = page.getByRole('group', {name: 'Search results'});
+  const tuning = results.getByRole('button').filter({hasText: 'Performance tuning'});
+  await search.fill('timeout');
+  await expect(tuning).toContainText('Buffers, timeouts');
+  for (const query of ['Neighbor cache entries', 'settings.tuning.nbr_cache_size', '7654321']) {
+    await search.fill(query);
+    await expect(tuning).toContainText('Neighbor cache entries · 7654321');
+  }
+  await tuning.click();
+  const field = page.getByLabel('Neighbor cache entries', {exact: true});
+  await expect(field).toHaveValue('7654321');
+  await expect(field).toBeInViewport({ratio: 1});
+  await expect(field).not.toBeFocused();
+});
+
 test('searches the complete readable configuration without unsafe markup', async ({page}) => {
   await mockSystemApi(page, {
     smithproxy: 'ready',
