@@ -940,6 +940,19 @@ export const smithproxyAppStyles = css`
     .probe-history { gap: 2px; }
   }
 
+  @media (max-width: 520px) {
+    .drawer-head { flex-wrap: wrap; justify-content: flex-end; gap: 6px; padding: 8px 12px; }
+    .drawer-title { display: flex; flex: 1 0 100%; align-items: baseline; gap: 8px; }
+    .drawer-title small { flex: none; font-size: 11px; }
+    .drawer-title h2 { margin: 0; font-size: 16px; }
+    .drawer-head .primary, .drawer-head .secondary { min-height: 34px; padding: 6px 9px; }
+    .drawer-body { --body-inset: 12px; padding-inline: 12px; }
+  }
+
+  @media (max-width: 380px) {
+    .config-workflow:not(.actionable) { flex-direction: column; align-items: flex-end; gap: 1px; }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .drawer { animation: none; }
   }
