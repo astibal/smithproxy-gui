@@ -9077,15 +9077,19 @@ export class SmithproxyApp extends LitElement {
         operation.collection === 'policy' && (operation.op === 'create' || operation.op === 'move'),
     );
     const policyRows = this.draftOrderedRows(this.snapshot?.policies ?? [], policyOperations);
-    const profileSummary = (profiles: ReadonlyArray<readonly [string, string]>): string => {
-      const assigned = profiles.filter(([, value]) => value.trim().length > 0);
-      if (assigned.length === 0) return 'No routing or inspection profiles';
-      const visible = assigned.slice(0, 2).map(([label, value]) => `${label} ${value}`);
-      return `${visible.join(' · ')}${assigned.length > 2 ? ` · +${assigned.length - 2}` : ''}`;
+    const query = this.policyListQuery.trim().toLocaleLowerCase();
+    const profileSummary = (profiles: ReadonlyArray<readonly [string, string]>) => {
+      const assigned = profiles
+        .filter(([, value]) => value.trim().length > 0)
+        .map(([label, value]) => `${label} ${value}`);
+      // Search actual assignments, never the truncated summary or its overflow count.
+      const match = query ? assigned.find(profile => profile.toLocaleLowerCase().includes(query)) : undefined;
+      const names = assigned.slice(0, 2).join(' · ');
+      const more = assigned.length > 2 ? ` · +${assigned.length - 2}` : '';
+      return {match, summary: names ? names + more : 'No routing or inspection profiles'};
     };
     const actionTone = (action: string): string =>
       action === 'accept' || action === 'deny' || action === 'reject' ? action : '';
-    const query = this.policyListQuery.trim().toLocaleLowerCase();
     const rowValues = (row: DraftOrderedRow<PolicySummary>) => {
       if (row.kind === 'create') {
         const text = (field: string, fallback = '') => {
@@ -9142,8 +9146,9 @@ export class SmithproxyApp extends LitElement {
       const statusMatches = this.policyStatusFilter === 'all' ||
         (this.policyStatusFilter === 'enabled') === values.enabled;
       const actionMatches = this.policyActionFilter === 'all' || this.policyActionFilter === values.action;
-      const queryMatches = !query || values.roleMatch !== '' || this.searchMatches([
-        values.name, values.protocol, values.action, values.profiles, ...values.sources, ...values.sourcePorts,
+      const referenceMatches = values.roleMatch !== '' || values.profiles.match !== undefined;
+      const queryMatches = !query || referenceMatches || this.searchMatches([
+        values.name, values.protocol, values.action, ...values.sources, ...values.sourcePorts,
         ...values.destinations, ...values.destinationPorts,
       ], query);
       return statusMatches && actionMatches && queryMatches;
@@ -9406,7 +9411,8 @@ export class SmithproxyApp extends LitElement {
           </div>
           ${visibleEntries.map(({row, values}) => {
             const {name, sources, destinations, action, protocol, sourcePorts, destinationPorts, enabled} = values;
-            const summary = values.roleMatch || values.profiles;
+            const matchedReference = values.roleMatch || values.profiles.match;
+            const summary = matchedReference ?? values.profiles.summary;
             if (row.kind === 'create') {
               const {operation} = row;
               const disabled = !enabled;
@@ -9418,7 +9424,7 @@ export class SmithproxyApp extends LitElement {
                   )}>
                   <span class="policy-identity" title=${summary}>
                     <strong>${name}</strong>
-                    <small aria-hidden=${values.roleMatch ? nothing : 'true'}>${summary}</small>
+                    <small aria-hidden=${matchedReference ? nothing : 'true'}>${summary}</small>
                   </span>
                   <span>${referenceNameSummary(sources)}</span>
                   <span>${referenceNameSummary(destinations)}</span>
@@ -9456,7 +9462,7 @@ export class SmithproxyApp extends LitElement {
                 @click=${(event: MouseEvent) => this.openPolicy(policy, event.currentTarget as HTMLElement)}>
                 <span class="policy-identity" title=${summary}>
                   <strong>${name}</strong>
-                  <small aria-hidden=${values.roleMatch ? nothing : 'true'}>${summary}</small>
+                  <small aria-hidden=${matchedReference ? nothing : 'true'}>${summary}</small>
                 </span>
                 <span>${referenceNameSummary(sources)}</span>
                 <span>${referenceNameSummary(destinations)}</span>

@@ -9765,3 +9765,26 @@ test('finds interface roles in staged selectors and new policies by direction', 
   await filter.clear();
   await expect(policies.getByText('Egress: Outside')).toHaveCount(0);
 });
+
+test('filters by every assigned policy profile beyond the two visible labels', async ({page}) => {
+  await mockSystemApi(page, {
+    smithproxy: 'ready',
+    initialDraftChanges: [{path: 'policy.[0].alg_dns_profile', value: 'branch-resolver'}],
+  }, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Policy', exact: true}).click();
+  const query = page.getByRole('searchbox', {name: 'Filter policy list'});
+  const policy = page.getByRole('group', {name: 'Policies'}).getByRole('button', {name: /Policy 1/});
+  await expect(policy).toContainText('TLS inspect · Content capture · +5');
+  for (const [needle, label] of [
+    ['default-ssh', 'SSH default-ssh'], ['BRANCH-resolver', 'DNS branch-resolver'],
+    ['audit', 'Script audit'], ['main', 'Route main'], ['detect', 'Detect detect'],
+  ]) {
+    await query.fill(needle);
+    await expect(policy).toContainText(label);
+  }
+  await query.fill('+5');
+  await expect(policy).toHaveCount(0);
+  await query.clear();
+  await expect(policy).toContainText('TLS inspect · Content capture · +5');
+});
