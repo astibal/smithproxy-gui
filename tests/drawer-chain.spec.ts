@@ -10071,6 +10071,43 @@ test('meets automated WCAG rules across primary and nested views', async ({page}
   await expectNoWcagViolations(page);
 });
 
+test('starts a new configuration search at the top after browsing a long result list', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 640});
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.goto('/');
+  const search = page.getByRole('searchbox', {name: 'Search', exact: true});
+  const rows = page.getByRole('group', {name: 'Search results'}).getByRole('button');
+  // WebKit rounds the table's fractional height in IntersectionObserver.
+  // Compare the entire row directly with the scrolling panel instead.
+  const lastRowInView = () => rows.last().evaluate(row => {
+    const bounds = row.getBoundingClientRect();
+    const panel = row.closest('.search-view')!.getBoundingClientRect();
+    return bounds.top >= panel.top && bounds.bottom <= panel.bottom;
+  });
+  await search.fill('a');
+  await rows.last().scrollIntoViewIfNeeded();
+  await expect(rows.first()).not.toBeInViewport();
+  await search.fill('e');
+  await expect(rows.first()).toBeInViewport({ratio: 1});
+  await expect(search).toBeFocused();
+  await search.press('Home');
+  expect(await search.evaluate(input => (input as HTMLInputElement).selectionStart)).toBe(0);
+  await search.press('ArrowDown');
+  await page.keyboard.press('End');
+  await expect(rows.last()).toBeFocused();
+  await expect.poll(lastRowInView).toBe(true);
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(rows.last()).toBeFocused();
+  await expect.poll(lastRowInView).toBe(true);
+  await page.keyboard.press('Home');
+  await expect(rows.first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(search).toHaveValue('');
+  await expect(search).toBeFocused();
+});
+
 test('navigates configuration matches by keyboard and resumes at the opened result', async ({page}) => {
   await page.setViewportSize({width: 390, height: 844});
   await mockSystemApi(page, {smithproxy: 'ready'}, true);

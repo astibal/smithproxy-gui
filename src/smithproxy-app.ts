@@ -8507,10 +8507,11 @@ export class SmithproxyApp extends LitElement {
     if (this.activeSection === 'Search' && !this.drawers.length && !event.isComposing) {
       this.navigateSearchResults(event);
     }
-    if (event.key === 'Escape' && this.searchQuery) {
+    if (event.key === 'Escape' && this.searchQuery && !event.isComposing) {
       event.preventDefault();
       this.searchQuery = '';
       this.activeSection = this.searchReturnSection;
+      this.renderRoot.querySelector<HTMLInputElement>('.header-tools .search')?.focus();
       return;
     }
     if (event.key !== 'Tab' || this.drawers.length === 0) return;
@@ -9587,7 +9588,8 @@ export class SmithproxyApp extends LitElement {
 
   private navigateSearchResults(event: KeyboardEvent): void {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    const jump = event.key === 'Home' || event.key === 'End';
+    if (!jump && event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
 
     const search = this.renderRoot.querySelector<HTMLInputElement>('.header-tools .search');
     const target = event.target;
@@ -9596,8 +9598,16 @@ export class SmithproxyApp extends LitElement {
     const index = stops.indexOf(target);
     if (index < 0) return;
 
-    const step = event.key === 'ArrowDown' ? 1 : -1;
-    const next = stops[index + step];
+    // Home and End still move the caret when typing the query.
+    if (jump && index === 0) return;
+    let nextIndex = index;
+    switch (event.key) {
+      case 'ArrowDown': nextIndex++; break;
+      case 'ArrowUp': nextIndex--; break;
+      case 'Home': nextIndex = 1; break;
+      case 'End': nextIndex = stops.length - 1; break;
+    }
+    const next = stops[nextIndex];
     if (!next) return;
     event.preventDefault();
     next.focus();
@@ -9605,6 +9615,11 @@ export class SmithproxyApp extends LitElement {
 
   private updateSearch(value: string): void {
     const query = value.slice(0, 128);
+    // Keep the reading position on refresh and drawer close. Only a new
+    // query should take the administrator back to the first match.
+    if (this.searchQuery !== query) {
+      this.renderRoot.querySelector('.search-view')?.scrollTo(0, 0);
+    }
     if (!this.searchQuery && query) this.searchReturnSection = this.activeSection;
     this.searchQuery = query;
     this.activeSection = query ? 'Search' : this.searchReturnSection;
@@ -10481,7 +10496,7 @@ export class SmithproxyApp extends LitElement {
         <strong>${name}</strong><span class="action">${kind}</span><span class="object-value">${detail}</span><span>Open</span>
       </button>`;
     return html`
-      <div class="content" tabindex="0">
+      <div class="content search-view" tabindex="0">
         <div class="section-head"><div><h2>Search results</h2><p>${count} ${count === 1 ? 'match' : 'matches'} for “${this.searchQuery.trim()}”</p></div></div>
         ${count === 0 ? html`<div class="empty-state"><h2>No matches</h2><p>Try a name, type, value, action, or reference.</p></div>` : html`
           <div class="table search-results" role="group" aria-label="Search results">
