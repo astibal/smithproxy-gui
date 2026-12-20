@@ -11300,62 +11300,38 @@ export class SmithproxyApp extends LitElement {
     );
     const inventoryValid = interfaces.snapshotValid && interfaces.rolesValid;
     const synchronizationClean = interfaces.synchronizationErrors === 0;
-    const diagnosticsHealthy = presentation.current && inventoryValid && synchronizationClean;
-    const diagnosticsTone: StatusTone = diagnosticsHealthy
-      ? 'success' : !inventoryValid || !synchronizationClean ? 'danger' : presentation.tone;
+    const hasSample = interfaces.lastSuccessAtUnixMs !== null;
+    const invalidSample = hasSample && (!inventoryValid || !synchronizationClean);
+    const diagnosticsTone = invalidSample ? 'danger' : presentation.tone;
     let diagnosticsLabel = presentation.label;
-    if (diagnosticsHealthy) diagnosticsLabel = 'Healthy';
-    else if (!interfaces.snapshotValid) diagnosticsLabel = 'Invalid interface snapshot';
-    else if (!interfaces.rolesValid) diagnosticsLabel = 'Invalid role map';
-    else if (!synchronizationClean) {
-      diagnosticsLabel = `${interfaces.synchronizationErrors.toLocaleString()} synchronization errors`;
-    }
+    if (hasSample && !interfaces.snapshotValid) diagnosticsLabel = 'Invalid interface snapshot';
+    else if (hasSample && !interfaces.rolesValid) diagnosticsLabel = 'Invalid role map';
+    else if (hasSample && !synchronizationClean) {
+      const errors = interfaces.synchronizationErrors;
+      diagnosticsLabel = `${errors.toLocaleString()} synchronization error${errors === 1 ? '' : 's'}`;
+    } else if (presentation.current) diagnosticsLabel = 'Healthy';
+
     return html`
       <section class="runtime-summary" aria-label="Network interfaces">
         <div class="runtime-heading">
-          <div><h3>Network interfaces</h3><p>Current interface and address inventory</p></div>
-          <span class="runtime-state ${presentation.tone}">● ${presentation.label}</span>
+          <div>
+            <h3>Network interfaces</h3>
+            ${hasSample ? html`<p>
+              ${interfaces.interfaces.toLocaleString()} interfaces · ${interfaces.addresses.toLocaleString()} addresses
+              (${interfaces.ipv4Addresses.toLocaleString()} IPv4 · ${interfaces.ipv6Addresses.toLocaleString()} IPv6)
+            </p>` : nothing}
+          </div>
+          <span class="runtime-state ${diagnosticsTone}">● ${diagnosticsLabel}</span>
         </div>
-        <div class="interface-metric-grid">
-          <article class="interface-metric">
-            <span class="metric-label">Interfaces</span>
-            <strong class="metric-value">${interfaces.interfaces.toLocaleString()}</strong>
-            <span class="metric-note">Reported by the connected Smithproxy instance</span>
-          </article>
-          <article class="interface-metric">
-            <span class="metric-label">Addresses</span>
-            <strong class="metric-value">${interfaces.addresses.toLocaleString()}</strong>
-            <span class="metric-note">${interfaces.ipv4Addresses.toLocaleString()} IPv4 · ${interfaces.ipv6Addresses.toLocaleString()} IPv6</span>
-          </article>
-          <article class="interface-metric">
-            <span class="metric-label">IPv4 addresses</span>
-            <strong class="metric-value">${interfaces.ipv4Addresses.toLocaleString()}</strong>
-            <span class="metric-note">Currently assigned addresses</span>
-          </article>
-          <article class="interface-metric">
-            <span class="metric-label">IPv6 addresses</span>
-            <strong class="metric-value">${interfaces.ipv6Addresses.toLocaleString()}</strong>
-            <span class="metric-note">Currently assigned addresses</span>
-          </article>
-        </div>
-        ${interfaces.synchronizationErrors > 0 ? html`
-          <div class="metrics-message warning" role="status">
-            Interface inventory reported ${interfaces.synchronizationErrors.toLocaleString()}
-            synchronization error${interfaces.synchronizationErrors === 1 ? '' : 's'}.
-          </div>` : nothing}
         ${this.renderCollectorNotice(presentation, interfaces.lastSuccessAtUnixMs)}
-        <div class="runtime-heading">
-          <div><h3>Observed interfaces</h3><p>Current operating-system interface inventory</p></div>
-        </div>
-        <div class="table network-config-table" tabindex="0">
+        <div class="table network-config-table interface-inventory" tabindex="0">
           <table class="listener-table" aria-label="Observed network interfaces">
-            <thead><tr><th>Interface</th><th>Index</th><th>Role</th><th>Link</th><th>Addresses</th><th>Flags</th></tr></thead>
+            <thead><tr><th>Interface</th><th>Role</th><th>Link</th><th>Addresses</th></tr></thead>
             <tbody>
               ${interfaces.inventory.map(item => html`<tr>
-                <td><span class="interface-name"><strong>${item.name}</strong><small>${item.uplink ? 'Default-route uplink' : 'Local interface'}</small></span></td>
-                <td>${item.index.toLocaleString()}</td>
+                <td><span class="interface-name"><strong>${item.name} · #${item.index.toLocaleString()}</strong><small>${item.uplink ? 'Default-route uplink' : 'Local interface'}</small></span></td>
                 <td><strong>${item.role || 'Unassigned'}</strong></td>
-                <td>${this.interfaceFlagsLabel(item.flags)}</td>
+                <td>${this.interfaceFlagsLabel(item.flags)}<small>Flags ${this.hexFlags(item.flags)}</small></td>
                 <td><span class="interface-addresses">
                   ${item.addresses.map(address => html`<span class="interface-address">
                     <code>${address.address}/${address.prefixLength}</code>
@@ -11363,10 +11339,9 @@ export class SmithproxyApp extends LitElement {
                   </span>`)}
                   ${item.addresses.length === 0 ? html`<span class="runtime-state">No addresses</span>` : nothing}
                 </span></td>
-                <td><code>${this.hexFlags(item.flags)}</code></td>
               </tr>`)}
               ${interfaces.inventory.length === 0 ? html`
-                <tr><td colspan="6">No interface inventory has been reported.</td></tr>` : nothing}
+                <tr><td colspan="4">No interface inventory has been reported.</td></tr>` : nothing}
             </tbody>
           </table>
         </div>

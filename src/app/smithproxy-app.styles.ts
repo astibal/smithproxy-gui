@@ -284,14 +284,21 @@ export const smithproxyAppStyles = css`
   .metric-value.warning { color: var(--app-warning); }
   .metric-value.danger { color: var(--app-danger); }
   .metric-note { display: block; margin-top: 5px; color: var(--app-muted); font-size: 12px; }
-  .interface-metric-grid { display: grid; grid-template-columns: repeat(4, minmax(120px, 1fr)); gap: 8px; }
-  .interface-metric { padding: 9px 11px; border: 1px solid var(--app-border); border-radius: 3px; background: var(--app-surface); }
-  .interface-metric .metric-value { margin-top: 3px; font-size: 19px; }
-  .interface-addresses { display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; }
-  .interface-address { display: inline-flex; gap: 5px; padding: 3px 6px; border: 1px solid var(--app-border); border-radius: 2px; background: var(--app-canvas); white-space: nowrap; }
-  .interface-address small { color: var(--app-muted); }
+  .interface-inventory { container-type: inline-size; }
+  .interface-inventory small { display: block; color: var(--app-muted); }
+  .interface-addresses { display: grid; gap: 6px; }
+  .interface-address code { overflow-wrap: anywhere; }
+  @container (max-width: 720px) {
+    .interface-inventory thead { position: absolute; clip-path: inset(50%); }
+    .interface-inventory tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 10px; gap: 8px; }
+    .interface-inventory tbody tr + tr { border-top: 1px solid var(--app-border); }
+    .interface-inventory tbody td { border: 0; padding: 0; overflow-wrap: anywhere; }
+    .interface-inventory tbody td:nth-child(3), .interface-inventory tbody td:last-child {
+      grid-column: 1 / -1;
+      text-align: left;
+    }
+  }
   .interface-name { display: grid; gap: 2px; }
-  .interface-name small { color: var(--app-muted); }
   .diagnostic-table td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
   .monitor-panel { padding: 16px; }
   .monitor-panel h3 { margin: 0; font-size: 15px; }
@@ -719,7 +726,6 @@ export const smithproxyAppStyles = css`
     .policy-column-resizer { display: none; }
     .policy-row-main > :nth-child(3), .policy-row-main > :nth-child(5), .policy-row-main > :nth-child(6) { display: none; }
     .metric-grid { grid-template-columns: repeat(2, minmax(150px, 1fr)); }
-    .interface-metric-grid { grid-template-columns: repeat(2, minmax(120px, 1fr)); }
     .session-detail { grid-template-columns: repeat(2, minmax(130px, 1fr)); }
     .trend-grid { grid-template-columns: 1fr; }
     .system-grid { grid-template-columns: 1fr; }
@@ -800,7 +806,6 @@ export const smithproxyAppStyles = css`
     .statusbar .spacer { display: none; }
     .status-secondary { display: inline-flex; }
     .metric-grid { grid-template-columns: 1fr; }
-    .interface-metric-grid { grid-template-columns: repeat(2, minmax(100px, 1fr)); }
     .session-detail { grid-template-columns: 1fr; }
     .event-row { grid-template-columns: minmax(110px, 1fr) 72px; }
     .event-row > strong { grid-column: 1 / -1; }

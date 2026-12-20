@@ -8314,8 +8314,7 @@ test('organizes operational surfaces into focused administrator views', async ({
   await page.getByRole('button', {name: 'Interfaces', exact: true}).click();
   const interfaces = page.getByRole('region', {name: 'Network interfaces'});
   await expect(interfaces).toBeVisible();
-  await expect(interfaces.getByText('IPv4 addresses', {exact: true}).locator('..')).toContainText('3');
-  await expect(interfaces.getByText('IPv6 addresses', {exact: true}).locator('..')).toContainText('2');
+  await expect(interfaces).toContainText('3 interfaces · 5 addresses (3 IPv4 · 2 IPv6)');
   const inventory = interfaces.getByRole('table', {name: 'Observed network interfaces'});
   await expect(inventory.getByRole('row').filter({hasText: 'lan0'})).toContainText('Inside');
   await expect(inventory.getByRole('row').filter({hasText: 'lan0'})).toContainText('192.0.2.10/24');
@@ -8362,6 +8361,14 @@ test('does not report invalid interface synchronization as healthy', async ({pag
   await page.goto('/');
   await page.getByRole('button', {name: 'Network', exact: true}).click();
   await page.getByRole('button', {name: 'Interfaces', exact: true}).click();
+
+  const heading = page.getByRole('region', {name: 'Network interfaces'}).locator('.runtime-heading').first();
+  await expect(heading).toContainText('Invalid role map');
+  await expect(heading).not.toContainText('Ready');
+  await page.setViewportSize({width: 390, height: 844});
+  const inventory = page.getByRole('table', {name: 'Observed network interfaces'});
+  expect(await inventory.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0);
+  await expect(inventory.getByText('2001:db8::2/64')).toBeVisible();
 
   const diagnostics = page.locator('details.diagnostic-section').filter({
     hasText: 'Synchronization diagnostics',
