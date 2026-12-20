@@ -6691,6 +6691,38 @@ test('opens real operational views from dashboard runtime metrics', async ({page
   await expect(page.getByRole('table', {name: 'Configured ingress modes'})).toBeVisible();
 });
 
+test('keeps all sixty traffic samples readable and distinguishes gaps from zero', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.route('**/api/v1/metrics/summary', route => {
+    const now = Date.now();
+    const history = Array.from({length: 60}, (_, index) => ({
+      checked_at_unix_ms: now - (59 - index) * 5000,
+      state: index === 23 ? 'unavailable' : 'ready',
+      sessions_active: index === 23 ? 99999 : index % 20,
+      bytes_up: index * 1_000_000_000, bytes_down: index * 500_000_000,
+    }));
+    return route.fulfill({json: {
+      state: 'ready', detail: 'Current listener metrics', checked_at_unix_ms: now,
+      last_success_at_unix_ms: now, history, listeners: [],
+      totals: {workers: 3, sessions_total: 25000, sessions_active: 19,
+        bytes_up: 59_000_000_000, bytes_down: 29_500_000_000},
+    }});
+  });
+  await page.setViewportSize({width: 320, height: 800});
+  await page.goto('/');
+  const chart = page.getByRole('img', {name: /Active session trend/});
+  await expect(chart).toBeVisible();
+  const gap = chart.locator('.trend-bar.unavailable');
+  await expect(chart).toHaveAccessibleName(/Peak 19 sessions across 59 valid samples/);
+  await expect(chart.locator('.trend-bar').first()).toHaveAttribute('title', /^0 sessions/);
+  await expect(gap).toHaveAttribute('title', /Unavailable/);
+  await expect(gap).not.toHaveAttribute('title', /99999/);
+  const bars = page.locator('.trend-bar');
+  await expect(bars).toHaveCount(120);
+  await expect.poll(() => bars.evaluateAll(nodes => Math.min(...nodes.map(node =>
+    node.getBoundingClientRect().width)))).toBeGreaterThanOrEqual(1);
+});
+
 test('hides empty history and never substitutes an older rate for the latest sample', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
   await page.goto('/');

@@ -345,7 +345,7 @@ export const smithproxyAppStyles = css`
   .trend-plot { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 7px; align-items: stretch; margin-top: 12px; }
   .trend-axis-y { display: flex; flex-direction: column; justify-content: space-between; color: var(--app-muted); font-size: 10px; font-variant-numeric: tabular-nums; text-align: right; }
   .trend-chart:only-child { grid-column: 1 / -1; }
-  .trend-bars { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-items: end; gap: 2px; height: 100px; border-bottom: 1px solid var(--app-border); }
+  .trend-bars { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-items: end; gap: min(2px, calc(30% / var(--sample-count))); height: 100px; border-bottom: 1px solid var(--app-border); }
   .trend-axis-x { display: flex; justify-content: space-between; margin: 4px 0 0 36px; color: var(--app-muted); font-size: 10px; }
   .trend-bar { height: max(2px, var(--bar-height)); background: var(--app-brand); opacity: .88; }
   .trend-bar.traffic { background: var(--app-success); }

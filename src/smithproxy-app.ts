@@ -11973,17 +11973,20 @@ export class SmithproxyApp extends LitElement {
             ${missing} missing ${missing === 1 ? 'sample' : 'samples'}
           </span>` : nothing}
         </div>
-        <div class="trend-grid">
+        <div class="trend-grid" style=${`--sample-count:${history.length}`}>
           <div class="trend-chart" role="img"
-            aria-label="Active session trend. Peak ${sessionPeak} sessions across ${history.length} samples.">
+            aria-label="Active session trend. Peak ${sessionPeak} sessions across ${ready.length} valid samples.">
             <header><strong>Active sessions</strong><span>peak ${sessionPeak.toLocaleString()}</span></header>
             <div class="trend-plot"><div class="trend-axis-y" aria-hidden="true"><span>${sessionPeak}</span><span>0</span></div>
               <div class="trend-bars">
-                ${history.map(sample => html`<span
-                  class="trend-bar ${sample.state === 'ready' ? '' : 'unavailable'}"
-                  style=${`--bar-height:${sessionHeight(sample.sessionsActive).toFixed(2)}%`}
-                  title="${sample.sessionsActive} sessions · ${displayState(sample.state)} · ${this.timeLabel(sample.checkedAtUnixMs)}"
-                  aria-hidden="true"></span>`)}
+                ${history.map(sample => {
+                  const measured = sample.state === 'ready';
+                  const label = measured ? `${sample.sessionsActive} sessions` : displayState(sample.state);
+                  return html`<span class="trend-bar ${measured ? '' : 'unavailable'}"
+                    style=${measured ? `--bar-height:${sessionHeight(sample.sessionsActive).toFixed(2)}%` : nothing}
+                    title="${label} · ${this.timeLabel(sample.checkedAtUnixMs)}"
+                    aria-hidden="true"></span>`;
+                })}
               </div>
             </div>${axis}
           </div>
