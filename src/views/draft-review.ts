@@ -1,6 +1,6 @@
 import {html, nothing} from 'lit';
 import type {PolicySummary} from '../api/models';
-import type {DraftAuthIdentity, DraftPreflight, DraftScalar, DraftSnapshot, DraftStructuralOperation} from '../api/draft-client';
+import type {DraftAuthIdentity, DraftCreateOperation, DraftPreflight, DraftScalar, DraftSnapshot, DraftStructuralOperation} from '../api/draft-client';
 import type {RemovalBlocker} from '../state/draft-dependencies';
 import {displayState} from '../state/system-status';
 
@@ -89,8 +89,57 @@ export function draftOperationSummary(operation: DraftStructuralOperation, polic
 
   const name = operation.fields['name'];
   const label = typeof name === 'string' && name ? name : operation.clientId;
+  if (operation.collection === 'policy') return {before: '', after: `${label} · ${placement}`};
   const count = Object.keys(operation.fields).length;
   return {before: 'Does not exist', after: `${label} · ${count} ${count === 1 ? 'field' : 'fields'} · ${placement}`};
+}
+
+export function actionTone(action: string): string {
+  return action === 'accept' || action === 'deny' || action === 'reject' ? action : '';
+}
+
+function policyReferences(values: DraftScalar) {
+  if (!Array.isArray(values) || !values.every(item => typeof item === 'string')) return 'Unavailable';
+  return values.length > 3 ? renderDraftValue(values) : values.join(', ');
+}
+
+function policyEndpoint(addresses?: DraftScalar, ports?: DraftScalar, role?: DraftScalar) {
+  const names = addresses === undefined ? 'Unavailable' : policyReferences(addresses);
+  return html`
+    ${names || 'No address objects'}
+    ${Array.isArray(ports) && ports.length ? html`<div>Ports: ${policyReferences(ports)}</div>` : nothing}
+    ${role ? html`<div>Role: ${role}</div>` : nothing}
+  `;
+}
+
+function renderNewPolicy({fields}: DraftCreateOperation, title: string) {
+  const action = typeof fields.action === 'string' && fields.action ? fields.action : 'Unknown action';
+  const protocol = typeof fields.proto === 'string' ? fields.proto || 'any' : 'Protocol unavailable';
+  return html`
+    <strong>${title}</strong>
+    <div class="draft-policy-action">
+      ${fields.disabled === true ? html`<strong>Disabled</strong>` : nothing}
+      <span class="action-badge ${actionTone(action)}">${action}</span>
+      ${protocol} ${fields.nat ? html`· NAT: ${fields.nat}` : nothing}
+    </div>
+    <div class="draft-transition">
+      <div class="draft-transition-value"><small>Source</small>
+        ${policyEndpoint(fields.src, fields.sport, fields.ingress_role)}</div>
+      <span class="draft-transition-arrow" aria-hidden="true">→</span>
+      <div class="draft-transition-value"><small>Destination</small>
+        ${policyEndpoint(fields.dst, fields.dport, fields.egress_role)}</div>
+    </div>
+  `;
+}
+
+export function renderDraftOperation(operation: DraftStructuralOperation, policyNames: ReadonlyMap<string, string>) {
+  const {before, after} = draftOperationSummary(operation, policyNames);
+  if (operation.op === 'create' && operation.collection === 'policy') return renderNewPolicy(operation, after);
+  return html`<span class="draft-transition">
+    <span class="draft-transition-value"><small>Persistent</small>${before}</span>
+    <span class="draft-transition-arrow" aria-hidden="true">→</span>
+    <span class="draft-transition-value"><small>Pending</small>${after}</span>
+  </span>`;
 }
 
 export function renderDraftSections(preflight: DraftPreflight, draft: DraftSnapshot | undefined, reveal: RevealRow) {

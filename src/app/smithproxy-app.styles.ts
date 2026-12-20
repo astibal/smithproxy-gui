@@ -785,7 +785,8 @@ export const smithproxyAppStyles = css`
   }
   .draft-row:focus { outline: 2px solid var(--app-focus); outline-offset: -2px; }
   .draft-usage summary { margin-top: 6px; cursor: pointer; font: 13px system-ui, sans-serif; }
-  .draft-dependencies { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; font: 12px system-ui, sans-serif; }
+  .draft-dependencies, .draft-policy-action { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; font: 12px system-ui, sans-serif; }
+  .draft-policy-action { margin-bottom: 6px; }
   .draft-dependencies button { min-height: 28px; max-width: 100%; padding: 3px 6px; font: 12px monospace; overflow-wrap: anywhere; }
   .draft-row:last-child { border-bottom: 0; }
   .draft-row.heading > :last-child { text-align: right; }

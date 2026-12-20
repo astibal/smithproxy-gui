@@ -2952,8 +2952,8 @@ async function exerciseOrderedChain(page: Page, direction: 'before' | 'after') {
       op: 'create', local_id: 'chain-policy', client_id: 'chain-policy', collection: 'policy',
       position: {[direction]: 'policy-0'},
       fields: {
-        name: 'pending-anchor', disabled: false, proto: 'tcp', src: ['office'], sport: [],
-        dst: ['internet'], dport: [], features: [], action: 'accept', nat: '', routing: '',
+        name: 'pending-anchor', disabled: true, proto: 'tcp', src: ['office'], sport: ['ephemeral'], ingress_role: 'inside',
+        dst: ['internet'], dport: ['https'], egress_role: 'outside', features: [], action: 'accept', nat: 'auto', routing: '',
         tls_profile: '', ssh_profile: '', detection_profile: '', content_profile: '',
         alg_dns_profile: '', script_profile: '',
       },
@@ -3365,6 +3365,11 @@ test('removes pending create operations only after their draft dependents', asyn
   await expect(addressRow.locator('.draft-transition-value')).toHaveText([
     /Persistent\s*Does not exist/u, /Pending\s*pending-office · 3 fields · Last/u,
   ]);
+  await expect(policyRow).toContainText('pending-policy · Last');
+  await expect(policyRow.locator('.action-badge')).toHaveText('accept');
+  await expect(policyRow.locator('.draft-transition-value')).toHaveText([
+    /Source\s*pending-office/u, /Destination\s*internet/u,
+  ]);
   const addressRemove = addressRow.getByRole('button', {name: /Remove create operation/u});
   await expect(addressRemove).toBeDisabled();
   await expect(addressRemove).toHaveAttribute(
@@ -3392,8 +3397,8 @@ test('blocks removal of pending ordered anchors until position dependents are re
       op: 'create', local_id: 'ordered-anchor', client_id: 'ordered-anchor',
       collection: 'policy', position: {last: true},
       fields: {
-        name: 'pending-anchor', disabled: false, proto: 'tcp', src: ['office'], sport: [],
-        dst: ['internet'], dport: [], features: [], action: 'accept', nat: '', routing: '',
+        name: 'pending-anchor', disabled: true, proto: 'tcp', src: ['office'], sport: ['ephemeral'], ingress_role: 'inside',
+        dst: ['internet'], dport: ['https'], egress_role: 'outside', features: [], action: 'accept', nat: 'auto', routing: '',
         tls_profile: '', ssh_profile: '', detection_profile: '', content_profile: '',
         alg_dns_profile: '', script_profile: '',
       },
@@ -3408,6 +3413,12 @@ test('blocks removal of pending ordered anchors until position dependents are re
 
   const table = page.getByRole('table', {name: 'Pending draft changes'});
   const anchorRow = table.getByRole('row').filter({hasText: 'policy · create'});
+  await expect(anchorRow).toContainText('Disabled');
+  await expect(anchorRow).toContainText('NAT: auto');
+  await expect(anchorRow.locator('.draft-transition-value')).toHaveText([
+    /Source\s*office\s*Ports: ephemeral\s*Role: inside/u,
+    /Destination\s*internet\s*Ports: https\s*Role: outside/u,
+  ]);
   const dependentRow = table.getByRole('row').filter({hasText: 'policy · move'});
   const anchorRemove = anchorRow.getByRole('button', {name: /Remove create operation/u});
   await expect(anchorRemove).toBeDisabled();

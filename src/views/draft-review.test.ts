@@ -24,7 +24,7 @@ describe('draft placement descriptions', () => {
       ...anchor, clientId: 'new', localId: 'create-new', fields: {name: 'Guest'}, position,
     }, names);
     expect(move.after).toBe(expected);
-    expect(create.after).toBe(`Guest · 1 field · ${expected}`);
+    expect(create.after).toBe(`Guest · ${expected}`);
   });
 
   it('keeps policy names out of unrelated collections using the same identifier', () => {

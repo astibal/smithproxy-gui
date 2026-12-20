@@ -132,7 +132,8 @@ import {systemWorkerFields} from './app/worker-fields';
 import {systemTuningFields} from './app/tuning-fields';
 import {renderSidebarNavigation, type ExpandableNavigationItem} from './views/sidebar-navigation';
 import {
-  draftOperationSummary, draftPolicyNames, draftValueSummary, renderDraftDependencies, renderDraftSections, renderDraftValue,
+  actionTone, draftPolicyNames, draftValueSummary, renderDraftDependencies,
+  renderDraftOperation, renderDraftSections, renderDraftValue,
 } from './views/draft-review';
 import {parsePlacement, placementValue, renderPlacementOptions} from './views/draft-placement';
 import {renderApplicationHeader, renderStatusBar} from './views/application-chrome';
@@ -8883,20 +8884,13 @@ export class SmithproxyApp extends LitElement {
             })}
             ${repeat(structuralOperations, operation => operation.localId, operation => {
               const removalBlocker = pendingCreateRemovalBlocker(this.workspaceDraft, operation.localId);
-              const {before, after} = draftOperationSummary(operation, policyNames);
               return html`
               <div class="draft-row" role="row" tabindex="-1" data-draft-row=${`operation:${operation.localId}`}>
                 <div class="draft-path" role="cell">
                   ${operation.collection} · ${operation.op}
                   ${renderDraftDependencies(removalBlocker, revealRow)}
                 </div>
-                <span class="draft-value" role="cell">
-                  <span class="draft-transition">
-                    <span class="draft-transition-value"><small>Persistent</small>${before}</span>
-                    <span class="draft-transition-arrow" aria-hidden="true">→</span>
-                    <span class="draft-transition-value"><small>Pending</small>${after}</span>
-                  </span>
-                </span>
+                <div class="draft-value" role="cell">${renderDraftOperation(operation, policyNames)}</div>
                 <span class="draft-actions" role="cell">
                   ${(operation.op === 'create' && [
                     'address_objects', 'port_objects', 'proto_objects', 'policy',
@@ -9350,8 +9344,6 @@ export class SmithproxyApp extends LitElement {
       const more = assigned.length > 2 ? ` · +${assigned.length - 2}` : '';
       return {match, summary: names ? names + more : 'No routing or inspection profiles'};
     };
-    const actionTone = (action: string): string =>
-      action === 'accept' || action === 'deny' || action === 'reject' ? action : '';
     const rowValues = (row: DraftOrderedRow<PolicySummary>) => {
       if (row.kind === 'create') {
         const text = (field: string, fallback = '') => {
