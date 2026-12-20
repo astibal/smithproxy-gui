@@ -170,6 +170,8 @@ type ObjectUsageFilter = 'all' | 'used' | 'unused';
 type SettingsResolutionList = 'nameservers' | 'udp-quick-ports';
 type NetworkingList = 'interfaces' | 'tcp-ports' | 'tls-ports' | 'udp-ports' |
   'dtls-ports' | 'drop-udp-ports' | 'redirect-exempt-uids' | 'tenant-ranges';
+const unfinishedRoleMessage = 'Use Add interface role or clear the new rule before saving settings.';
+
 type SettingsDestination = {group: SettingsGroup; path?: string | undefined};
 type SettingsSearchGroup = SettingsDestination & {
   name: string;
@@ -6248,6 +6250,7 @@ export class SmithproxyApp extends LitElement {
       return;
     }
     if (!this.draftAvailable || !this.draftClient || this.draftCommitting) return;
+    if (entry.kind === 'settings' && this.hasUnfinishedInterfaceRole()) return;
     const proposedChanges = this.draftChanges(entry);
     if (!proposedChanges) return;
     const changes = this.writableDraftChanges(proposedChanges);
@@ -8217,12 +8220,42 @@ export class SmithproxyApp extends LitElement {
     return this.draftOrderedRows(liveRoles, operations).filter(row => !deletedIds.has(row.id));
   }
 
+  // The settings save only writes existing fields. New rules are staged separately.
+  private hasUnfinishedInterfaceRole(): boolean {
+    const form = this.renderRoot.querySelector<HTMLElement>('[data-new-role]');
+    if (this.drawerError === unfinishedRoleMessage) this.drawerError = undefined;
+    if (!form) return false;
+    const fields = Array.from(form.querySelectorAll('input'));
+    if (!fields.some(input => input.value.trim())) return false;
+
+    this.drawerError = unfinishedRoleMessage;
+    const missing = fields.find(input => input.required && !input.value.trim());
+    const target = missing ?? form.querySelector('button');
+    target?.focus({preventScroll: true});
+    target?.scrollIntoView({block: 'center'});
+    return true;
+  }
+
+  private clearNewInterfaceRole(form: HTMLElement): void {
+    for (const input of form.querySelectorAll('input')) input.value = '';
+    const type = form.querySelector('select');
+    if (type) type.selectedIndex = 0;
+    if (this.drawerError === unfinishedRoleMessage) this.drawerError = undefined;
+    if (this.roleOnlyEdit?.deref() !== form) return;
+
+    const dirty = new Set(this.dirtyDrawerKeys);
+    dirty.delete(this.drawerKey({kind: 'settings', id: 'settings'}));
+    this.dirtyDrawerKeys = dirty;
+    this.roleOnlyEdit = undefined;
+  }
+
   private async createInterfaceRole(button: HTMLButtonElement): Promise<void> {
     if (!this.draftClient || !this.collectionTransactionsAvailable('settings.interfaces') ||
         this.draftSaving || this.draftCommitting) return;
     const input = (field: string) => this.renderRoot.querySelector<HTMLInputElement>(
       `#settings-new-interface-role-${field}`,
     );
+    if (this.drawerError === unfinishedRoleMessage) this.drawerError = undefined;
     const note = input('description');
     const selector = input('match');
     const assignment = input('role');
@@ -8253,17 +8286,8 @@ export class SmithproxyApp extends LitElement {
       // Preserve any edits made while the server was staging this rule.
       const unchanged = type.value === matchType && note.value.trim() === description &&
         selector.value.trim() === match && assignment.value.trim() === role;
-      if (unchanged) {
-        note.value = '';
-        selector.value = '';
-        assignment.value = '';
-        if (note.isConnected && this.roleOnlyEdit?.deref()?.contains(note)) {
-          const dirty = new Set(this.dirtyDrawerKeys);
-          dirty.delete(this.drawerKey({kind: 'settings', id: 'settings'}));
-          this.dirtyDrawerKeys = dirty;
-          this.roleOnlyEdit = undefined;
-        }
-      }
+      const form = button.closest<HTMLElement>('[data-new-role]');
+      if (unchanged && form?.isConnected) this.clearNewInterfaceRole(form);
       this.applyDraft(draft);
       await this.loadDraftPreflight();
     } catch (error) {
@@ -15105,13 +15129,21 @@ export class SmithproxyApp extends LitElement {
               <option value="if_address">Interface address</option>
             </select>
             <label data-setting="new-interface-role" for="settings-new-interface-role-match">Match</label>
-            <input id="settings-new-interface-role-match" maxlength="128"
+            <input id="settings-new-interface-role-match" maxlength="128" required
               placeholder="Exact name, address, or CIDR" />
             <label for="settings-new-interface-role-role">New assigned role</label>
             <input id="settings-new-interface-role-role" maxlength="128" required placeholder="Required role" />
-            <span></span><span><button class="secondary" type="button"
-              ?disabled=${this.draftSaving || this.draftCommitting}
-              @click=${(event: MouseEvent) => this.createInterfaceRole(event.currentTarget as HTMLButtonElement)}>Add interface role</button></span>
+            <span></span><span class="inline-actions">
+              <button class="secondary" type="button" ?disabled=${this.draftSaving || this.draftCommitting}
+                @click=${(event: MouseEvent) => this.createInterfaceRole(event.currentTarget as HTMLButtonElement)}>
+                Add interface role
+              </button>
+              <button class="secondary" type="button" ?disabled=${this.draftSaving || this.draftCommitting}
+                @click=${(event: MouseEvent) => {
+                  const form = (event.currentTarget as HTMLElement).closest<HTMLElement>('[data-new-role]');
+                  if (form) this.clearNewInterfaceRole(form);
+                }}>Clear new rule</button>
+            </span>
           </div>` : html`<div class="privacy-note section">
             The connected Smithproxy version does not advertise structural interface-role changes.
           </div>`}

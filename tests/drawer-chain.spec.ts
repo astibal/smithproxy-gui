@@ -1882,6 +1882,42 @@ test('creates and reorders interface-role rules through structural drafts', asyn
   await expect(roles.last()).toBeEditable();
 });
 
+test('protects unfinished interface-role fields from the general settings save', async ({page}) => {
+  const state: MockState = {
+    smithproxy: 'ready', commitReady: true, structuralCollections: ['settings.interfaces'],
+    structuralMutationRequests: [], draftMutationBatches: [],
+  };
+  await mockSystemApi(page, state, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Network', exact: true}).click();
+  await page.getByRole('button', {name: 'Interfaces', exact: true}).click();
+  await page.getByRole('button', {name: 'New role rule'}).click();
+  const editor = page.getByRole('dialog', {name: 'Edit System settings'});
+  await page.setViewportSize({width: 390, height: 800});
+  const match = editor.getByLabel('Match', {exact: true}).last();
+  const save = editor.getByRole('button', {name: 'Save to draft'});
+  await match.fill('dmz0');
+  await save.click();
+  await expect(editor.getByText('Use Add interface role or clear the new rule before saving settings.')).toBeVisible();
+  await expect(editor.getByLabel('New assigned role')).toBeFocused();
+  await expect(match).toHaveValue('dmz0');
+  await editor.getByLabel('Description').first().fill('Updated LAN');
+  await editor.getByLabel('New assigned role').fill('DMZ');
+  await save.click();
+  await expect(editor.getByRole('button', {name: 'Add interface role'})).toBeFocused();
+  await expect(editor.getByRole('button', {name: 'Add interface role'})).toBeInViewport({ratio: 0.99});
+  expect(state.structuralMutationRequests).toEqual([]);
+  expect(state.draftMutationBatches).toEqual([]);
+  await editor.getByRole('button', {name: 'Clear new rule'}).click();
+  await expect(match).toHaveValue('');
+  await expect(editor.getByLabel('New assigned role')).toHaveValue('');
+  await save.click();
+  await expect(editor).toHaveCount(0);
+  expect(state.draftMutationBatches).toEqual([[
+    {path: 'settings.interfaces.[0].description', value: 'Updated LAN'},
+  ]]);
+});
+
 test('keeps unsaved settings protected when adding an interface-role rule', async ({page}) => {
   await mockSystemApi(page, {
     smithproxy: 'ready', commitReady: true, structuralCollections: ['settings.interfaces'],
