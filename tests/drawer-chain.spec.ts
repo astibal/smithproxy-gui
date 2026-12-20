@@ -8383,16 +8383,43 @@ test('surfaces unmapped configuration sections without exposing their values', a
   await expect(page.getByRole('button', {name: 'Startup & backups', exact: true}))
     .toHaveAttribute('aria-current', 'page');
 
-  const warning = page.getByRole('alert').filter({
-    has: page.getByRole('heading', {name: 'Some configuration is not supported'}),
-  });
+  const warning = page.getByRole('article', {name: 'Some configuration is not supported'});
+  await expect(warning.getByRole('alert')).toBeVisible();
+  await expect(warning.getByRole('searchbox')).toHaveCount(0);
   await expect(warning).toBeVisible();
   await expect(warning).toBeFocused();
   await expect(warning).toBeInViewport();
   await expect(warning).toContainText('future_access_policy');
   await expect(warning).toContainText('settings.future_control');
-  await expect(warning).toContainText('Section not editable');
-  await expect(warning).toContainText('Field not editable');
+  await expect(warning.getByText('Section', {exact: true})).toBeVisible();
+  await expect(warning.getByText('Field', {exact: true})).toBeVisible();
+});
+
+test('filters configuration coverage without hiding results on status reentry', async ({page}) => {
+  await page.setViewportSize({width: 320, height: 800});
+  await mockSystemApi(page, {
+    smithproxy: 'ready', unmappedConfigSections: ['future_access_policy'],
+    unmappedConfigPaths: Array.from({length: 36}, (_, i) => `settings.forwarding.future_parameter_${i}`),
+  }, true);
+  await page.goto('/');
+  const coverage = page.getByRole('button', {name: 'Configuration coverage: 37 unsupported'});
+  await coverage.click();
+  const card = page.getByRole('article', {name: 'Some configuration is not supported'});
+  const list = card.getByRole('region', {name: 'Unmapped configuration settings'});
+  await expect(list.locator('code')).toHaveCount(25);
+  await card.getByRole('button', {name: 'Next'}).click();
+  await expect(list.locator('code')).toHaveCount(12);
+  await expect(list).toContainText('future_parameter_35');
+  const filter = card.getByRole('searchbox', {name: 'Filter by path'});
+  await filter.fill('ACCESS');
+  await expect(list.locator('code')).toHaveText('future_access_policy');
+  await expect(card.getByRole('button', {name: 'Next'})).toHaveCount(0);
+  await filter.fill('missing');
+  await expect(card.getByText('No settings match this path.')).toBeVisible();
+  await coverage.click();
+  await expect(filter).toHaveValue('');
+  await expect(list.locator('code')).toHaveCount(25);
+  await expect.poll(() => card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
 test('keeps mobile draft and startup actions visible without overflowing the topbar', async ({page}) => {

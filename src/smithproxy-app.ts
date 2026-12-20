@@ -142,7 +142,7 @@ import {
   type EditableGuiConfiguration,
 } from './views/gui-configuration-view';
 import {renderTrafficHistory, SamplePosition} from './views/traffic-history';
-import {initialArchiveList} from './views/archive-list';
+import {initialArchiveList, renderCoverageList} from './views/archive-list';
 import {renderBackup, renderManagedResources, type ArchiveOperation} from './views/startup-configuration';
 import {renderInterfaceInventory} from './views/interface-inventory';
 import {defaultNeighborFilters, renderNeighbors} from './views/neighbors';
@@ -586,6 +586,7 @@ export class SmithproxyApp extends LitElement {
   @state() private authIdentityEditors = new Map<string, AuthIdentityEditorState>();
   @state() private fqdnEvaluations = new Map<string, FqdnEvaluation>();
   @state() private archiveInventory: ArchiveInventory | undefined;
+  @state() private coverageList = initialArchiveList;
   @state() private backupList = initialArchiveList;
   @state() private resourceList = initialArchiveList;
   @state() private archiveValidation: ArchiveValidation | undefined;
@@ -1212,6 +1213,7 @@ export class SmithproxyApp extends LitElement {
     this.configSaving = false;
     this.configSaveError = undefined;
     this.archiveInventory = undefined;
+    this.coverageList = initialArchiveList;
     this.resetArchiveSelection();
     this.resourceList = initialArchiveList;
     this.archiveRestore = undefined;
@@ -11805,6 +11807,7 @@ export class SmithproxyApp extends LitElement {
   private async openOperationalHealthDetails(
     target: string, panelId?: 'event-delivery' | 'configuration-access' | 'configuration-coverage',
   ): Promise<void> {
+    if (panelId === 'configuration-coverage') this.coverageList = initialArchiveList;
     let section: ExpandableNavigationItem;
     if (target === 'traffic' || target === 'sessions' || target === 'tls') {
       section = 'Monitoring';
@@ -12708,20 +12711,20 @@ export class SmithproxyApp extends LitElement {
             ` : nothing}
           </article>
           ${(this.snapshot?.unmappedSections.length || this.snapshot?.unmappedPaths.length) ? html`
-            <article class="domain-card" id="configuration-coverage" tabindex="-1" data-system-section="configuration" role="alert">
-              <header>
-                <div><h3>Some configuration is not supported</h3>
-                  <p>The running configuration contains sections or fields added after this GUI version</p></div>
-                <span class="runtime-state danger">● ${this.snapshot.unmappedSections.length + this.snapshot.unmappedPaths.length} unmapped</span>
+            <article class="domain-card" id="configuration-coverage" tabindex="-1" data-system-section="configuration" aria-labelledby="coverage-title">
+              <header role="alert">
+                <div><h3 id="coverage-title">Some configuration is not supported</h3>
+                  <p>This GUI cannot edit the settings below. Their existing values are preserved.</p></div>
               </header>
-              <p>Existing values remain active and untouched. Install a matching GUI version before changing
-                these settings; an unsafe generic editor is intentionally not used.</p>
-              <div class="archive-resources" aria-label="Unmapped configuration settings">
-                ${this.snapshot.unmappedSections.map(section => html`
-                  <div class="archive-resource"><code>${section}</code><span>Section not editable</span></div>`)}
-                ${this.snapshot.unmappedPaths.map(path => html`
-                  <div class="archive-resource"><code>${path}</code><span>Field not editable</span></div>`)}
-              </div>
+              ${renderCoverageList({
+                label: 'Unmapped configuration settings',
+                entries: [
+                  ...this.snapshot.unmappedSections.map(path => ({path, kind: 'Section' as const})),
+                  ...this.snapshot.unmappedPaths.map(path => ({path, kind: 'Field' as const})),
+                ],
+                state: this.coverageList,
+                update: state => { this.coverageList = state; },
+              })}
             </article>
           ` : nothing}
           ${renderBackup({

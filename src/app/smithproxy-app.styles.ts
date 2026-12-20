@@ -646,6 +646,8 @@ export const smithproxyAppStyles = css`
   .archive-hashes code { color: var(--app-text); user-select: all; }
   .system-grid .archive-hashes dd { text-align: left; margin-bottom: 6px; }
   .archive-filter { margin: 12px 0 0; }
+  .archive-filter > .list-filter:first-of-type { flex-basis: 160px; }
+  .archive-pager { display: flex; gap: 6px; margin-left: auto; }
   .archive-filter input { min-width: 0; }
   .archive-resources { max-height: 190px; overflow: auto; margin-top: 14px; border: 1px solid var(--app-border); }
   .archive-resource { display: grid; grid-template-columns: minmax(180px, 1fr) auto auto; gap: 12px; align-items: center; padding: 7px 10px; border-bottom: 1px solid var(--app-border); }

@@ -5,11 +5,14 @@ import type {ArchiveEntry} from '../api/system-client';
 export const initialArchiveList = {query: '', page: 0};
 export type ArchiveListState = typeof initialArchiveList;
 
-interface ArchiveList {
+interface PathList<T extends {path: string}> {
   label: string;
-  entries: readonly ArchiveEntry[];
+  entries: readonly T[];
   state: ArchiveListState;
   update(state: ArchiveListState): void;
+}
+
+interface ArchiveList extends PathList<ArchiveEntry> {
   formatBytes(size: number): string;
   actions?(entry: ArchiveEntry): TemplateResult;
 }
@@ -40,6 +43,19 @@ export function renderArchiveHashes(saved?: string, selected?: string): Template
 }
 
 export function renderArchiveList(model: ArchiveList): TemplateResult {
+  return renderPaths(model, 'files', entry => html`
+    <span>${model.formatBytes(entry.size)}${entry.executable ? ' · executable' : ''}</span>
+    ${model.actions?.(entry) ?? nothing}
+  `);
+}
+
+export function renderCoverageList(model: PathList<{path: string; kind: 'Section' | 'Field'}>) {
+  return renderPaths(model, 'settings', entry => html`<span>${entry.kind}</span>`);
+}
+
+function renderPaths<T extends {path: string}>(
+  model: PathList<T>, noun: string, details: (entry: T) => TemplateResult,
+): TemplateResult {
   const {entries, state, update, label} = model;
   const query = state.query.trim().toLowerCase();
   const matches = query ? entries.filter(entry => entry.path.toLowerCase().includes(query)) : entries;
@@ -49,7 +65,7 @@ export function renderArchiveList(model: ArchiveList): TemplateResult {
   const rows = matches.slice(start, start + pageSize);
   const count = matches.length;
   const range = pages > 1 ? `${start + 1}–${start + rows.length} of ${count}` : String(count);
-  const summary = query ? `${range} matching` : `${range} files`;
+  const summary = query ? `${range} matching` : `${range} ${noun}`;
 
   // Keep the search field mounted while resetting the scroll position for new results.
   return html`<div role="group" aria-label=${label}>
@@ -61,20 +77,21 @@ export function renderArchiveList(model: ArchiveList): TemplateResult {
         </label>
         <span class="list-filter-summary" role="status">${summary}</span>
         ${pages > 1 ? html`
-          <button type="button" class="secondary" ?disabled=${page === 0}
-            @click=${() => update({...state, page: page - 1})}>Previous</button>
-          <button type="button" class="secondary" ?disabled=${page + 1 === pages}
-            @click=${() => update({...state, page: page + 1})}>Next</button>
+          <div class="archive-pager">
+            <button type="button" class="secondary" ?disabled=${page === 0}
+              @click=${() => update({...state, page: page - 1})}>Previous</button>
+            <button type="button" class="secondary" ?disabled=${page + 1 === pages}
+              @click=${() => update({...state, page: page + 1})}>Next</button>
+          </div>
         ` : nothing}
       </div>
     ` : nothing}
     ${rows.length ? keyed(state, html`
       <div class="archive-resources" tabindex="0" role="region" aria-label=${label}>
         ${rows.map(entry => html`<div class="archive-resource">
-          <code>${entry.path}</code><span>${model.formatBytes(entry.size)}${entry.executable ? ' · executable' : ''}</span>
-          ${model.actions?.(entry) ?? nothing}
+          <code>${entry.path}</code>${details(entry)}
         </div>`)}
       </div>
-    `) : html`<p>No files match this path.</p>`}
+    `) : html`<p>No ${noun} match this path.</p>`}
   </div>`;
 }
