@@ -1433,7 +1433,9 @@ export class SmithproxyApp extends LitElement {
         return;
       }
       this.snapshot = snapshot;
-      this.restoreDrawerRoute();
+      // Closing updates the drawer stack immediately. Until popstate, the URL
+      // can still point at the editor we just closed.
+      if (!this.drawerHistoryNavigationPending) this.restoreDrawerRoute();
       this.configError = undefined;
       this.configRefreshDeferred = false;
       const draftBaseRevision = this.workspaceDraft?.baseRevision;

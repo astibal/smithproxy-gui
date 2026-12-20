@@ -5568,6 +5568,38 @@ test('binds system, capture, and nested security editors to persistent values', 
   await expect(rule.getByLabel('Replace every Nth match')).toHaveAttribute('readonly', '');
 });
 
+test('does not reopen an editor when a snapshot during drawer close precedes popstate', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Policy', exact: true}).click();
+  const opener = page.getByRole('button', {name: /Policy 1 office/i});
+  await opener.click();
+  const editor = page.getByRole('dialog', {name: 'Edit Policy 1', exact: true});
+  await expect(editor).toBeVisible();
+
+  // Make a background refresh finish while history still contains the closed editor's URL.
+  await page.locator('smithproxy-gui').evaluate((app: HTMLElement & {
+    refreshConfiguration: (force: boolean) => Promise<void>;
+    updateComplete: Promise<unknown>;
+  }) => {
+    const go = history.go.bind(history);
+    history.go = async delta => {
+      history.go = go;
+      await app.refreshConfiguration(true);
+      await app.updateComplete;
+      go(delta);
+    };
+  });
+  const snapshot = page.waitForResponse('**/api/v1/config/snapshot');
+  await page.keyboard.press('Escape');
+  await snapshot;
+  await expect.poll(() => new URL(page.url()).searchParams.has('edit')).toBe(false);
+  await expect(editor).toBeHidden();
+  await expect(opener).toBeFocused();
+  await page.goForward();
+  await expect(editor).toBeVisible();
+});
+
 test('restores drawer routes and manages focus across the chain', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
   await page.goto('/');
