@@ -217,7 +217,14 @@ export const smithproxyAppStyles = css`
   .policy-bulk-primary { flex-basis: 100%; }
   .policy-bulk-primary:has(+ .policy-bulk-fields) { padding-bottom: 8px; border-bottom: 1px solid var(--app-border); }
   .policy-bulk-primary strong { margin-right: auto; }
-  .policy-bulk-fields { flex-basis: 100%; }
+  .policy-bulk-fields { flex-basis: 100%; min-width: 0; gap: 10px 20px; }
+  .policy-bulk-field { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 100%; }
+  .policy-bulk-field select { min-width: 0; max-width: 100%; }
+  @media (max-width: 600px) {
+    .policy-bulk-field { width: 100%; }
+    .policy-bulk-field select { flex: 1 1 110px; }
+    .policy-bulk-field:has(button + button) select { flex-basis: 100%; }
+  }
   .policy-icon-action { min-width: 34px; padding-inline: 8px; font-size: 16px; }
   .primary { padding: 8px 13px; border: 1px solid var(--app-brand); border-radius: 3px; background: var(--app-brand); color: var(--app-on-brand); font-weight: 650; cursor: pointer; }
   button:disabled { cursor: not-allowed; opacity: .55; }

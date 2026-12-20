@@ -9199,14 +9199,14 @@ export class SmithproxyApp extends LitElement {
               title="Disable selected policies"
               ?disabled=${!bulkDraftReady || this.draftSaving || this.draftCommitting}
               @click=${() => { void this.setSelectedPoliciesEnabled(false); }}>⊘</button>
-            <button class="secondary policy-icon-action" type="button" aria-label="Move selected up"
+            <button class="secondary" type="button"
               title=${bulkMoveBlocker ?? 'Move the selection to the first positions'}
               ?disabled=${bulkMoveBlocker !== undefined || this.draftSaving || this.draftCommitting}
-              @click=${() => { void this.moveSelectedPolicies('first'); }}>⇈</button>
-            <button class="secondary policy-icon-action" type="button" aria-label="Move selected down"
+              @click=${() => { void this.moveSelectedPolicies('first'); }}>Move to top</button>
+            <button class="secondary" type="button"
               title=${bulkMoveBlocker ?? 'Move the selection to the last positions'}
               ?disabled=${bulkMoveBlocker !== undefined || this.draftSaving || this.draftCommitting}
-              @click=${() => { void this.moveSelectedPolicies('last'); }}>⇊</button>
+              @click=${() => { void this.moveSelectedPolicies('last'); }}>Move to bottom</button>
             <button class="secondary danger-button" type="button"
               title=${bulkDeleteBlocker ?? 'Delete the selection when the draft is committed'}
               ?disabled=${bulkDeleteBlocker !== undefined || this.draftSaving || this.draftCommitting}
@@ -9218,75 +9218,83 @@ export class SmithproxyApp extends LitElement {
           ` : nothing}
           </div>
           ${showBulkEdits ? html`
-          <div class="policy-bulk-fields" aria-label="Change selected policy fields">
-            <select aria-label="Set selected policy action" .value=${this.policyBulkAction}
-              ?disabled=${!bulkDraftReady || this.draftSaving || this.draftCommitting}
-              @change=${(event: Event) => {
-                const value = (event.currentTarget as HTMLSelectElement).value;
-                if (policyActions.some(action => action === value)) {
-                  this.policyBulkAction = value as (typeof policyActions)[number];
-                }
-              }}>
-              ${policyActions.map(action => html`<option value=${action}>${displayState(action)}</option>`)}
-            </select>
-            <button class="secondary" type="button"
-              ?disabled=${!bulkDraftReady || this.draftSaving || this.draftCommitting}
-              @click=${() => { void this.setSelectedPoliciesAction(); }}>Apply action</button>
-            <select aria-label="Set selected policy NAT" .value=${this.policyBulkNat}
-              ?disabled=${!bulkDraftReady || this.draftSaving || this.draftCommitting}
-              @change=${(event: Event) => {
-                const value = (event.currentTarget as HTMLSelectElement).value;
-                if (policyNatModes.some(mode => mode === value)) {
-                  this.policyBulkNat = value as (typeof policyNatModes)[number];
-                }
-              }}>
-              <option value="auto">Automatic NAT</option><option value="none">No NAT</option>
-            </select>
-            <button class="secondary" type="button"
-              ?disabled=${!bulkDraftReady || this.draftSaving || this.draftCommitting}
-              @click=${() => { void this.setSelectedPoliciesNat(); }}>Apply NAT</button>
-            <select aria-label="Selected policy feature" .value=${this.policyBulkFeature}
-              ?disabled=${!bulkDraftReady || this.draftSaving || this.draftCommitting}
-              @change=${(event: Event) => {
-                const value = (event.currentTarget as HTMLSelectElement).value;
-                if (policyFeatures.some(feature => feature === value)) {
-                  this.policyBulkFeature = value as (typeof policyFeatures)[number];
-                }
-              }}>
-              ${policyFeatures.map(feature => html`<option value=${feature}>${feature}</option>`)}
-            </select>
-            <button class="secondary" type="button"
-              ?disabled=${!bulkDraftReady || this.draftSaving || this.draftCommitting}
-              @click=${() => { void this.setSelectedPoliciesFeature(true); }}>Add feature</button>
-            <button class="secondary" type="button"
-              ?disabled=${!bulkDraftReady || this.draftSaving || this.draftCommitting}
-              @click=${() => { void this.setSelectedPoliciesFeature(false); }}>Remove feature</button>
-            <select aria-label="Selected policy profile type" .value=${this.policyBulkProfileKind}
-              ?disabled=${!bulkDraftReady || this.draftSaving || this.draftCommitting}
-              @change=${(event: Event) => {
-                const value = (event.currentTarget as HTMLSelectElement).value;
-                if (supportedProfileCreateTypes.has(value as ProfileCreateType)) {
-                  this.policyBulkProfileKind = value as ProfileCreateType;
-                  this.policyBulkProfileValue = '';
-                }
-              }}>
-              ${visiblePolicyProfileAssignments.map(item => html`
-                <option value=${item.kind} ?selected=${item.kind === this.policyBulkProfileKind}>
-                  ${item.label} profile
-                </option>`)}
-            </select>
-            <select aria-label="Selected policy profile" .value=${this.policyBulkProfileValue}
-              ?disabled=${!bulkDraftReady || this.draftSaving || this.draftCommitting}
-              @change=${(event: Event) => {
-                this.policyBulkProfileValue = (event.currentTarget as HTMLSelectElement).value;
-              }}>
-              <option value="" ?selected=${this.policyBulkProfileValue === ''}>None</option>
-              ${bulkProfileOptions.map(name => html`
-                <option value=${name} ?selected=${name === this.policyBulkProfileValue}>${name}</option>`)}
-            </select>
-            <button class="secondary" type="button"
-              ?disabled=${!bulkDraftReady || this.draftSaving || this.draftCommitting}
-              @click=${() => { void this.setSelectedPoliciesProfile(); }}>Apply profile</button>
+          <div class="policy-bulk-fields" role="group" aria-label="Change selected policy fields">
+            <div class="policy-bulk-field" role="group" aria-label="Action">
+              <select aria-label="Set selected policy action" .value=${this.policyBulkAction}
+                ?disabled=${!bulkDraftReady || this.draftSaving || this.draftCommitting}
+                @change=${(event: Event) => {
+                  const value = (event.currentTarget as HTMLSelectElement).value;
+                  if (policyActions.some(action => action === value)) {
+                    this.policyBulkAction = value as (typeof policyActions)[number];
+                  }
+                }}>
+                ${policyActions.map(action => html`<option value=${action}>${displayState(action)}</option>`)}
+              </select>
+              <button class="secondary" type="button"
+                ?disabled=${!bulkDraftReady || this.draftSaving || this.draftCommitting}
+                @click=${() => { void this.setSelectedPoliciesAction(); }}>Apply action</button>
+            </div>
+            <div class="policy-bulk-field" role="group" aria-label="NAT">
+              <select aria-label="Set selected policy NAT" .value=${this.policyBulkNat}
+                ?disabled=${!bulkDraftReady || this.draftSaving || this.draftCommitting}
+                @change=${(event: Event) => {
+                  const value = (event.currentTarget as HTMLSelectElement).value;
+                  if (policyNatModes.some(mode => mode === value)) {
+                    this.policyBulkNat = value as (typeof policyNatModes)[number];
+                  }
+                }}>
+                <option value="auto">Automatic NAT</option><option value="none">No NAT</option>
+              </select>
+              <button class="secondary" type="button"
+                ?disabled=${!bulkDraftReady || this.draftSaving || this.draftCommitting}
+                @click=${() => { void this.setSelectedPoliciesNat(); }}>Apply NAT</button>
+            </div>
+            <div class="policy-bulk-field" role="group" aria-label="Features">
+              <select aria-label="Selected policy feature" .value=${this.policyBulkFeature}
+                ?disabled=${!bulkDraftReady || this.draftSaving || this.draftCommitting}
+                @change=${(event: Event) => {
+                  const value = (event.currentTarget as HTMLSelectElement).value;
+                  if (policyFeatures.some(feature => feature === value)) {
+                    this.policyBulkFeature = value as (typeof policyFeatures)[number];
+                  }
+                }}>
+                ${policyFeatures.map(feature => html`<option value=${feature}>${feature}</option>`)}
+              </select>
+              <button class="secondary" type="button"
+                ?disabled=${!bulkDraftReady || this.draftSaving || this.draftCommitting}
+                @click=${() => { void this.setSelectedPoliciesFeature(true); }}>Add feature</button>
+              <button class="secondary" type="button"
+                ?disabled=${!bulkDraftReady || this.draftSaving || this.draftCommitting}
+                @click=${() => { void this.setSelectedPoliciesFeature(false); }}>Remove feature</button>
+            </div>
+            <div class="policy-bulk-field" role="group" aria-label="Profiles">
+              <select aria-label="Selected policy profile type" .value=${this.policyBulkProfileKind}
+                ?disabled=${!bulkDraftReady || this.draftSaving || this.draftCommitting}
+                @change=${(event: Event) => {
+                  const value = (event.currentTarget as HTMLSelectElement).value;
+                  if (supportedProfileCreateTypes.has(value as ProfileCreateType)) {
+                    this.policyBulkProfileKind = value as ProfileCreateType;
+                    this.policyBulkProfileValue = '';
+                  }
+                }}>
+                ${visiblePolicyProfileAssignments.map(item => html`
+                  <option value=${item.kind} ?selected=${item.kind === this.policyBulkProfileKind}>
+                    ${item.label} profile
+                  </option>`)}
+              </select>
+              <select aria-label="Selected policy profile" .value=${this.policyBulkProfileValue}
+                ?disabled=${!bulkDraftReady || this.draftSaving || this.draftCommitting}
+                @change=${(event: Event) => {
+                  this.policyBulkProfileValue = (event.currentTarget as HTMLSelectElement).value;
+                }}>
+                <option value="" ?selected=${this.policyBulkProfileValue === ''}>None</option>
+                ${bulkProfileOptions.map(name => html`
+                  <option value=${name} ?selected=${name === this.policyBulkProfileValue}>${name}</option>`)}
+              </select>
+              <button class="secondary" type="button"
+                ?disabled=${!bulkDraftReady || this.draftSaving || this.draftCommitting}
+                @click=${() => { void this.setSelectedPoliciesProfile(); }}>Apply profile</button>
+            </div>
           </div>
           ` : nothing}
           ${this.policyBulkMessage ? html`<span class="validation" role="status">${this.policyBulkMessage}</span>` : nothing}

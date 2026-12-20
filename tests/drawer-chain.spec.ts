@@ -6515,7 +6515,14 @@ test('moves selected live policies last in one atomic batch while preserving the
 
   const actions = page.getByRole('group', {name: 'Policy bulk actions'});
   await actions.getByRole('button', {name: 'Select visible'}).click();
-  await actions.getByRole('button', {name: 'Move selected down'}).click();
+  await page.setViewportSize({width: 375, height: 812});
+  const features = actions.getByRole('group', {name: 'Features', exact: true});
+  const profiles = actions.getByRole('group', {name: 'Profiles', exact: true});
+  await expect(features.getByRole('button', {name: 'Remove feature'})).toBeVisible();
+  await expect(profiles.getByRole('button', {name: 'Apply profile'})).toBeVisible();
+  expect(await actions.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await page.setViewportSize({width: 1280, height: 720});
+  await actions.getByRole('button', {name: 'Move to bottom'}).click();
 
   await expect(actions.getByText('2 policies moved last in the workspace draft.')).toBeVisible();
   await expect(page.getByRole('button', {name: 'Review draft · 3'})).toBeVisible();
@@ -6546,7 +6553,7 @@ test('does not retain a bulk policy move when the selection is already at the ed
 
   await page.getByRole('checkbox', {name: 'Select policy Policy 1'}).check();
   const actions = page.getByRole('group', {name: 'Policy bulk actions'});
-  await actions.getByRole('button', {name: 'Move selected up'}).click();
+  await actions.getByRole('button', {name: 'Move to top'}).click();
 
   await expect(actions.getByText('Selected policies are already first.')).toBeVisible();
   await expect(actions.getByText('0 selected')).toBeVisible();
