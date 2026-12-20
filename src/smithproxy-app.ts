@@ -8705,6 +8705,27 @@ export class SmithproxyApp extends LitElement {
     this.openSystemDrawer('settings', origin, section?.group, path);
   }
 
+  private async removeReviewedRow(event: MouseEvent, remove: () => Promise<void>): Promise<void> {
+    const button = event.currentTarget as HTMLButtonElement;
+    const row = button.closest<HTMLElement>('[data-draft-row]');
+    if (!row || this.shadowRoot?.activeElement !== button) return remove();
+
+    // Hold focus outside the button while the write disables it. A legitimate
+    // change of focus during the request takes priority over our fallback.
+    const rows = [...this.renderRoot.querySelectorAll<HTMLElement>('[data-draft-row]')];
+    const index = rows.indexOf(row);
+    row.focus({preventScroll: true});
+    await remove();
+    await this.updateComplete;
+    const focusMoved = this.ownerDocument.activeElement !== this.ownerDocument.body;
+    if (this.activeSection !== 'Draft' || row.isConnected || focusMoved) return;
+
+    const remaining = this.renderRoot.querySelectorAll<HTMLElement>('[data-draft-row]');
+    const destination = remaining[Math.min(index, remaining.length - 1)] ??
+      this.renderRoot.querySelector<HTMLElement>('#empty-draft');
+    destination?.focus();
+  }
+
   private revealDraftRow(key: string): void {
     const row = this.renderRoot.querySelector<HTMLElement>(`[data-draft-row="${CSS.escape(key)}"]`);
     row?.focus({preventScroll: true});
@@ -8809,7 +8830,7 @@ export class SmithproxyApp extends LitElement {
         ` : nothing}
         ${pendingCount === 0 ? html`
           <div class="empty-state">
-            <h2>No pending changes</h2>
+            <h2 id="empty-draft" tabindex="-1">No pending changes</h2>
             <p>Edits from policies and referenced objects will appear here before commit.</p>
           </div>
         ` : html`
@@ -8819,7 +8840,7 @@ export class SmithproxyApp extends LitElement {
               <span role="columnheader">Change</span>
               <span role="columnheader">Action</span>
             </div>
-            ${changes.map(change => {
+            ${repeat(changes, change => change.path, change => {
               const target = this.draftTargetForPath(change.path);
               const removalBlocker = draftChangeRemovalBlocker(this.workspaceDraft, change.path);
               return html`<div class="draft-row" role="row" tabindex="-1" data-draft-row=${`field:${change.path}`}>
@@ -8852,11 +8873,12 @@ export class SmithproxyApp extends LitElement {
                     title=${removalBlocker?.message ?? nothing}
                     ?disabled=${removalBlocker !== undefined || this.draftSaving ||
                       this.draftValidating || this.draftCommitting}
-                    @click=${() => this.removeDraftChange(change.path)}>Remove</button>
+                    @click=${(event: MouseEvent) =>
+                      this.removeReviewedRow(event, () => this.removeDraftChange(change.path))}>Remove</button>
                 </span>
               </div>`;
             })}
-            ${structuralOperations.map(operation => {
+            ${repeat(structuralOperations, operation => operation.localId, operation => {
               const removalBlocker = pendingCreateRemovalBlocker(this.workspaceDraft, operation.localId);
               const {before, after} = draftOperationSummary(operation, policyNames);
               return html`
@@ -8895,7 +8917,8 @@ export class SmithproxyApp extends LitElement {
                     title=${removalBlocker?.message ?? nothing}
                     ?disabled=${removalBlocker !== undefined || this.draftSaving ||
                       this.draftValidating || this.draftCommitting}
-                    @click=${() => this.removeDraftOperation(operation.localId)}>Remove</button>
+                    @click=${(event: MouseEvent) =>
+                      this.removeReviewedRow(event, () => this.removeDraftOperation(operation.localId))}>Remove</button>
                 </span>
               </div>`;
             })}

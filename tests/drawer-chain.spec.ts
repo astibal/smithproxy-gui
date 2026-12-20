@@ -4789,6 +4789,63 @@ test('blocks profile deletion for authentication identity references', async ({p
   await expectNoWcagViolations(page);
 });
 
+test('respects a new focus destination while a draft operation is being removed', async ({page}) => {
+  await mockSystemApi(page, {
+    smithproxy: 'ready',
+    initialDraftChanges: [{path: 'settings.ssl_workers', value: 8}],
+    initialStructuralOperations: [{
+      op: 'move', local_id: 'move-policy-1', collection: 'policy',
+      entity_id: 'cfg:policy:second', position: {before: 'cfg:policy:first'},
+    }],
+  }, true);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/v1/config/draft/operations/remove', async route => {
+    await pending;
+    await route.fallback();
+  });
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Review draft · 2'}).click();
+  const remove = page.getByRole('button', {name: /Remove move operation/});
+  const search = page.getByRole('searchbox', {name: 'Search', exact: true});
+  try {
+    await remove.press('Enter');
+    await expect(remove).toBeDisabled();
+    await search.focus();
+  } finally {
+    release();
+  }
+  await expect(remove).toHaveCount(0);
+  await expect(page.getByRole('button', {name: /Remove settings.ssl_workers/})).toBeEnabled();
+  await expect(search).toBeFocused();
+});
+
+test('keeps draft disclosure and keyboard focus with surviving rows after removal', async ({page}) => {
+  await mockSystemApi(page, {
+    smithproxy: 'ready',
+    initialDraftChanges: [
+      {path: 'policy.[0].dst', value: ['first', 'second', 'third', 'last-network']},
+      {path: 'policy.[0].src', value: ['one', 'two', 'three', 'last-source']},
+      {path: 'settings.ssl_workers', value: 8},
+    ],
+  }, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Review draft · 3'}).click();
+  const table = page.getByRole('table', {name: 'Pending draft changes'});
+  const source = table.getByRole('row').filter({hasText: 'policy.[0].src'});
+  await source.locator('summary').press('Enter');
+  await expect(source.getByText('last-source', {exact: true})).toBeVisible();
+  await table.getByRole('button', {name: 'Remove policy.[0].dst from draft'}).press('Enter');
+  await expect(table.getByRole('row')).toHaveCount(3);
+  await expect(source.getByText('last-source', {exact: true})).toBeVisible();
+  await expect(source).toBeFocused();
+  await table.getByRole('button', {name: 'Remove settings.ssl_workers from draft'}).press('Enter');
+  await expect(table.getByRole('row')).toHaveCount(2);
+  await expect(source).toBeFocused();
+  await source.getByRole('button', {name: /Remove/}).press('Enter');
+  await expect(page.getByRole('heading', {name: 'No pending changes'})).toBeFocused();
+});
+
 test('reveals values beyond draft previews without entering an editor', async ({page}) => {
   const name = 'office-'.repeat(24) + 'east';
   const state: MockState = {
