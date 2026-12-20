@@ -1,4 +1,5 @@
 import {html, nothing} from 'lit';
+import {repeat} from 'lit/directives/repeat.js';
 import type {NeighborEntrySnapshot} from '../api/system-client';
 import {neighborTotals, orderNeighbors, type NeighborOrder} from '../monitoring/neighbor-order';
 
@@ -38,10 +39,14 @@ export function renderNeighbors(
   const rows = results.slice(start, start + pageSize);
   function changePage(event: Event, page: number) {
     const button = event.currentTarget as HTMLButtonElement;
-    button.closest('section')?.querySelector('.neighbor-filters')?.scrollIntoView({block: 'start'});
+    const controls = button.closest('section')?.querySelector('.neighbor-filters');
     update({...filters, page});
+    // Scroll after replacing the keyed rows so scroll anchoring cannot undo the move.
+    requestAnimationFrame(() => controls?.scrollIntoView({block: 'start'}));
   }
 
+  const metric = filters.order === 'upload' || filters.order === 'download' ? filters.order : 'traffic';
+  const columns = {traffic: 'Traffic', upload: 'Upload', download: 'Download'};
   const range = pages > 1 ? `${start + 1}–${start + rows.length} of ` : '';
   return html`
     ${entries.length || canClear ? html`
@@ -69,6 +74,8 @@ export function renderNeighbors(
             }}>
               <option value="reported">Reported order</option>
               <option value="traffic">Most traffic</option>
+              <option value="upload">Most uploaded</option>
+              <option value="download">Most downloaded</option>
               <option value="observations">Most observations</option>
               <option value="recent">Last seen</option>
               <option value="endpoint">Endpoint A–Z</option>
@@ -97,17 +104,25 @@ export function renderNeighbors(
     ` : nothing}
     <div class="table network-config-table neighbor-table" tabindex="0">
       <table class="listener-table" aria-label="Observed network neighbors">
-        <thead><tr><th>Endpoint</th><th>Tags</th><th>Last seen</th><th>Observations</th><th>Traffic</th><th>Labels</th></tr></thead>
+        <thead><tr><th>Endpoint</th><th>Tags</th><th>Last seen</th><th>Observations</th><th>${columns[metric]}</th><th>Labels</th></tr></thead>
         <tbody>
-          ${rows.map(entry => {
+          ${repeat(rows, entry => entry.hostname, entry => {
             const labels = [...new Set(entry.samples.flatMap(sample => sample.labels))];
-            const {observations, traffic} = neighborTotals(entry);
+            const totals = neighborTotals(entry);
             return html`<tr>
               <td><strong>${entry.hostname}</strong></td>
               <td data-label="Tags">${entry.tags || 'None'}</td>
               <td data-label="Last seen">${timeLabel(entry.lastSeenUnixSeconds * 1000)}</td>
-              <td data-label="Observations">${observations.toLocaleString()}</td>
-              <td data-label="Traffic">${formatBytes(traffic)}</td>
+              <td data-label="Observations">${totals.observations.toLocaleString()}</td>
+              <td data-label=${columns[metric]}>
+                <details>
+                  <summary aria-label=${`${columns[metric]} for ${entry.hostname}: ${formatBytes(totals[metric])}`}>
+                    ${formatBytes(totals[metric])}
+                  </summary>
+                  ${(['traffic', 'upload', 'download'] as const).filter(key => key !== metric).map(key =>
+                    html`<div>${columns[key]} ${formatBytes(totals[key])}</div>`)}
+                </details>
+              </td>
               <td data-label="Labels">${labels.length > 0 ? labels.join(' · ') : 'None'}</td>
             </tr>`;
           })}

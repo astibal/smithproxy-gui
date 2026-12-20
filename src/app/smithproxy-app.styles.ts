@@ -332,6 +332,8 @@ export const smithproxyAppStyles = css`
   .neighbor-results > span { margin-right: auto; }
   .table.neighbor-table { margin-top: 0; }
   .neighbor-table td { overflow-wrap: anywhere; }
+  .neighbor-table summary { cursor: pointer; white-space: nowrap; }
+  .neighbor-table details div { color: var(--app-muted); font-size: 12px; margin-top: 4px; }
   @container (max-width: 720px) {
     .neighbor-table thead { position: absolute; clip-path: inset(50%); }
     .neighbor-table tbody tr { display: grid; padding: 10px; gap: 5px; }

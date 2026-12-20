@@ -11,6 +11,8 @@ const entries = [
 it('orders neighbors across samples and directions without changing the snapshot or breaking ties', () => {
   const names = (order: NeighborOrder) => orderNeighbors(entries, order).map(entry => entry.hostname);
   expect(names('traffic')).toEqual(['pc1', 'pc2', 'pc10']);
+  expect(names('upload')).toEqual(['pc1', 'pc2', 'pc10']);
+  expect(names('download')).toEqual(['pc2', 'pc1', 'pc10']);
   expect(names('observations')).toEqual(['pc2', 'pc1', 'pc10']);
   expect(names('endpoint')).toEqual(['pc1', 'pc2', 'pc10']);
   expect(names('recent')).toEqual(['pc10', 'pc2', 'pc1']);

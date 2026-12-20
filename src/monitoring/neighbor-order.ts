@@ -1,17 +1,19 @@
 import type {NeighborEntrySnapshot} from '../api/system-client';
 
-export type NeighborOrder = 'reported' | 'traffic' | 'observations' | 'recent' | 'endpoint';
+export type NeighborOrder = 'reported' | 'traffic' | 'upload' | 'download' | 'observations' | 'recent' | 'endpoint';
 
 const names = new Intl.Collator(undefined, {numeric: true});
 
 export function neighborTotals(entry: NeighborEntrySnapshot) {
   let observations = 0;
-  let traffic = 0;
+  let upload = 0;
+  let download = 0;
   for (const sample of entry.samples) {
     observations += sample.observations;
-    traffic += sample.bytesUp + sample.bytesDown;
+    upload += sample.bytesUp;
+    download += sample.bytesDown;
   }
-  return {observations, traffic};
+  return {observations, upload, download, traffic: upload + download};
 }
 
 export function orderNeighbors(entries: readonly NeighborEntrySnapshot[], order: NeighborOrder) {

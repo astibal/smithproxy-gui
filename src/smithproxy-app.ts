@@ -11315,8 +11315,8 @@ export class SmithproxyApp extends LitElement {
         </div>
         <div class="neighbor-summary">
           <div>${neighbors.hostsTotal.toLocaleString()} known ${neighbors.hostsTotal === 1 ? 'endpoint' : 'endpoints'}
-            · ${neighbors.activeToday.toLocaleString()} active today · ${neighbors.activeWeek.toLocaleString()} in 7 days</div>
-          <div>30 days · ${neighbors.observations.toLocaleString()} observations · ${traffic}
+            · ${neighbors.activeToday.toLocaleString()} ${presentation.current ? 'active today' : 'active on sample day'} · ${neighbors.activeWeek.toLocaleString()} in 7 days</div>
+          <div>${neighbors.observations.toLocaleString()} observations · ${traffic}
             · ${neighbors.taggedHosts.toLocaleString()} tagged</div>
         </div>
         ${this.renderCollectorNotice(presentation, neighbors.lastSuccessAtUnixMs)}

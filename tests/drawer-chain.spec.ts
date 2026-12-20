@@ -11146,6 +11146,14 @@ test('pages neighborhood endpoints and searches all activity before slicing the 
   await expect(rows).toHaveCount(2);
   await panel.getByRole('button', {name: 'Clear filter'}).click();
   await expect(rows.first()).toContainText('client-102.example');
+  await order.selectOption('upload');
+  await expect(panel.getByRole('columnheader', {name: 'Upload'})).toHaveCount(1);
+  await rows.first().locator('summary').click();
+  await expect(rows.first()).toContainText('Download 2.00 kB');
+  await expect(rows.first()).toContainText('Traffic 105 kB');
+  await order.selectOption('download');
+  await expect(rows.first().locator('summary')).toHaveText('2.00 kB');
+  await expect(rows.first().locator('details')).not.toHaveAttribute('open');
   await order.selectOption('reported');
   await expect(rows.first()).toContainText('client-0.example');
 });
@@ -11161,6 +11169,9 @@ test('filters neighborhood details independently of aggregate host counts', asyn
   const table = neighbors.getByRole('table');
   await expect(table.getByText('workstation.example')).toBeInViewport();
   expect(await table.evaluate(node => node.scrollWidth <= node.parentElement!.clientWidth)).toBe(true);
+  await table.locator('summary').click();
+  await expect(table.getByText('Upload 1.00 kB')).toBeVisible();
+  await expect(table.getByText('Download 2.00 kB')).toBeVisible();
   const filter = neighbors.getByRole('searchbox', {name: 'Endpoint, tag or label'});
   for (const value of ['workstation', 'OFFICE', 'browser']) {
     await filter.fill(value);
