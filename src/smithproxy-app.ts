@@ -150,6 +150,7 @@ type ObjectUsageFilter = 'all' | 'used' | 'unused';
 type SettingsResolutionList = 'nameservers' | 'udp-quick-ports';
 type NetworkingList = 'interfaces' | 'tcp-ports' | 'tls-ports' | 'udp-ports' |
   'dtls-ports' | 'drop-udp-ports' | 'redirect-exempt-uids' | 'tenant-ranges';
+type SettingsDestination = {group: SettingsGroup; path?: string | undefined};
 type StatusTone = 'success' | 'warning' | 'danger';
 interface CollectorPresentation {
   label: string;
@@ -548,8 +549,8 @@ export class SmithproxyApp extends LitElement {
   private settingsApiAllowedIpDraft: string[] | undefined;
   private readonly touchedSettingsWorkers = new Set<string>();
   private readonly settingsResolutionDrafts = new Map<SettingsResolutionList, string[]>();
-  private pendingSettingsGroup: SettingsGroup | undefined;
-  private focusedSettingsGroup: SettingsGroup | undefined;
+  private pendingSettingsDestination: SettingsDestination | undefined;
+  private focusedSettingsDestination: SettingsDestination | undefined;
   private readonly networkingListDrafts = new Map<NetworkingList, string[]>();
   private readonly tlsSniBypassDrafts = new Map<string, string[]>();
   private readonly tlsWarningPortDrafts = new Map<string, string[]>();
@@ -4500,29 +4501,39 @@ export class SmithproxyApp extends LitElement {
 
   private openSystemDrawer(
     kind: 'settings' | 'networking' | 'captures', origin?: HTMLElement,
-    settingsGroup?: SettingsGroup,
+    settingsGroup?: SettingsGroup, path?: string,
   ): void {
     if ((kind === 'settings' && !this.snapshot?.settings) ||
         (kind === 'networking' && !this.snapshot?.networking) ||
         (kind === 'captures' && !this.snapshot?.captures)) return;
     const title = kind === 'settings' ? 'System settings' :
       kind === 'networking' ? 'Network interception' : 'Capture settings';
-    this.focusedSettingsGroup = kind === 'settings' ? settingsGroup : undefined;
-    this.pendingSettingsGroup = this.focusedSettingsGroup;
+    this.focusedSettingsDestination = kind === 'settings' && settingsGroup
+      ? {group: settingsGroup, path} : undefined;
+    this.pendingSettingsDestination = this.focusedSettingsDestination;
     this.openObjectDrawer({kind, id: kind, title}, origin);
-    if (this.pendingSettingsGroup !== undefined) this.requestUpdate();
+    if (this.pendingSettingsDestination !== undefined) this.requestUpdate();
   }
 
-  private scrollToSettingsGroup(group: SettingsGroup, behavior: ScrollBehavior = 'smooth'): void {
+  private scrollToSettingsGroup(destination: SettingsDestination, behavior: ScrollBehavior = 'smooth'): void {
     const body = this.renderRoot.querySelector<HTMLElement>('.drawer:not([inert]) .drawer-body');
-    const target = body?.querySelector<HTMLElement>(`[data-settings-group="${group}"]`);
+    const target = body?.querySelector<HTMLElement>(`[data-settings-group="${destination.group}"]`);
     if (!body || !target) return;
-    this.focusedSettingsGroup = group;
+    this.focusedSettingsDestination = destination;
     if (target instanceof HTMLDetailsElement) target.open = true;
     const navigation = body.querySelector<HTMLElement>('.settings-section-nav');
     const bodyTop = body.getBoundingClientRect().top + (navigation?.offsetHeight ?? 0);
+    // Keep the group heading in view when the requested control already fits.
+    // For longer sections, align the label without focusing an editable field.
+    const label = destination.path
+      ? target.querySelector<HTMLLabelElement>(`label[data-setting="${CSS.escape(destination.path)}"]`)
+      : null;
+    const groupTop = target.getBoundingClientRect().top;
+    const available = body.getBoundingClientRect().bottom - bodyTop - 12;
+    const controlBottom = label?.control?.getBoundingClientRect().bottom ?? groupTop;
+    const anchor = label && controlBottom - groupTop > available ? label.getBoundingClientRect().top : groupTop;
     body.scrollTo({
-      top: body.scrollTop + target.getBoundingClientRect().top - bodyTop - 12,
+      top: body.scrollTop + anchor - bodyTop - 12,
       behavior,
     });
   }
@@ -4597,7 +4608,7 @@ export class SmithproxyApp extends LitElement {
     if (this.drawerStartsEditable(entry) || this.editingDrawerKeys.has(key)) return;
     const body = this.renderRoot.querySelector<HTMLElement>('.drawer:not([inert]) .drawer-body');
     const scrollTop = body?.scrollTop ?? 0;
-    const focusedSettingsGroup = entry.kind === 'settings' ? this.focusedSettingsGroup : undefined;
+    const focusedSettingsDestination = entry.kind === 'settings' ? this.focusedSettingsDestination : undefined;
     if (entry.kind === 'settings' && this.snapshot?.settings) {
       this.settingsApiKeyDraft = [...this.persistentListValue(
         'settings.http_api.keys', this.snapshot.settings.httpApi.keys, 'string',
@@ -4648,9 +4659,9 @@ export class SmithproxyApp extends LitElement {
     this.editingDrawerKeys = new Set(this.editingDrawerKeys).add(key);
     void this.updateComplete.then(() => {
       const nextBody = this.renderRoot.querySelector<HTMLElement>('.drawer:not([inert]) .drawer-body');
-      if (focusedSettingsGroup !== undefined) {
-        this.scrollToSettingsGroup(focusedSettingsGroup, 'auto');
-        this.focusedSettingsGroup = undefined;
+      if (focusedSettingsDestination !== undefined) {
+        this.scrollToSettingsGroup(focusedSettingsDestination, 'auto');
+        this.focusedSettingsDestination = undefined;
       } else if (nextBody) {
         nextBody.scrollTop = scrollTop;
       }
@@ -4756,10 +4767,10 @@ export class SmithproxyApp extends LitElement {
     // Resolve task-specific shortcuts only after the newly opened drawer is
     // present. Reading updateComplete from the click handler can still refer
     // to the update that preceded the route change.
-    if (this.pendingSettingsGroup !== undefined) {
-      const group = this.pendingSettingsGroup;
-      this.pendingSettingsGroup = undefined;
-      this.scrollToSettingsGroup(group, 'auto');
+    if (this.pendingSettingsDestination !== undefined) {
+      const destination = this.pendingSettingsDestination;
+      this.pendingSettingsDestination = undefined;
+      this.scrollToSettingsGroup(destination, 'auto');
     }
   }
 
@@ -8479,6 +8490,19 @@ export class SmithproxyApp extends LitElement {
     (destination ?? active).focus();
   }
 
+  private editDraftChange(target: DrawerEntry, path: string, origin: HTMLElement): void {
+    if (target.kind !== 'settings') {
+      this.openObjectDrawer(target, origin);
+      return;
+    }
+
+    // Some settings affect multiple cards. The first section in editor order
+    // owns the control (e.g. accept_api is edited under Traffic admission).
+    const groups = pendingSettingsGroups([{path}]);
+    const section = settingsEditorSections.find(entry => groups.has(entry.group));
+    this.openSystemDrawer('settings', origin, section?.group, path);
+  }
+
   private renderDraftReview() {
     const changes = this.workspaceDraft?.changes ?? [];
     const structuralOperations = this.workspaceDraft?.structuralOperations ?? [];
@@ -8617,7 +8641,7 @@ export class SmithproxyApp extends LitElement {
                     <button class="secondary" type="button"
                       aria-label=${`Edit ${change.path}`}
                       @click=${(event: MouseEvent) =>
-                        this.openObjectDrawer(target, event.currentTarget as HTMLElement)}>Edit</button>
+                        this.editDraftChange(target, change.path, event.currentTarget as HTMLElement)}>Edit</button>
                   ` : nothing}
                   <button class="secondary" type="button"
                     aria-label=${`Remove ${change.path} from draft`}
@@ -15084,14 +15108,14 @@ export class SmithproxyApp extends LitElement {
       ['webhook-bind-interface', settings.webhook.bindInterface],
     ]);
     const booleanField = (id: string, label: string, value: boolean) => html`
-      <label for="settings-${id}">${label}</label>
+      <label data-setting=${booleanPaths.get(id)} for="settings-${id}">${label}</label>
       ${this.renderBooleanSelect(
         `settings-${id}`, scalar(booleanPaths.get(id)!, value), locked(booleanPaths.get(id)!),
       )}
     `;
     const workerField = (id: string, label: string, value: number) => {
       const [minimum, maximum] = workerLimits.get(id)!;
-      return html`<label for="settings-worker-${id}">${label}</label>
+      return html`<label data-setting=${workerPaths.get(id)} for="settings-worker-${id}">${label}</label>
         <input id="settings-worker-${id}" type="number" min=${String(minimum)} max=${String(maximum)}
           .value=${String(scalar(workerPaths.get(id)!, value))} .readOnly=${locked(workerPaths.get(id)!)}
           @input=${() => this.touchedSettingsWorkers.add(id)} />`;
@@ -15099,19 +15123,19 @@ export class SmithproxyApp extends LitElement {
     const numericField = (
       id: string, label: string, value: number, minimum: number, maximum: number,
     ) => html`
-      <label for="settings-${id}">${label}</label>
+      <label data-setting=${numericPaths.get(id)} for="settings-${id}">${label}</label>
       <input id="settings-${id}" type="number" min=${String(minimum)} max=${String(maximum)}
         .value=${String(scalar(numericPaths.get(id)!, value))} .readOnly=${locked(numericPaths.get(id)!)} />
     `;
     const tuningField = (id: string, label: string, value: number, minimum: number, maximum: number) => html`
-      <label for="settings-tuning-${id}">${label}</label>
+      <label data-setting=${tuningPaths.get(id)} for="settings-tuning-${id}">${label}</label>
       <input id="settings-tuning-${id}" type="number" min=${String(minimum)} max=${String(maximum)}
         .value=${String(scalar(tuningPaths.get(id)!, value))} .readOnly=${locked(tuningPaths.get(id)!)} />
     `;
     const administratorValueField = (id: string, label: string, _configured: boolean, sensitive = false) => {
       const fieldLocked = locked(writeOnlyPaths.get(id)!);
       return html`
-      <label for="settings-write-${id}-value">${label}</label>
+      <label data-setting=${writeOnlyPaths.get(id)} for="settings-write-${id}-value">${label}</label>
         <input id="settings-write-${id}-value" type=${sensitive ? 'password' : 'text'}
           data-sensitive-configuration=${sensitive ? 'true' : 'false'}
           aria-label=${label}
@@ -15146,7 +15170,7 @@ export class SmithproxyApp extends LitElement {
         ${settingsEditorSections
           .filter(section => section.group !== 'debug' || this.snapshot?.debug)
           .map(section => html`
-          <button type="button" @click=${() => this.scrollToSettingsGroup(section.group)}>
+          <button type="button" @click=${() => this.scrollToSettingsGroup({group: section.group})}>
             ${section.label}
           </button>
           `)}

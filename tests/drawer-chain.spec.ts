@@ -2143,6 +2143,34 @@ test('renames an already pending entity without retaining an intermediate refere
   await expect(page.getByText('Draft: 3 changes')).toBeVisible();
 });
 
+test('returns from draft review to the matching system settings section', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await mockSystemApi(page, {
+    smithproxy: 'ready',
+    initialDraftChanges: [
+      {path: 'settings.ssl_workers', value: 8},
+      {path: 'settings.accept_api', value: false},
+      {path: 'settings.webhook.url', value: 'https://example.test/events'},
+    ],
+  }, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Review draft · 3'}).click();
+  const editor = page.getByRole('dialog', {name: 'Edit System settings'});
+  for (const [field, label] of [
+    ['ssl_workers', 'TLS workers'],
+    ['accept_api', 'Management API listener'],
+    ['webhook.url', 'Webhook URL'],
+  ]) {
+    const edit = page.getByRole('button', {name: `Edit settings.${field}`, exact: true});
+    await edit.click();
+    const control = editor.getByLabel(label, {exact: true});
+    await expect(control).toBeInViewport({ratio: 1});
+    await expect(control).not.toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(edit).toBeFocused();
+  }
+});
+
 test('removes ordinary pending values when editors restore the live configuration', async ({page}) => {
   const state: MockState = {
     smithproxy: 'ready',
