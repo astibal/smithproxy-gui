@@ -319,6 +319,17 @@ export const smithproxyAppStyles = css`
     }
   }
   .neighbor-summary { color: var(--app-muted); line-height: 1.5; }
+  .neighbor-filters { margin: 0; }
+  .neighbor-results { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .neighbor-results:has(button) {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--app-canvas);
+    padding-block: 4px;
+  }
+  .neighbor-results > span { margin-right: auto; }
+  .table.neighbor-table { margin-top: 0; }
   .neighbor-table td { overflow-wrap: anywhere; }
   @container (max-width: 720px) {
     .neighbor-table thead { position: absolute; clip-path: inset(50%); }

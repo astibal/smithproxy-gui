@@ -139,6 +139,7 @@ import {
   type EditableGuiConfiguration,
 } from './views/gui-configuration-view';
 import {renderTrafficHistory, SamplePosition} from './views/traffic-history';
+import {defaultNeighborFilters, renderNeighbors} from './views/neighbors';
 import {renderListenerMetrics} from './views/listener-metrics';
 import {listenerSettings} from './views/listener-settings';
 import {renderSystemSettingsView} from './views/system-settings-view';
@@ -459,7 +460,7 @@ export class SmithproxyApp extends LitElement {
   @state() private sessionStateFilter: SessionStateFilter = 'all';
   @state() private inspectedSessionId: string | undefined;
   @state() private tlsCache: TlsCacheSnapshot = initialTlsCache;
-  @state() private neighborQuery = '';
+  @state() private neighborFilters = defaultNeighborFilters;
   @state() private neighbors: NeighborSnapshot = initialNeighbors;
   @state() private interfaces: InterfaceSnapshot = initialInterfaces;
   @state() private operationalEvents: EventSnapshot = initialEvents;
@@ -11305,12 +11306,6 @@ export class SmithproxyApp extends LitElement {
     const presentation = this.collectorPresentation(
       neighbors.state, neighbors.lastSuccessAtUnixMs, 30_000,
     );
-    const query = this.neighborQuery.trim().toLocaleLowerCase();
-    const rows = neighbors.entries.flatMap(entry => {
-      const labels = [...new Set(entry.samples.flatMap(sample => sample.labels))];
-      const matches = !query || this.searchMatches([entry.hostname, entry.tags, ...labels], query);
-      return matches ? [{entry, labels}] : [];
-    });
     const traffic = this.formatBytes(neighbors.bytesUp + neighbors.bytesDown);
     return html`
       <section class="runtime-summary" aria-label="Neighborhood activity">
@@ -11325,37 +11320,8 @@ export class SmithproxyApp extends LitElement {
             · ${neighbors.taggedHosts.toLocaleString()} tagged</div>
         </div>
         ${this.renderCollectorNotice(presentation, neighbors.lastSuccessAtUnixMs)}
-        ${neighbors.entries.length || this.neighborQuery ? html`
-          <div class="list-filters">
-            <label class="list-filter">Endpoint, tag or label
-              <input type="search" maxlength="128" .value=${this.neighborQuery}
-                @input=${(event: Event) => { this.neighborQuery = (event.currentTarget as HTMLInputElement).value; }} />
-            </label>
-            ${this.neighborQuery ? html`
-              <button type="button" class="secondary" @click=${() => { this.neighborQuery = ''; }}>Clear filter</button>
-            ` : nothing}
-          </div>` : nothing}
-        <div class="table network-config-table neighbor-table" tabindex="0">
-          <table class="listener-table" aria-label="Observed network neighbors">
-            <thead><tr><th>Endpoint</th><th>Tags</th><th>Last seen</th><th>Observations</th><th>Traffic</th><th>Labels</th></tr></thead>
-            <tbody>
-              ${rows.map(({entry, labels}) => {
-                const observations = entry.samples.reduce((total, sample) => total + sample.observations, 0);
-                const bytes = entry.samples.reduce((total, sample) => total + sample.bytesUp + sample.bytesDown, 0);
-                return html`<tr>
-                  <td><strong>${entry.hostname}</strong></td>
-                  <td data-label="Tags">${entry.tags || 'None'}</td>
-                  <td data-label="Last seen">${this.timeLabel(entry.lastSeenUnixSeconds * 1000)}</td>
-                  <td data-label="Observations">${observations.toLocaleString()}</td>
-                  <td data-label="Traffic">${this.formatBytes(bytes)}</td>
-                  <td data-label="Labels">${labels.length > 0 ? labels.join(' · ') : 'None'}</td>
-                </tr>`;
-              })}
-              ${rows.length === 0 ? html`
-                <tr><td colspan="6">${neighbors.entries.length ? 'No matching endpoints' : 'No neighborhood endpoints have been reported.'}</td></tr>` : nothing}
-            </tbody>
-          </table>
-        </div>
+        ${renderNeighbors(neighbors.entries, this.neighborFilters, presentation.current,
+          filters => { this.neighborFilters = filters; }, this.formatBytes, this.timeLabel)}
       </section>
     `;
   }

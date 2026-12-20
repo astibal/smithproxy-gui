@@ -11088,6 +11088,61 @@ test('filters by every assigned policy profile beyond the two visible labels', a
   await expect(policy).toContainText('TLS inspect · Content capture · +5');
 });
 
+test('pages neighborhood endpoints and searches all activity before slicing the results', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.route('**/api/v1/network/neighbors/summary', route => {
+    const now = Date.now();
+    const entries = Array.from({length: 103}, (_, index) => {
+      const days = index === 102 ? 7 : index % 2 ? 6 : 0;
+      return {
+        hostname: `client-${index}.example`, tags: 'office',
+        last_seen_unix_seconds: Math.floor(now / 1000) - days * 86400,
+        samples: [{relative_days: days, observations: 3, bytes_up: 1000, bytes_down: 2000,
+          labels: [index >= 101 ? 'video' : 'browser']}],
+      };
+    });
+    return route.fulfill({json: {
+      state: 'ready', detail: 'Current neighborhood aggregates', checked_at_unix_ms: now,
+      last_success_at_unix_ms: now, hosts_total: 103, active_today: 51, active_week: 102,
+      tagged_hosts: 103, observations: 309, bytes_up: 103000, bytes_down: 206000, entries,
+    }});
+  });
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Network', exact: true}).click();
+  await page.getByRole('button', {name: 'Neighborhood', exact: true}).click();
+  const panel = page.getByRole('region', {name: 'Neighborhood activity'});
+  const rows = panel.locator('tbody tr');
+  const next = panel.getByRole('button', {name: 'Next'});
+  const previous = panel.getByRole('button', {name: 'Previous'});
+  await expect(rows).toHaveCount(50);
+  await expect(panel.getByRole('status')).toHaveText('1–50 of 103 endpoints');
+  await page.setViewportSize({width: 320, height: 800});
+  await rows.last().evaluate(node => node.scrollIntoView({block: 'end'}));
+  await expect(rows.last()).toBeInViewport({ratio: 0.99});
+  await expect(next).toBeInViewport({ratio: 0.99});
+  await next.click();
+  await expect(rows.first()).toContainText('client-50.example');
+  await expect(rows.first()).toBeInViewport({ratio: 0.99});
+  await next.click();
+  await expect(rows).toHaveCount(3);
+  await expect(next).toBeDisabled();
+  await previous.click();
+  const activity = panel.getByLabel('Endpoint activity');
+  await activity.selectOption('today');
+  await expect(panel.getByRole('status')).toHaveText('1–50 of 51 matching endpoints');
+  await expect(previous).toBeDisabled();
+  await panel.getByRole('searchbox').fill('VIDEO');
+  await expect(panel).toContainText('No matching endpoints');
+  await activity.selectOption('week');
+  await expect(panel.getByRole('status')).toHaveText('1 matching endpoint');
+  await expect(rows.first()).toContainText('client-101.example');
+  await expect(panel).toContainText('103 known endpoints');
+  await activity.selectOption('all');
+  await expect(rows).toHaveCount(2);
+  await panel.getByRole('button', {name: 'Clear filter'}).click();
+  await expect(rows.first()).toContainText('client-0.example');
+});
+
 test('filters neighborhood details independently of aggregate host counts', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
   await page.goto('/');
