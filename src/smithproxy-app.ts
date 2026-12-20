@@ -8671,6 +8671,11 @@ export class SmithproxyApp extends LitElement {
     return rows;
   }
 
+  private cancelPolicyConfirmation(): void {
+    if (this.policyBulkDeleteConfirmation !== undefined) this.policyBulkMessage = undefined;
+    this.policyBulkDeleteConfirmation = undefined;
+  }
+
   private setPolicySelected(policyId: string, selected: boolean): void {
     const next = new Set(this.selectedPolicyIds);
     if (selected) next.add(policyId);
@@ -8686,7 +8691,7 @@ export class SmithproxyApp extends LitElement {
     this.policyBulkDeleteConfirmation = undefined;
   }
 
-  private selectedPolicyDeleteIds(): string[] {
+  private selectedLivePolicyIds(): string[] {
     return (this.snapshot?.policies ?? [])
       .filter(policy => this.selectedPolicyIds.has(policy.id))
       .map(policy => policy.id);
@@ -8751,7 +8756,7 @@ export class SmithproxyApp extends LitElement {
 
   private async deleteSelectedPolicies(): Promise<void> {
     if (!this.draftClient || this.draftSaving || this.draftCommitting) return;
-    const policyIds = this.selectedPolicyDeleteIds();
+    const policyIds = this.selectedLivePolicyIds();
     const blocker = this.policyBulkDeleteBlocker(policyIds);
     if (blocker) {
       this.policyBulkDeleteConfirmation = undefined;
@@ -9085,10 +9090,13 @@ export class SmithproxyApp extends LitElement {
       const readOnly = !bulkDraftReady || (fieldsReadOnly && deletionBlocked && orderingBlocked);
       return readOnly ? [] : [row.item.id];
     });
-    const selectedCount = [...this.selectedPolicyIds].filter(id =>
-      this.snapshot?.policies.some(policy => policy.id === id),
-    ).length;
-    const selectedDeleteIds = this.selectedPolicyDeleteIds();
+    const selectedDeleteIds = this.selectedLivePolicyIds();
+    const selectedCount = selectedDeleteIds.length;
+    const visibleSelection = visiblePolicyRows.flatMap(row =>
+      row.kind === 'live' && this.selectedPolicyIds.has(row.item.id) ? [row.item.id] : [],
+    );
+    const hiddenCount = selectedCount - visibleSelection.length;
+    const showBulkEdits = selectedCount > 0 && hiddenCount === 0;
     const selectedMoveIds = this.selectedPolicyMoveIds();
     const bulkDeleteBlocker = selectedCount > 0
       ? this.policyBulkDeleteBlocker(selectedDeleteIds) : undefined;
@@ -9132,12 +9140,14 @@ export class SmithproxyApp extends LitElement {
             <input type="search" aria-label="Filter policy list"
               .value=${this.policyListQuery}
               @input=${(event: Event) => {
+                this.cancelPolicyConfirmation();
                 this.policyListQuery = (event.currentTarget as HTMLInputElement).value.slice(0, 128);
               }} />
           </label>
           <label class="list-filter">Status
             <select aria-label="Filter policies by status" .value=${this.policyStatusFilter}
               @change=${(event: Event) => {
+                this.cancelPolicyConfirmation();
                 this.policyStatusFilter = (event.currentTarget as HTMLSelectElement).value as PolicyStatusFilter;
               }}>
               <option value="all">All statuses</option>
@@ -9148,6 +9158,7 @@ export class SmithproxyApp extends LitElement {
           <label class="list-filter">Action
             <select aria-label="Filter policies by action" .value=${this.policyActionFilter}
               @change=${(event: Event) => {
+                this.cancelPolicyConfirmation();
                 this.policyActionFilter = (event.currentTarget as HTMLSelectElement).value;
               }}>
               <option value="all">All actions</option>
@@ -9156,6 +9167,7 @@ export class SmithproxyApp extends LitElement {
           </label>
           ${this.policyListQuery || this.policyStatusFilter !== 'all' || this.policyActionFilter !== 'all' ? html`
             <button type="button" class="secondary" @click=${() => {
+              this.cancelPolicyConfirmation();
               this.policyListQuery = '';
               this.policyStatusFilter = 'all';
               this.policyActionFilter = 'all';
@@ -9167,11 +9179,18 @@ export class SmithproxyApp extends LitElement {
         </div>
         <div class="policy-bulk-actions" role="group" aria-label="Policy bulk actions">
           <div class="policy-bulk-primary">
-            <strong>${selectedCount.toLocaleString()} selected</strong>
-            <button class="secondary" type="button"
-              ?disabled=${selectableVisiblePolicyIds.length === 0 || !bulkDraftReady || this.draftSaving || this.draftCommitting}
-              @click=${() => this.selectPolicies(selectableVisiblePolicyIds)}>Select visible</button>
-          ${selectedCount > 0 ? html`
+            <strong aria-live="polite">${selectedCount.toLocaleString()} selected${hiddenCount > 0
+              ? ` · ${hiddenCount.toLocaleString()} hidden by filters` : ''}</strong>
+            ${hiddenCount > 0 ? html`
+              <button class="secondary" type="button" @click=${() => this.selectPolicies(visibleSelection)}>
+                ${visibleSelection.length ? 'Keep visible selection' : 'Clear selection'}
+              </button>
+            ` : html`
+              <button class="secondary" type="button"
+                ?disabled=${selectableVisiblePolicyIds.length === 0 || !bulkDraftReady || this.draftSaving || this.draftCommitting}
+                @click=${() => this.selectPolicies(selectableVisiblePolicyIds)}>Select visible</button>
+            `}
+          ${showBulkEdits ? html`
             <button class="secondary policy-icon-action" type="button" aria-label="Enable selected"
               title="Enable selected policies"
               ?disabled=${!bulkDraftReady || this.draftSaving || this.draftCommitting}
@@ -9198,7 +9217,7 @@ export class SmithproxyApp extends LitElement {
               @click=${() => this.selectPolicies([])}>Clear selection</button>
           ` : nothing}
           </div>
-          ${selectedCount > 0 ? html`
+          ${showBulkEdits ? html`
           <div class="policy-bulk-fields" aria-label="Change selected policy fields">
             <select aria-label="Set selected policy action" .value=${this.policyBulkAction}
               ?disabled=${!bulkDraftReady || this.draftSaving || this.draftCommitting}

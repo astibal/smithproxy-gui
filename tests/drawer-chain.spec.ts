@@ -6413,6 +6413,36 @@ test('stages real policy state changes in one workspace draft operation', async 
   }]);
 });
 
+test('requires a visible policy selection before staging bulk changes', async ({page}) => {
+  const state: MockState = {
+    smithproxy: 'ready', secondPolicy: true, commitReady: true, structuralDraftsReady: true,
+    structuralBatchMutationRequests: [], draftMutationBatches: [],
+  };
+  await mockSystemApi(page, state, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Policy', exact: true}).click();
+  const actions = page.getByRole('group', {name: 'Policy bulk actions'});
+  const click = (name: string) => actions.getByRole('button', {name, exact: true}).click();
+  const query = page.getByRole('searchbox', {name: 'Filter policy list'});
+  await click('Select visible');
+  await click('Delete selected');
+  await query.fill('Policy 1');
+  await expect(actions).toContainText('2 selected · 1 hidden by filters');
+  await expect(actions.getByRole('button', {name: /delete|disable|apply/i})).toHaveCount(0);
+  await page.getByRole('button', {name: 'Clear filters'}).click();
+  await expect(actions.getByRole('button', {name: 'Delete selected'})).toBeVisible();
+  await expect(actions).not.toContainText('Confirm deletion');
+  await query.fill('missing');
+  await expect(actions).toContainText('2 hidden by filters');
+  await expect(actions.getByRole('button', {name: 'Clear selection'})).toBeVisible();
+  await query.fill('Policy 2');
+  await click('Keep visible selection');
+  await expect(actions).toContainText('1 selected');
+  await click('Disable selected');
+  await expect.poll(() => state.draftMutationBatches).toEqual([[{path: 'policy.[1].disabled', value: true}]]);
+  expect(state.structuralBatchMutationRequests).toEqual([]);
+});
+
 test('marks selected live policies for deletion in one confirmed atomic batch', async ({page}) => {
   const state: MockState = {
     smithproxy: 'ready', secondPolicy: true, commitReady: true, structuralDraftsReady: true,
