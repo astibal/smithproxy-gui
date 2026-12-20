@@ -3892,7 +3892,8 @@ test('creates an ordered policy and opens referenced objects from its drawer', a
     control.dispatchEvent(new Event('change', {bubbles: true}));
   });
   await editor.getByRole('button', {name: 'Save to draft'}).click();
-  await expect(editor.getByText('Policy fields and unique bounded references are required.')).toBeVisible();
+  await expect(editor.getByText('Select a supported policy action.')).toBeVisible();
+  await expect(action).toBeFocused();
   expect(state.structuralMutationRequests).toEqual([]);
   await action.selectOption('accept');
   const features = editor.getByRole('group', {name: 'Features'});
@@ -3904,7 +3905,8 @@ test('creates an ordered policy and opens referenced objects from its drawer', a
     control.append(input);
   });
   await editor.getByRole('button', {name: 'Save to draft'}).click();
-  await expect(editor.getByText('Policy fields and unique bounded references are required.')).toBeVisible();
+  await expect(editor.getByText('Uncheck the unsupported feature “injected” to continue.')).toBeVisible();
+  await expect(features.locator('input[value="injected"]')).toBeFocused();
   expect(state.structuralMutationRequests).toEqual([]);
   await features.locator('input[value="injected"]').evaluate(input => input.remove());
   await features.getByLabel('statistics').check();
@@ -3975,9 +3977,14 @@ test('duplicates a real policy into an explicit draft create without baking augm
   expect(state.structuralMutationRequests).toEqual([]);
 
   await createEditor.getByRole('button', {name: 'Save to draft'}).click();
-  await expect(createEditor.getByText('Policy fields and unique bounded references are required.')).toBeVisible();
+  await expect(createEditor.getByText('Uncheck the unsupported feature “sinkhole” to continue.')).toBeVisible();
+  await expect(createEditor.getByLabel('Legacy: sinkhole')).toBeFocused();
   expect(state.structuralMutationRequests).toEqual([]);
   await createEditor.getByRole('group', {name: 'Features'}).getByLabel('Legacy: sinkhole').uncheck();
+  await createEditor.getByRole('button', {name: 'Save to draft'}).click();
+  await expect(createEditor.getByText('Choose Automatic or None for NAT.')).toBeVisible();
+  await expect(createEditor.getByLabel('NAT', {exact: true})).toBeFocused();
+  expect(state.structuralMutationRequests).toEqual([]);
   await createEditor.getByLabel('NAT', {exact: true}).selectOption('auto');
   await expectNoWcagViolations(page);
   await createEditor.getByRole('button', {name: 'Save to draft'}).click();

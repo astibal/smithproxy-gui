@@ -5138,8 +5138,8 @@ export class SmithproxyApp extends LitElement {
     const destinationValues = list(destinations);
     const sourcePortValues = list(sourcePorts);
     const destinationPortValues = list(destinationPorts);
-    const featureValues = [...features.querySelectorAll<HTMLInputElement>('input[type="checkbox"]:checked')]
-      .map(item => item.value);
+    const selectedFeatures = [...features.querySelectorAll<HTMLInputElement>('input[type="checkbox"]:checked')];
+    const featureValues = selectedFeatures.map(item => item.value);
     const normalizedName = name.value.trim();
     const normalizedAction = action.value.trim();
     const normalizedProtocol = protocol.value.trim();
@@ -5152,12 +5152,31 @@ export class SmithproxyApp extends LitElement {
     const ingressRole = input('ingress-role');
     const egressRole = input('egress-role');
     if (!ingressRole || !egressRole) return;
-    if (!printable(normalizedName, 128) || !policyActions.some(value => value === normalizedAction) ||
-        !printable(normalizedProtocol, 128) || !validList(sourceValues) ||
+    if (!printable(normalizedName, 128)) {
+      this.drawerError = 'Enter a policy name of 1 to 128 printable characters.';
+      name.focus();
+      return;
+    }
+    if (!policyActions.some(value => value === normalizedAction)) {
+      this.drawerError = 'Select a supported policy action.';
+      action.focus();
+      return;
+    }
+    const unsupportedFeature = selectedFeatures.find(item => !policyFeatures.some(value => value === item.value));
+    if (unsupportedFeature) {
+      this.drawerError = 'Uncheck the unsupported feature “' + unsupportedFeature.value + '” to continue.';
+      unsupportedFeature.focus();
+      return;
+    }
+    if (!policyNatModes.some(value => value === nat.value)) {
+      this.drawerError = 'Choose Automatic or None for NAT.';
+      nat.focus();
+      return;
+    }
+
+    if (!printable(normalizedProtocol, 128) || !validList(sourceValues) ||
         !validList(destinationValues) ||
         ![sourcePortValues, destinationPortValues].every(values => validList(values)) ||
-        !featureValues.every(value => policyFeatures.some(feature => feature === value)) ||
-        !policyNatModes.some(value => value === nat.value) ||
         [...referenceValues.values(), ingressRole.value.trim(), egressRole.value.trim()]
           .some(value => !printable(value, 128, true))) {
       this.drawerError = 'Policy fields and unique bounded references are required.';
@@ -5170,6 +5189,7 @@ export class SmithproxyApp extends LitElement {
       operation.localId !== entry.id && operation.fields['name'] === normalizedName);
     if (duplicateLive || duplicateDraft) {
       this.drawerError = 'Policy names must be unique.';
+      name.focus();
       return;
     }
 
