@@ -9872,3 +9872,22 @@ for (const missing of ['activity', 'connections']) {
       .toHaveCount(missing === 'connections' ? 1 : 0);
   });
 }
+
+test('finds a connection by copying either displayed endpoint into the filter', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Monitoring', exact: true}).click();
+  await page.getByRole('button', {name: 'Sessions', exact: true}).click();
+  const table = page.getByRole('table', {name: 'Observed proxy sessions'});
+  const filter = page.getByRole('searchbox', {name: 'Filter observed sessions'});
+  await expect(table.locator('tbody tr')).toHaveCount(2);
+  const endpoints = await table.locator('tbody code').allTextContents();
+  expect(endpoints).toHaveLength(4);
+  for (const endpoint of endpoints) {
+    await filter.fill(endpoint);
+    await expect(table.locator('tbody tr')).toHaveCount(1);
+    await expect(table.getByText(endpoint, {exact: true})).toBeVisible();
+  }
+  await filter.fill('192.0.2.10:443');
+  await expect(table).toContainText('No sessions match');
+});

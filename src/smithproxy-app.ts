@@ -12357,10 +12357,12 @@ export class SmithproxyApp extends LitElement {
       const stateMatches = this.sessionStateFilter === 'all' ||
         (this.sessionStateFilter === 'active') === entry.active;
       if (!stateMatches || query.length === 0) return stateMatches;
-      return [entry.sourceAddress, entry.sourcePort, entry.destinationAddress,
-        entry.destinationPort, entry.protocol, entry.policy, entry.loredStatus,
-        ...entry.siftClassifications, ...entry.loredClassifications]
-        .some(value => value.toLocaleLowerCase().includes(query));
+      return this.searchMatches([
+        this.sessionEndpointLabel(entry.sourceAddress, entry.sourcePort),
+        this.sessionEndpointLabel(entry.destinationAddress, entry.destinationPort),
+        entry.protocol, entry.policy, entry.loredStatus,
+        ...entry.siftClassifications, ...entry.loredClassifications,
+      ], query);
     });
     if (this.sessionSort) {
       // Sort the filtered copy by raw totals, keeping the collector order intact.
