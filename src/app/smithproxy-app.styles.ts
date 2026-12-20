@@ -519,6 +519,16 @@ export const smithproxyAppStyles = css`
   .system-grid .domain-card dl { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
   .system-grid .domain-card dt { overflow-wrap: anywhere; }
   .system-grid .domain-card dd { overflow-wrap: anywhere; }
+  .capture-settings { grid-column: 1 / -1; }
+  .capture-settings .preflight-actions { align-items: center; }
+  .capture-groups {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+    gap: 20px;
+    margin-top: 16px;
+  }
+  .capture-groups h4 { margin: 0; padding-top: 12px; border-top: 1px solid var(--app-border); }
+  .system-grid .capture-groups dl { margin-top: 12px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .system-grid .job-card { grid-column: 1 / -1; }
   .system-grid[data-view] > [data-system-section] { display: none; }
   .system-grid[data-view='configuration'] > [data-system-section~='configuration'],

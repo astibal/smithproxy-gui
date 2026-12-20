@@ -5191,7 +5191,7 @@ test('materializes partial capture defaults through the atomic transaction API',
   await page.getByRole('group', {name: 'System categories'})
     .getByRole('button', {name: 'Captures'}).click();
 
-  const captureHeader = page.getByRole('heading', {name: 'Capture posture'}).locator('..').locator('..');
+  const captureHeader = page.getByRole('heading', {name: 'Capture settings'}).locator('..').locator('..');
   await captureHeader.getByRole('button', {name: 'Edit'}).click();
   const editor = page.getByRole('dialog', {name: 'Edit Capture settings'});
   await expect(editor).toContainText('creates the missing local, remote, and options groups atomically');
@@ -5526,7 +5526,7 @@ test('binds system, capture, and nested security editors to persistent values', 
   await page.getByRole('group', {name: 'System categories'})
     .getByRole('button', {name: 'Captures'}).click();
   const captureCard = page.getByRole('article').filter({
-    has: page.getByRole('heading', {name: 'Capture posture'}),
+    has: page.getByRole('heading', {name: 'Capture settings'}),
   });
   await captureCard.getByRole('button', {name: 'Edit'}).click();
   const captures = page.getByRole('dialog', {name: 'Edit Capture settings'});
@@ -8354,7 +8354,7 @@ test('exposes network, object, and system vertical slices', async ({page}) => {
   await expect(page.getByText('Fail closed')).toHaveCount(2);
   await page.getByRole('button', {name: 'Captures', exact: true}).click();
   await expect(page.getByText('Review and control local and remote traffic capture')).toBeVisible();
-  const capturePosture = page.getByRole('article').filter({has: page.getByRole('heading', {name: 'Capture posture'})});
+  const capturePosture = page.getByRole('article').filter({has: page.getByRole('heading', {name: 'Capture settings'})});
   await expect(capturePosture).toBeVisible();
   await expect(capturePosture.getByText('pcap_single / 1024 MiB')).toBeVisible();
   await page.getByRole('button', {name: 'Administrators', exact: true}).click();
@@ -8969,7 +8969,7 @@ test('shows and saves the complete typed system and capture configuration', asyn
   await expect(webhookPosture).toContainText('Sift endpoint');
   await page.getByRole('button', {name: 'Captures', exact: true}).click();
   const captureCard = page.getByRole('article').filter({
-    has: page.getByRole('heading', {name: 'Capture posture'}),
+    has: page.getByRole('heading', {name: 'Capture settings'}),
   });
   await captureCard.getByRole('button', {name: 'Edit'}).click();
   const captureEditor = page.getByRole('dialog', {name: 'Edit Capture settings'});
@@ -8992,12 +8992,18 @@ test('shows and saves the complete typed system and capture configuration', asyn
   await captureEditor.getByLabel('Protocol lifecycle events').selectOption('true');
   await captureEditor.getByLabel('Local directory').fill('/new/private/captures');
   await captureEditor.getByLabel('Local filename prefix').fill('');
+  await captureEditor.getByLabel('Local filename suffix').fill('.draft');
+  await captureEditor.getByLabel('Remote destination').fill('192.0.2.43');
+  await captureEditor.getByLabel('Bound interface').fill('test0');
   await captureEditor.getByRole('button', {name: 'Save to draft'}).click();
   await expect(captureEditor).not.toBeVisible();
   await expect(page.getByText(/Draft: \d+ changes/u)).toBeVisible();
   await expect(captureCard).toContainText('Local captureEnabled');
   await expect(captureCard).toContainText('Format / quotasmcap / 1024 MiB');
-  await expect(captureCard).toContainText('TTL / bound interface32 / Default');
+  await expect(captureCard).toContainText('Local target/new/private/captures');
+  await expect(captureCard).toContainText('Filename prefix / suffix(empty) / .draft');
+  await expect(captureCard).toContainText('Remote target192.0.2.43');
+  await expect(captureCard).toContainText('TTL / bound interface32 / test0');
   await expect(captureCard).toContainText('Session metadataExcluded');
   await expect(captureCard).toContainText('Flow statisticsIncluded');
   await expect(captureCard).toContainText('Transport securityExcluded');

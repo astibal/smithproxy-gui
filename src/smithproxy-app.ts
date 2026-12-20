@@ -8119,14 +8119,14 @@ export class SmithproxyApp extends LitElement {
       {path: 'captures.remote.gre_format', value: greFormat.value},
       {path: 'captures.remote.tun_ttl', value: ttlValue},
     );
-    const writeOnlyFields = [
+    const captureTextFields = [
       ['local.dir', 'local-directory', 'path'],
       ['local.file_prefix', 'local-prefix', 'filename'],
       ['local.file_suffix', 'local-suffix', 'filename'],
       ['remote.tun_dst', 'remote-destination', 'host'],
       ['remote.bind_interface', 'bind-interface', 'interface'],
     ] as const;
-    for (const [path, id, kind] of writeOnlyFields) {
+    for (const [path, id, kind] of captureTextFields) {
       const input = this.renderRoot.querySelector<HTMLInputElement>(`#captures-write-${id}-value`);
       if (!input) return undefined;
       const replacement = input.value;
@@ -15490,21 +15490,10 @@ export class SmithproxyApp extends LitElement {
     const booleanField = (id: string, value: boolean) => this.renderBooleanSelect(
       `captures-${id}`, scalar(booleanPaths.get(id)!, value), locked(booleanPaths.get(id)!),
     );
-    const currentValues: ReadonlyMap<string, string> = new Map([
-      ['local-directory', captures.local.directory], ['local-prefix', captures.local.filePrefix],
-      ['local-suffix', captures.local.fileSuffix], ['remote-destination', captures.remote.destination],
-      ['bind-interface', captures.remote.bindInterface],
-    ]);
-    const textPaths: ReadonlyMap<string, string> = new Map([
-      ['local-directory', 'captures.local.dir'], ['local-prefix', 'captures.local.file_prefix'],
-      ['local-suffix', 'captures.local.file_suffix'], ['remote-destination', 'captures.remote.tun_dst'],
-      ['bind-interface', 'captures.remote.bind_interface'],
-    ]);
-    const writeOnlyField = (id: string, label: string, _configured: boolean) => html`
+    const textField = (id: string, label: string, path: string, value: string) => html`
       <label for="captures-write-${id}-value">${label}</label>
-        <input id="captures-write-${id}-value" aria-label=${label}
-          .value=${scalar(textPaths.get(id)!, currentValues.get(id) ?? '')}
-          placeholder="Empty" autocomplete="off" .readOnly=${disabled} />
+      <input id="captures-write-${id}-value" aria-label=${label}
+        .value=${scalar(path, value)} placeholder="Empty" autocomplete="off" .readOnly=${locked(path)} />
     `;
     return html`
       ${captures.editable ? nothing : html`<div class="privacy-note section">
@@ -15527,9 +15516,9 @@ export class SmithproxyApp extends LitElement {
         <input id="captures-local-quota" type="number" min="0" max=${String(MAXIMUM_CAPTURE_QUOTA_MIB)}
           .value=${String(scalar('captures.local.pcap_quota', captures.local.quotaMiB))}
           .readOnly=${locked('captures.local.pcap_quota')} />
-        ${writeOnlyField('local-directory', 'Local directory', captures.local.directoryConfigured)}
-        ${writeOnlyField('local-prefix', 'Local filename prefix', captures.local.filePrefixConfigured)}
-        ${writeOnlyField('local-suffix', 'Local filename suffix', captures.local.fileSuffixConfigured)}
+        ${textField('local-directory', 'Local directory', 'captures.local.dir', captures.local.directory)}
+        ${textField('local-prefix', 'Local filename prefix', 'captures.local.file_prefix', captures.local.filePrefix)}
+        ${textField('local-suffix', 'Local filename suffix', 'captures.local.file_suffix', captures.local.fileSuffix)}
           </div>
         </fieldset>
         <fieldset class="editor-group">
@@ -15554,8 +15543,8 @@ export class SmithproxyApp extends LitElement {
         <input id="captures-remote-ttl" type="number" min="0" max="255"
           .value=${String(scalar('captures.remote.tun_ttl', captures.remote.ttl))}
           .readOnly=${locked('captures.remote.tun_ttl')} />
-        ${writeOnlyField('remote-destination', 'Remote destination', captures.remote.destinationConfigured)}
-        ${writeOnlyField('bind-interface', 'Bound interface', captures.remote.bindInterfaceConfigured)}
+        ${textField('remote-destination', 'Remote destination', 'captures.remote.tun_dst', captures.remote.destination)}
+        ${textField('bind-interface', 'Bound interface', 'captures.remote.bind_interface', captures.remote.bindInterface)}
           </div>
         </fieldset>
         <fieldset class="editor-group">

@@ -46,8 +46,8 @@ export function renderDebugLoggingView(model: DebugLoggingViewModel): TemplateRe
 export function renderCapturePostureView(model: CapturePostureViewModel): TemplateResult {
   const {captures, setting, pendingBadge, editable, edit} = model;
   return html`
-    <article class="domain-card" data-system-section="captures">
-      <header><div><h3>Capture posture</h3><p>Local storage and remote export destinations</p></div>
+    <article class="domain-card capture-settings" data-system-section="captures">
+      <header><div><h3>Capture settings</h3></div>
         <div class="preflight-actions">${pendingBadge}
           <button class="secondary" type="button" ?disabled=${!editable}
             title=${editable
@@ -55,21 +55,36 @@ export function renderCapturePostureView(model: CapturePostureViewModel): Templa
             @click=${(event: Event) => edit(event.currentTarget as HTMLElement)}>Edit</button>
         </div>
       </header>
-      <dl>
-        <dt>Local capture</dt><dd>${setting('local.enabled', captures.local.enabled) ? 'Enabled' : 'Disabled'}</dd>
-        <dt>Local target</dt><dd><code>${captures.local.directory || 'Not configured'}</code></dd>
-        <dt>Filename prefix / suffix</dt><dd><code>${captures.local.filePrefix || '(empty)'}</code> / <code>${captures.local.fileSuffix || '(empty)'}</code></dd>
-        <dt>Format / quota</dt><dd>${setting('local.format', captures.local.format)} / ${setting('local.pcap_quota', captures.local.quotaMiB)} MiB</dd>
-        <dt>Remote capture</dt><dd>${setting('remote.enabled', captures.remote.enabled) ? 'Enabled' : 'Disabled'}</dd>
-        <dt>Tunnel format</dt><dd>${setting('remote.tun_type', captures.remote.tunnelType)} / ${setting('remote.gre_format', captures.remote.greFormat)}</dd>
-        <dt>Remote target</dt><dd><code>${captures.remote.destination || 'Not configured'}</code></dd>
-        <dt>TTL / bound interface</dt><dd>${setting('remote.tun_ttl', captures.remote.ttl)} / <code>${captures.remote.bindInterface || 'Default'}</code></dd>
-        <dt>Checksums</dt><dd>${setting('options.calculate_checksums', captures.calculateChecksums) ? 'Calculated' : 'Preserved'}</dd>
-        <dt>Session metadata</dt><dd>${setting('options.metadata', captures.metadata) ? 'Included' : 'Excluded'}</dd>
-        <dt>Flow statistics</dt><dd>${setting('options.statistics', captures.statistics) ? 'Included' : 'Excluded'}</dd>
-        <dt>Transport security</dt><dd>${setting('options.transport', captures.transport) ? 'Included' : 'Excluded'}</dd>
-        <dt>Protocol events</dt><dd>${setting('options.protocol_events', captures.protocolEvents) ? 'Included' : 'Excluded'}</dd>
-      </dl>
+      <div class="capture-groups">
+        <section>
+          <h4>Local storage</h4>
+          <dl>
+            <dt>Local capture</dt><dd>${setting('local.enabled', captures.local.enabled) ? 'Enabled' : 'Disabled'}</dd>
+            <dt>Local target</dt><dd><code>${setting('local.dir', captures.local.directory) || 'Not configured'}</code></dd>
+            <dt>Filename prefix / suffix</dt><dd><code>${setting('local.file_prefix', captures.local.filePrefix) || '(empty)'}</code> / <code>${setting('local.file_suffix', captures.local.fileSuffix) || '(empty)'}</code></dd>
+            <dt>Format / quota</dt><dd>${setting('local.format', captures.local.format)} / ${setting('local.pcap_quota', captures.local.quotaMiB)} MiB</dd>
+          </dl>
+        </section>
+        <section>
+          <h4>Remote tunnel</h4>
+          <dl>
+            <dt>Remote capture</dt><dd>${setting('remote.enabled', captures.remote.enabled) ? 'Enabled' : 'Disabled'}</dd>
+            <dt>Tunnel format</dt><dd>${setting('remote.tun_type', captures.remote.tunnelType)} / ${setting('remote.gre_format', captures.remote.greFormat)}</dd>
+            <dt>Remote target</dt><dd><code>${setting('remote.tun_dst', captures.remote.destination) || 'Not configured'}</code></dd>
+            <dt>TTL / bound interface</dt><dd>${setting('remote.tun_ttl', captures.remote.ttl)} / <code>${setting('remote.bind_interface', captures.remote.bindInterface) || 'Default'}</code></dd>
+          </dl>
+        </section>
+        <section>
+          <h4>Packet processing</h4>
+          <dl>
+            <dt>Checksums</dt><dd>${setting('options.calculate_checksums', captures.calculateChecksums) ? 'Calculated' : 'Preserved'}</dd>
+            <dt>Session metadata</dt><dd>${setting('options.metadata', captures.metadata) ? 'Included' : 'Excluded'}</dd>
+            <dt>Flow statistics</dt><dd>${setting('options.statistics', captures.statistics) ? 'Included' : 'Excluded'}</dd>
+            <dt>Transport security</dt><dd>${setting('options.transport', captures.transport) ? 'Included' : 'Excluded'}</dd>
+            <dt>Protocol events</dt><dd>${setting('options.protocol_events', captures.protocolEvents) ? 'Included' : 'Excluded'}</dd>
+          </dl>
+        </section>
+      </div>
     </article>
   `;
 }
