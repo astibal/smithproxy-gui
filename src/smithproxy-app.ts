@@ -101,7 +101,7 @@ import {
   statusTone,
   type SystemStatus,
 } from './state/system-status';
-import {defaultEventFilters, needsAttention, renderAudit, renderEvents, type AuditFilters} from './views/logs-view';
+import {defaultEventFilters, needsAttention, type AuditFilters} from './state/log-filters';
 import {smithproxyAppStyles} from './app/smithproxy-app.styles';
 import {
   navigation,
@@ -152,6 +152,7 @@ import {
   renderDebugLoggingView,
 } from './views/system-diagnostics-view';
 
+type LogViews = typeof import('./views/logs-view');
 type ManagementViews = typeof import('./views/management-views');
 
 const policyActions = ['accept', 'deny', 'reject'] as const;
@@ -601,6 +602,7 @@ export class SmithproxyApp extends LitElement {
   @state() private archiveResourceNotice: string | undefined;
   @state() private archiveResourceExecutable = false;
   @state() private archiveResourceDeleteArmed: {path: string; revision: string; archiveHash: string} | undefined;
+  @state() private logViews: LogViews | 'idle' | 'loading' | 'failed' = 'idle';
   @state() private managementViews: ManagementViews | 'idle' | 'loading' | 'failed' = 'idle';
   @state() private guiConfiguration: GuiConfiguration | undefined;
   @state() private guiConfigurationDraft: EditableGuiConfiguration | undefined;
@@ -1929,6 +1931,15 @@ export class SmithproxyApp extends LitElement {
       if (accessEpoch === this.administratorAccessEpoch) this.administratorInventoryBusy = false;
     }
     if (reload) await this.loadAdministratorInventory();
+  }
+
+  private async loadLogViews(): Promise<void> {
+    this.logViews = 'loading';
+    try {
+      this.logViews = await import('./views/logs-view');
+    } catch {
+      this.logViews = 'failed';
+    }
   }
 
   private async loadManagementViews(): Promise<void> {
@@ -4858,6 +4869,7 @@ export class SmithproxyApp extends LitElement {
     if (this.showManagementView && this.managementViews === 'idle') {
       void this.loadManagementViews();
     }
+    if (this.activeSection === 'Logs' && this.logViews === 'idle') void this.loadLogViews();
     if (changed.has('runtimeMetrics')) this.samplePosition?.restore();
     this.revealMobileCategory();
     this.syncDrawerEditLocks();
@@ -12962,18 +12974,27 @@ export class SmithproxyApp extends LitElement {
   }
 
   private renderLogs() {
+    // Keep the focus target mounted while an audit deep link loads the view.
+    return html`<div class="content dashboard logs-content" tabindex="0">${this.renderLogPanel()}</div>`;
+  }
+
+  private renderLogPanel() {
+    if (this.logViews === 'failed') {
+      return html`<p role="alert">Could not load log views. Save any pending work, then reload the page.</p>`;
+    }
+    if (typeof this.logViews === 'string') return html`<p role="status">Loading logs…</p>`;
+
+    const {renderEvents, renderAudit} = this.logViews;
     const eventsError = this.eventsAvailable
       ? this.eventsError : 'Operational events are not available for this management session.';
     const events = this.operationalEvents === initialEvents ? undefined : this.operationalEvents;
     const audit = this.managementAudit === initialAudit ? undefined : this.managementAudit;
-    return html`<div class="content dashboard logs-content" tabindex="0">
-      ${this.logsView === 'events'
-        ? renderEvents(events, eventsError, this.eventFilters, filters => { this.eventFilters = filters; })
-        : renderAudit(audit, this.auditError, this.draftAuditLookup ?? this.auditFilters, filters => {
-            if (this.draftAuditLookup) this.draftAuditLookup = filters;
-            else this.auditFilters = filters;
-          })}
-    </div>`;
+    return this.logsView === 'events'
+      ? renderEvents(events, eventsError, this.eventFilters, filters => { this.eventFilters = filters; })
+      : renderAudit(audit, this.auditError, this.draftAuditLookup ?? this.auditFilters, filters => {
+          if (this.draftAuditLookup) this.draftAuditLookup = filters;
+          else this.auditFilters = filters;
+        });
   }
 
   private renderContent(): TemplateResult {

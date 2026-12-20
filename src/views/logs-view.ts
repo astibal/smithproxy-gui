@@ -1,25 +1,8 @@
 import {html, nothing} from 'lit';
 import {repeat} from 'lit/directives/repeat.js';
-import type {AuditEntry, AuditSnapshot, EventSnapshot, OperationalEvent} from '../api/system-client';
+import type {AuditEntry, AuditSnapshot, EventSnapshot} from '../api/system-client';
 import {displayState} from '../state/system-status';
-
-export interface EventFilters {
-  category: 'all' | OperationalEvent['category'];
-  severity: 'all' | 'attention' | OperationalEvent['severity'];
-  query: string;
-}
-
-export const defaultEventFilters: EventFilters = {category: 'all', severity: 'all', query: ''};
-
-export function needsAttention(event: OperationalEvent): boolean {
-  return event.severity === 'warning' || event.severity === 'error';
-}
-
-export interface AuditFilters {
-  exactRequest?: boolean;
-  outcome: 'all' | AuditEntry['outcome'];
-  query: string;
-}
+import {defaultEventFilters, needsAttention, type AuditFilters, type EventFilters} from '../state/log-filters';
 
 function resultCount(visible: number, total: number, unit: 'event' | 'record') {
   const count = visible === total ? String(total) : `${visible} of ${total}`;

@@ -12498,3 +12498,40 @@ test('reveals matching audit paths and distinguishes omitted targets on mobile',
   await expect(second).toBeVisible();
   await expect(audit.getByText('3 paths omitted')).toBeVisible();
 });
+
+test('defers log views and keeps the selected audit tab while loading', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready', jobFailure: true}, true);
+  let downloads = 0;
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/assets/logs-view-*.js', async route => {
+    downloads++;
+    await pending;
+    await route.continue();
+  });
+  await page.goto('/');
+  await expect(page.locator('.logs-nav-item .nav-badge')).toHaveText('1');
+  expect(downloads).toBe(0);
+  await page.getByRole('button', {name: 'Logs', exact: true}).click();
+  try {
+    await expect(page.getByText('Loading logs…')).toBeVisible();
+    await page.getByRole('button', {name: 'Management audit'}).click();
+    await expect.poll(() => downloads).toBe(1);
+  } finally {
+    release();
+  }
+  await expect(page.locator('.logs-content')).toContainText('Management audit');
+  await page.getByRole('button', {name: 'Operational events'}).click();
+  await expect(page.getByRole('list', {name: 'Operational events'})).toBeVisible();
+  expect(downloads).toBe(1);
+});
+
+test('distinguishes a missing log module from an empty log', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'});
+  await page.route('**/assets/logs-view-*.js', route => route.abort());
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Logs', exact: true}).click();
+  await expect(page.locator('.logs-content').getByRole('alert')).toContainText('Could not load log views');
+  await page.getByRole('button', {name: 'Dashboard', exact: true}).click();
+  await expect(page.locator('.logs-content')).toHaveCount(0);
+});
