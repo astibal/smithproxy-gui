@@ -2144,6 +2144,39 @@ test('renames an already pending entity without retaining an intermediate refere
   await expect(page.getByText('Draft: 3 changes')).toBeVisible();
 });
 
+test('jumps to field and structural draft sections without narrowing the commit', async ({page}) => {
+  const state: MockState = {
+    smithproxy: 'ready', commitReady: true, commitRequests: [],
+    initialDraftChanges: [
+      {path: 'settings.ssl_workers', value: 8},
+      {path: 'address_objects.[0].value', value: '192.0.2.1/32'},
+      {path: 'settings.accept_api', value: false},
+      {path: 'routing.[0].dnat_lb_method', value: 'sticky-l4'},
+    ],
+    initialStructuralOperations: [{
+      op: 'move', local_id: 'move-policy-1', collection: 'policy',
+      entity_id: 'cfg:policy:second', position: {before: 'cfg:policy:first'},
+    }, {
+      op: 'delete', local_id: 'delete-role', collection: 'settings.interfaces', entity_id: 'interface-role-0',
+    }],
+  };
+  await mockSystemApi(page, state, true);
+  await page.setViewportSize({width: 390, height: 800});
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Review draft · 6'}).click();
+  const sections = page.getByRole('group', {name: 'Affected configuration sections'});
+  const table = page.getByRole('table', {name: 'Pending draft changes'});
+  await sections.getByRole('button', {name: 'policy · 1'}).press('Enter');
+  const move = table.getByRole('row').filter({hasText: 'policy · move'});
+  await expect(move).toBeFocused();
+  await expect(move).toBeInViewport();
+  await sections.getByRole('button', {name: 'settings · 3'}).click();
+  await expect(table.getByRole('row').filter({hasText: 'settings.ssl_workers'})).toBeFocused();
+  await expect(table.getByRole('row')).toHaveCount(7);
+  await expect(page.getByText('Version 1 · 6 pending operations')).toBeVisible();
+  expect(state.commitRequests).toHaveLength(0);
+});
+
 test('returns from draft review to the matching system settings section', async ({page}) => {
   await page.setViewportSize({width: 390, height: 844});
   await mockSystemApi(page, {
@@ -2156,6 +2189,7 @@ test('returns from draft review to the matching system settings section', async 
   }, true);
   await page.goto('/');
   await page.getByRole('button', {name: 'Review draft · 3'}).click();
+  await expect(page.getByLabel('Affected configuration sections')).toHaveCount(0);
   await expect(page.getByRole('button', {name: /Review draft/})).toHaveCount(0);
   const table = page.getByRole('table', {name: 'Pending draft changes'});
   const values = table.getByRole('row').filter({hasText: 'settings.ssl_workers'}).locator('.draft-transition-value');

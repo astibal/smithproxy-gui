@@ -3,7 +3,7 @@ import {customElement, property, state} from 'lit/decorators.js';
 import {keyed} from 'lit/directives/keyed.js';
 import {ApiConfigClient, MAXIMUM_CAPTURE_QUOTA_MIB} from './api/config-client';
 import {
-  draftChangeRemovalBlocker, draftReferences, pendingCreateRemovalBlocker, type RemovalBlocker,
+  draftChangeRemovalBlocker, draftReferences, pendingCreateRemovalBlocker,
 } from './state/draft-dependencies';
 import {isHttpStatusError} from './api/http-error';
 import {
@@ -127,6 +127,7 @@ import {listenerFields, maximumListenerPort} from './app/listener-fields';
 import {systemWorkerFields} from './app/worker-fields';
 import {systemTuningFields} from './app/tuning-fields';
 import {renderSidebarNavigation, type ExpandableNavigationItem} from './views/sidebar-navigation';
+import {renderDraftDependencies, renderDraftSections} from './views/draft-review';
 import {renderApplicationHeader, renderStatusBar} from './views/application-chrome';
 import {
   guiSectionDefaults,
@@ -8464,30 +8465,6 @@ export class SmithproxyApp extends LitElement {
     this.openSystemDrawer('settings', origin, section?.group, path);
   }
 
-  private renderDraftDependencies(blocker: RemovalBlocker | undefined) {
-    if (!blocker) return nothing;
-    const links = blocker.dependencies.map(item => {
-      const key = 'path' in item ? `field:${item.path}` : `operation:${item.localId}`;
-      let label: string;
-      if ('path' in item) {
-        label = item.path;
-      } else if (item.op === 'create') {
-        const name = item.fields['name'];
-        label = typeof name === 'string' && name ? name : item.clientId;
-      } else {
-        label = `${displayState(item.op)} ${item.entityId}`;
-      }
-      return html`<button type="button" class="secondary"
-        @click=${() => this.revealDraftRow(key)}>${label}</button>`;
-    });
-    if (links.length <= 2) return html`<span class="draft-dependencies">Used by ${links}</span>`;
-
-    return html`<details class="draft-usage">
-      <summary>Used by ${links.length} changes</summary>
-      <span class="draft-dependencies">${links}</span>
-    </details>`;
-  }
-
   private revealDraftRow(key: string): void {
     const row = this.renderRoot.querySelector<HTMLElement>(`[data-draft-row="${CSS.escape(key)}"]`);
     row?.focus({preventScroll: true});
@@ -8495,6 +8472,7 @@ export class SmithproxyApp extends LitElement {
   }
 
   private renderDraftReview() {
+    const revealRow = (key: string) => this.revealDraftRow(key);
     const changes = this.workspaceDraft?.changes ?? [];
     const structuralOperations = this.workspaceDraft?.structuralOperations ?? [];
     const persistentValues = this.snapshot
@@ -8546,14 +8524,7 @@ export class SmithproxyApp extends LitElement {
               </div>
             </div>
             ${this.draftPreflight ? html`
-              <div class="preflight-sections" aria-label="Affected configuration sections">
-                ${this.draftPreflight.sections.map(section => html`
-                  <span class="preflight-section">
-                    ${section.name.replaceAll('_', ' ')} · ${section.changeCount}
-                    ${section.sensitiveChangeCount > 0 ? ` · ${section.sensitiveChangeCount} protected` : ''}
-                  </span>
-                `)}
-              </div>
+              ${renderDraftSections(this.draftPreflight, this.workspaceDraft, revealRow)}
               ${this.draftPreflight.blockers.length > 0 ? html`
                 <ul class="preflight-blockers">
                   ${this.draftPreflight.blockers.map(blocker => html`<li>${blocker.message}</li>`)}
@@ -8614,7 +8585,7 @@ export class SmithproxyApp extends LitElement {
                 <div class="draft-path" role="cell">
                   ${target && change.path.includes('.[') ? html`<strong>${target.title}</strong>` : nothing}
                   <span>${change.path}</span>
-                  ${this.renderDraftDependencies(removalBlocker)}
+                  ${renderDraftDependencies(removalBlocker, revealRow)}
                 </div>
                 <span class="draft-value" role="cell">
                   <span class="draft-transition">
@@ -8661,7 +8632,7 @@ export class SmithproxyApp extends LitElement {
               <div class="draft-row" role="row" tabindex="-1" data-draft-row=${`operation:${operation.localId}`}>
                 <div class="draft-path" role="cell">
                   ${operation.collection} · ${operation.op}
-                  ${this.renderDraftDependencies(removalBlocker)}
+                  ${renderDraftDependencies(removalBlocker, revealRow)}
                 </div>
                 <span class="draft-value" role="cell">
                   <span class="draft-transition">

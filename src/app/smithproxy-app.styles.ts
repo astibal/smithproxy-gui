@@ -695,8 +695,8 @@ export const smithproxyAppStyles = css`
   .preflight h3 { margin: 0; font-size: 15px; }
   .preflight-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .preflight-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
-  .preflight-sections { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
-  .preflight-section { padding: 4px 7px; border: 1px solid var(--app-border); color: var(--app-muted); font-size: 12px; }
+  .preflight-sections { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 12px; color: var(--app-muted); font-size: 12px; }
+  .secondary.preflight-section { min-height: 32px; padding: 4px 8px; color: var(--app-text); font-size: 12px; }
   .preflight-blockers { margin: 12px 0 0; padding-left: 20px; color: var(--app-warning); }
   .danger-button { border-color: var(--app-danger); background: transparent; color: var(--app-danger); }
   .status { display: inline-flex; width: fit-content; gap: 6px; align-items: center; color: var(--app-success); }
