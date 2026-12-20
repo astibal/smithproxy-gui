@@ -9085,6 +9085,7 @@ export class SmithproxyApp extends LitElement {
     };
     const actionTone = (action: string): string =>
       action === 'accept' || action === 'deny' || action === 'reject' ? action : '';
+    const query = this.policyListQuery.trim().toLocaleLowerCase();
     const rowValues = (row: DraftOrderedRow<PolicySummary>) => {
       if (row.kind === 'create') {
         const text = (field: string, fallback = '') => {
@@ -9096,8 +9097,9 @@ export class SmithproxyApp extends LitElement {
           return Array.isArray(value) && value.every(item => typeof item === 'string') ? value : [];
         };
         return {
-          name: text('name', 'New policy'), protocol: text('proto'), sources: list('src'),
+          name: text('name', 'New policy'), protocol: text('proto', 'tcp'), sources: list('src'),
           sourcePorts: list('sport'), destinations: list('dst'), destinationPorts: list('dport'),
+          roleMatch: this.policyRoleMatch(query, text('ingress_role'), text('egress_role')),
           action: text('action', 'unknown'), enabled: row.operation.fields['disabled'] !== true,
           profiles: profileSummary([
             ['TLS', text('tls_profile')], ['Content', text('content_profile')],
@@ -9118,6 +9120,10 @@ export class SmithproxyApp extends LitElement {
           `${base}.dst`, policy.destinations.map(item => item.name), 'string',
         ),
         destinationPorts: this.presentedListValue(`${base}.dport`, policy.destinationPorts, 'string'),
+        roleMatch: this.policyRoleMatch(query,
+          this.presentedValue(`${base}.ingress_role`, policy.ingressRole),
+          this.presentedValue(`${base}.egress_role`, policy.egressRole),
+        ),
         action: this.presentedValue(`${base}.action`, policy.action),
         enabled: !this.presentedValue(`${base}.disabled`, !policy.enabled),
         profiles: profileSummary([
@@ -9131,19 +9137,19 @@ export class SmithproxyApp extends LitElement {
         ]),
       };
     };
-    const query = this.policyListQuery.trim().toLocaleLowerCase();
-    const visiblePolicyRows = policyRows.filter(row => {
-      const values = rowValues(row);
+    const policyEntries = policyRows.map(row => ({row, values: rowValues(row)}));
+    const visibleEntries = policyEntries.filter(({values}) => {
       const statusMatches = this.policyStatusFilter === 'all' ||
         (this.policyStatusFilter === 'enabled') === values.enabled;
       const actionMatches = this.policyActionFilter === 'all' || this.policyActionFilter === values.action;
-      const queryMatches = !query || this.searchMatches([
+      const queryMatches = !query || values.roleMatch !== '' || this.searchMatches([
         values.name, values.protocol, values.action, values.profiles, ...values.sources, ...values.sourcePorts,
         ...values.destinations, ...values.destinationPorts,
       ], query);
       return statusMatches && actionMatches && queryMatches;
     });
-    const actions = [...new Set(policyRows.map(row => rowValues(row).action))].sort();
+    const visiblePolicyRows = visibleEntries.map(entry => entry.row);
+    const actions = [...new Set(policyEntries.map(entry => entry.values.action))].sort();
     const bulkFields: ReadonlyArray<PolicyBulkField> = [
       'disabled', 'action', 'nat', 'features', ...policyProfileAssignments.map(item => item.field),
     ];
@@ -9366,8 +9372,8 @@ export class SmithproxyApp extends LitElement {
           ` : nothing}
           ${this.policyBulkMessage ? html`<span class="validation" role="status">${this.policyBulkMessage}</span>` : nothing}
           ${showBulkEdits && deleteArmed ? this.renderDeletionReview(
-            policyRows.flatMap((row, index) => row.kind === 'live' && this.selectedPolicyIds.has(row.item.id)
-              ? [{kind: `#${index + 1}`, title: rowValues(row).name}] : []),
+            policyEntries.flatMap(({row, values}, index) => row.kind === 'live' && this.selectedPolicyIds.has(row.item.id)
+              ? [{kind: `#${index + 1}`, title: values.name}] : []),
             () => this.cancelPolicyConfirmation(),
             () => void this.deleteSelectedPolicies(),
             bulkDeleteBlocker !== undefined,
@@ -9398,58 +9404,39 @@ export class SmithproxyApp extends LitElement {
               `)}
             </div>
           </div>
-          ${visiblePolicyRows.map(row => {
+          ${visibleEntries.map(({row, values}) => {
+            const {name, sources, destinations, action, protocol, sourcePorts, destinationPorts, enabled} = values;
+            const summary = values.roleMatch || values.profiles;
             if (row.kind === 'create') {
               const {operation} = row;
-              const text = (field: string, fallback = '') => {
-                const value = operation.fields[field];
-                return typeof value === 'string' ? value : fallback;
-              };
-              const list = (field: string) => {
-                const value = operation.fields[field];
-                return Array.isArray(value) && value.every(item => typeof item === 'string') ? value : [];
-              };
-              const disabled = operation.fields['disabled'] === true;
+              const disabled = !enabled;
               return html`<div class="policy-table-row">
                 <span class="policy-row-select" title="Pending policies are edited through their create drawer"></span>
                 <button class="policy-row-main" style=${this.policyColumnStyle()} type="button"
                   @click=${(event: MouseEvent) => this.openDraftStructuralOperation(
                     operation.localId, event.currentTarget as HTMLElement,
                   )}>
-                  <span class="policy-identity" title=${rowValues(row).profiles}>
-                    <strong>${text('name', 'New policy')}</strong>
-                    <small aria-hidden="true">${rowValues(row).profiles}</small>
+                  <span class="policy-identity" title=${summary}>
+                    <strong>${name}</strong>
+                    <small aria-hidden=${values.roleMatch ? nothing : 'true'}>${summary}</small>
                   </span>
-                  <span>${referenceNameSummary(list('src'))}</span>
-                  <span>${referenceNameSummary(list('dst'))}</span>
-                  <span class=${`action-badge ${actionTone(text('action', 'unknown'))}`}>
-                    ${text('action', 'unknown')}
+                  <span>${referenceNameSummary(sources)}</span>
+                  <span>${referenceNameSummary(destinations)}</span>
+                  <span class=${`action-badge ${actionTone(action)}`}>
+                    ${action}
                   </span>
                   <span class="row-meta">
                     <span class="status ${disabled ? 'disabled' : ''}">${disabled ? 'Disabled' : 'Enabled'}</span>
                     <span class="pending-badge" title="This policy will be created when the draft is committed">Pending create</span>
                   </span>
                   <span class="policy-transport">${this.policyTransportSummary(
-                    text('proto', 'tcp'), list('sport'), list('dport'),
+                    protocol, sourcePorts, destinationPorts,
                   )}</span>
                 </button>
               </div>`;
             }
             const {item: policy, configIndex: index} = row;
             const base = `policy.[${index}]`;
-            const name = this.presentedValue(`${base}.name`, policy.name);
-            const sources = this.presentedListValue(
-              `${base}.src`, policy.sources.map(item => item.name), 'string',
-            );
-            const destinations = this.presentedListValue(
-              `${base}.dst`, policy.destinations.map(item => item.name), 'string',
-            );
-            const action = this.presentedValue(`${base}.action`, policy.action);
-            const protocol = this.presentedValue(`${base}.proto`, policy.protocol);
-            const sourcePorts = this.presentedListValue(`${base}.sport`, policy.sourcePorts, 'string');
-            const destinationPorts = this.presentedListValue(`${base}.dport`, policy.destinationPorts, 'string');
-            const enabled = !this.presentedValue(`${base}.disabled`, !policy.enabled);
-            const profiles = rowValues(row).profiles;
             const fieldsReadOnly = bulkFields.every(field => this.originReadOnly(`${base}.${field}`, false));
             const deletionBlocked = this.policyBulkDeleteBlocker([policy.id]) !== undefined;
             const orderingBlocked = this.policyBulkMoveBlocker([policy.id]) !== undefined;
@@ -9467,9 +9454,9 @@ export class SmithproxyApp extends LitElement {
               </label>
               <button class="policy-row-main" style=${this.policyColumnStyle()} type="button"
                 @click=${(event: MouseEvent) => this.openPolicy(policy, event.currentTarget as HTMLElement)}>
-                <span class="policy-identity" title=${profiles}>
+                <span class="policy-identity" title=${summary}>
                   <strong>${name}</strong>
-                  <small aria-hidden="true">${profiles}</small>
+                  <small aria-hidden=${values.roleMatch ? nothing : 'true'}>${summary}</small>
                 </span>
                 <span>${referenceNameSummary(sources)}</span>
                 <span>${referenceNameSummary(destinations)}</span>
@@ -9507,6 +9494,14 @@ export class SmithproxyApp extends LitElement {
     if (!this.searchQuery && query) this.searchReturnSection = this.activeSection;
     this.searchQuery = query;
     this.activeSection = query ? 'Search' : this.searchReturnSection;
+  }
+
+  private policyRoleMatch(query: string, ingress: string, egress: string): string {
+    if (!query) return '';
+    const matches = [];
+    if (ingress.toLocaleLowerCase().includes(query)) matches.push(`Ingress: ${ingress}`);
+    if (egress.toLocaleLowerCase().includes(query)) matches.push(`Egress: ${egress}`);
+    return matches.join(' · ');
   }
 
   private searchMatches(values: ReadonlyArray<string | number>, query: string): boolean {
@@ -9877,9 +9872,10 @@ export class SmithproxyApp extends LitElement {
       {
         group: 'interfaces', name: 'Interface roles',
         detail: 'Ordered interface name and address classification',
-        values: ['interface', 'role', 'inside', 'outside', ...settings.interfaceRoles.flatMap(rule => [
-          rule.description, rule.matchType, rule.match, rule.role,
-        ])],
+        values: ['interface', 'role', 'inside', 'outside', ...this.interfaceRoleRows().flatMap(row => {
+          const rule = this.interfaceRoleValues(row);
+          return [rule.description, rule.matchType, rule.match, rule.role];
+        })],
       },
       {
         group: 'traffic', name: 'Traffic admission',
@@ -10155,9 +10151,12 @@ export class SmithproxyApp extends LitElement {
         values = safeValues(operation, ['name', 'id'], ['protocol', 'ip protocol', pending]);
       } else if (operation.collection === 'policy') {
         kind = 'Policy';
-        detail = `${fieldText(operation, 'action') || 'policy'} · ${pending}`;
+        const roleMatch = this.policyRoleMatch(query,
+          fieldText(operation, 'ingress_role'), fieldText(operation, 'egress_role'),
+        );
+        detail = [roleMatch, fieldText(operation, 'action') || 'policy', pending].filter(Boolean).join(' · ');
         values = safeValues(operation, [
-          'name', 'action', 'proto', 'src', 'sport', 'dst', 'dport', 'tls_profile',
+          'name', 'action', 'proto', 'src', 'sport', 'dst', 'dport', 'tls_profile', 'ingress_role', 'egress_role',
           'ssh_profile', 'detection_profile', 'content_profile', 'alg_dns_profile',
           'script_profile', 'nat', 'routing', 'features', 'disabled',
         ], ['policy', pending]);
@@ -10241,7 +10240,11 @@ export class SmithproxyApp extends LitElement {
         const match = values.find(value => value.toLocaleLowerCase().includes(query));
         if (match !== undefined) return [{item, name, detail: `${label}: ${match} · ${action}`}];
       }
-      return [];
+      const roleMatch = this.policyRoleMatch(query,
+        this.presentedValue(`${base}.ingress_role`, item.ingressRole),
+        this.presentedValue(`${base}.egress_role`, item.egressRole),
+      );
+      return roleMatch ? [{item, name, detail: `${roleMatch} · ${action}`}] : [];
     });
     const addresses = this.snapshot.addresses.map((item, index) => {
       const base = `address_objects.[${index}]`;

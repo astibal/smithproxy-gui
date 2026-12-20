@@ -9724,3 +9724,41 @@ test('suggests the same draft roles in new and existing policies without changin
     await expect(editor).toBeHidden();
   }
 });
+
+test('finds interface roles in staged selectors and new policies by direction', async ({page}) => {
+  await mockSystemApi(page, {
+    smithproxy: 'ready', structuralDraftsReady: true, commitReady: true,
+    initialDraftChanges: [
+      {path: 'settings.interfaces.[0].role', value: 'BranchLAN'},
+      {path: 'policy.[0].ingress_role', value: 'BranchLAN'},
+    ],
+    initialStructuralOperations: [{
+      op: 'create', local_id: 'branch', client_id: 'branch', collection: 'policy', position: {last: true},
+      fields: {
+        name: 'Outbound', disabled: false, proto: 'tcp', src: ['office'], sport: [],
+        dst: ['internet'], dport: ['https'], features: [], action: 'accept', nat: '',
+        ingress_role: '', egress_role: 'BranchLAN', routing: '', tls_profile: '', ssh_profile: '',
+        detection_profile: '', content_profile: '', alg_dns_profile: '', script_profile: '',
+      },
+    }],
+  }, true);
+  await page.goto('/');
+  const search = page.getByRole('searchbox', {name: 'Search', exact: true});
+  await search.fill('branchlan');
+  const results = page.getByRole('group', {name: 'Search results'});
+  await expect(results.getByText('Interface roles', {exact: true})).toBeVisible();
+  await expect(results.getByRole('button', {name: /Policy 1/})).toContainText('Ingress: BranchLAN');
+  await expect(results.getByRole('button', {name: /Outbound/})).toContainText('Egress: BranchLAN');
+  await page.getByRole('button', {name: 'Policy', exact: true}).click();
+  const filter = page.getByRole('searchbox', {name: 'Filter policy list'});
+  const policies = page.getByRole('group', {name: 'Policies'});
+  await filter.fill('BRANCHLAN');
+  await expect(policies.getByRole('button')).toHaveCount(2);
+  await expect(policies.getByText('Ingress: BranchLAN')).toBeVisible();
+  await expect(policies.getByText('Egress: BranchLAN')).toBeVisible();
+  await filter.fill('Outside');
+  await expect(policies.getByRole('button')).toHaveCount(1);
+  await expect(policies.getByText('Egress: Outside')).toBeVisible();
+  await filter.clear();
+  await expect(policies.getByText('Egress: Outside')).toHaveCount(0);
+});
