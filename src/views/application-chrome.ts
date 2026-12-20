@@ -163,7 +163,7 @@ export function renderApplicationHeader(model: ApplicationHeaderViewModel): Temp
 export function renderStatusBar(model: StatusBarViewModel): TemplateResult {
   const draftLabel = `Draft: ${model.draftChangeCount} ${model.draftChangeCount === 1 ? 'change' : 'changes'}`;
   return html`<footer class="statusbar" aria-label="System status" tabindex="0"
-    aria-description="On narrow screens, scroll horizontally to inspect every status.">
+    aria-description="Scroll down for additional statuses when the list exceeds two rows.">
     ${model.runningUnsaved ? html`
       <button class="status-action system-state warning" type="button"
         title="Running configuration differs from the last explicit Smithproxy save"
@@ -178,55 +178,54 @@ export function renderStatusBar(model: StatusBarViewModel): TemplateResult {
       ● Smithproxy: ${model.smithproxyLabel}
     </span>
     ${model.alertVisible ? html`
-      <button class="status-action status-secondary system-state ${model.alertTone}" type="button"
+      <button class="status-action system-state ${model.alertTone}" type="button"
         title=${model.alertTitle} aria-live="polite" @click=${() => model.openAlerts()}>
         ● Alerts: ${model.alertLabel}
       </button>
     ` : nothing}
     ${model.freshnessVisible ? html`
-      <button class="status-action status-secondary system-state ${model.freshnessTone}" type="button"
+      <button class="status-action system-state ${model.freshnessTone}" type="button"
         title=${model.freshnessTitle} @click=${() => model.openConnectivity()}>
         ● Freshness: ${model.freshnessLabel}
       </button>
     ` : nothing}
     ${model.eventVisible ? html`
-      <button class="status-action status-secondary system-state ${model.eventTone}" type="button"
+      <button class="status-action system-state ${model.eventTone}" type="button"
         title=${model.eventTitle} @click=${() => model.openEventDelivery()}>
         ● Events: ${model.eventLabel}
       </button>
     ` : nothing}
     ${model.operationVisible ? html`
-      <button class="status-action status-secondary system-state ${model.operationTone}" type="button"
+      <button class="status-action system-state ${model.operationTone}" type="button"
         title=${model.operationTitle} @click=${() => model.openOperations()}>
         ● Operations: ${model.operationLabel}
       </button>
     ` : nothing}
     ${model.draftChangeCount === 0 ? nothing : model.reviewingDraft ? html`
-      <span class="status-secondary draft">${draftLabel}</span>
+      <span class="draft">${draftLabel}</span>
     ` : html`
-      <button class="status-action status-secondary draft" type="button"
+      <button class="status-action draft" type="button"
         title="Open pending configuration changes" @click=${() => model.openDraft()}>
         ${draftLabel}
       </button>
     `}
     ${model.unmappedConfigurationCount > 0 ? html`
-      <button class="status-action status-secondary system-state danger" type="button"
+      <button class="status-action system-state danger" type="button"
         title="Open configuration fields that this GUI version cannot safely edit"
         aria-label=${`Configuration coverage: ${model.unmappedConfigurationCount} unsupported`}
         @click=${() => model.openConfigurationCoverage()}>
         ● Config coverage: ${model.unmappedConfigurationCount} unsupported
       </button>
     ` : nothing}
-    <span class="status-secondary" title=${model.configurationTitle}>
+    <span title=${model.configurationTitle}>
       Config: ${model.configurationLabel}
     </span>
     ${model.configurationAccess.visible ? html`
-      <button class="status-action status-secondary system-state ${model.configurationAccess.tone}" type="button"
+      <button class="status-action system-state ${model.configurationAccess.tone}" type="button"
         title=${model.configurationAccess.title}
         @click=${() => model.openManagementDiagnostics()}>
         ● Configuration access: ${model.configurationAccess.label}
       </button>
     ` : nothing}
-    <span class="spacer"></span>
   </footer>`;
 }

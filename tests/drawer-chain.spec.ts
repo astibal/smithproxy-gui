@@ -6375,6 +6375,32 @@ test('reports a verified Saslik gateway handoff without exposing credentials', a
   await expect(gatewayCard).not.toContainText(/secret|credential/i);
 });
 
+test('keeps status actions reachable when multiple failures wrap on small screens', async ({page}) => {
+  await mockSystemApi(page, {
+    smithproxy: 'ready', gatewayMode: 'gateway', gatewayAuthenticated: false,
+  }, true);
+  await page.setViewportSize({width: 320, height: 640});
+  await page.goto('/');
+  const bar = page.getByRole('contentinfo', {name: 'System status'});
+  const access = bar.getByRole('button', {name: /Configuration access: Rejected/});
+  await expect(access).toBeVisible();
+  for (const width of [640, 320]) {
+    await page.setViewportSize({width, height: 640});
+    await expect.poll(() => bar.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+    await expect.poll(() => bar.evaluate(element => element.clientHeight)).toBeLessThanOrEqual(56);
+  }
+  await expect.poll(() => bar.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
+  await bar.focus();
+  for (const action of await bar.getByRole('button').all()) {
+    await page.keyboard.press('Tab');
+    await expect(action).toBeFocused();
+    await expect(action).toBeInViewport({ratio: 0.95});
+  }
+  await expect(access).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('details.management-diagnostics')).toHaveAttribute('open', '');
+});
+
 test('fails closed and diagnoses a rejected Saslik gateway handoff', async ({page}) => {
   const state: MockState = {
     smithproxy: 'ready', gatewayMode: 'gateway', gatewayAuthenticated: false,
@@ -7861,6 +7887,13 @@ test('surfaces active backend work in the status bar and System view', async ({p
 
   const jobsStatus = page.locator('.statusbar button').filter({hasText: 'Operations: 1 active'});
   await expect(jobsStatus).toHaveCount(1);
+  const statusbar = page.getByRole('contentinfo', {name: 'System status'});
+  for (const width of [320, 390, 640, 1280]) {
+    await page.setViewportSize({width, height: 800});
+    await expect(jobsStatus).toBeInViewport({ratio: 1});
+    await expect(statusbar.getByText('Config: Unavailable')).toBeInViewport({ratio: 1});
+    await expect.poll(() => statusbar.evaluate(bar => bar.scrollWidth <= bar.clientWidth)).toBe(true);
+  }
   await jobsStatus.click();
   const jobsCard = page.getByRole('article').filter({
     has: page.getByRole('heading', {name: 'Background operations'}),
@@ -10333,9 +10366,8 @@ test('declares the Saslik appearance contract and remains usable on mobile', asy
   const statusbar = page.getByRole('contentinfo', {name: 'System status'});
   await expect(statusbar).not.toContainText('Alerts:');
   await expect(statusbar).toContainText('Config: Ready');
-  await expect.poll(() => statusbar.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
-  await statusbar.evaluate(element => { element.scrollLeft = element.scrollWidth; });
-  await expect.poll(() => statusbar.evaluate(element => element.scrollLeft > 0)).toBe(true);
+  await expect(statusbar.getByText('Config: Ready')).toBeInViewport({ratio: 1});
+  await expect.poll(() => statusbar.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   const search = page.getByRole('searchbox', {name: 'Search'});
   await expect(search).toBeVisible();
   await search.fill('office');

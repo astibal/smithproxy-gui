@@ -39,7 +39,7 @@ export const smithproxyAppStyles = css`
 
   .shell {
     display: grid;
-    grid-template: minmax(0, 1fr) 30px / 216px minmax(0, 1fr);
+    grid-template: minmax(0, 1fr) auto / 216px minmax(0, 1fr);
     min-height: inherit;
     height: 100dvh;
     overflow: hidden;
@@ -842,16 +842,39 @@ export const smithproxyAppStyles = css`
   .usage-link:hover { color: var(--app-brand); }
   .usage-kind { color: var(--app-muted); font-size: 12px; }
 
-  .statusbar { grid-column: 1 / -1; display: flex; gap: 14px; align-items: center; overflow: hidden; padding: 0 12px; border-top: 1px solid var(--app-border); background: var(--app-raised); color: var(--app-muted); font-size: 12px; white-space: nowrap; }
+  .statusbar {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 14px;
+    min-height: 30px;
+    /* Keep two rows visible even when several services report problems at once. */
+    max-height: 56px;
+    padding: 2px 12px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    border-top: 1px solid var(--app-border);
+    background: var(--app-raised);
+    color: var(--app-muted);
+    font-size: 12px;
+  }
+  .statusbar > * {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
   .system-state { color: var(--app-muted); }
   .system-state.success { color: var(--app-success); }
   .system-state.warning { color: var(--app-warning); }
   .system-state.danger { color: var(--app-danger); }
   .draft { color: var(--app-warning); }
-  .status-action { min-width: 24px; min-height: 24px; overflow: hidden; padding: 0 3px; border: 0; background: transparent; color: inherit; font: inherit; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+  .status-action { min-width: 24px; min-height: 24px; padding: 0 3px; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
   .status-action:hover { color: var(--app-text); }
-  .status-action:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 3px; }
-  .spacer { flex: 1; }
+  .status-action:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 0; }
 
   .error { margin: 24px; padding: 16px; border: 1px solid var(--app-danger); border-radius: 3px; color: var(--app-danger); }
   .empty-state { display: grid; height: 100%; place-content: center; padding: 24px; color: var(--app-muted); text-align: center; }
@@ -932,10 +955,10 @@ export const smithproxyAppStyles = css`
   }
 
   @media (max-width: 620px) {
-    .shell { grid-template: 52px minmax(0, 1fr) 36px / minmax(0, 1fr); }
+    .shell { grid-template: 52px minmax(0, 1fr) auto / minmax(0, 1fr); }
     /* Keep primary actions in place while the active category row scrolls independently. */
     .shell:has(nav button[aria-current='page'][aria-expanded='true']) {
-      grid-template-rows: 96px minmax(0, 1fr) 36px;
+      grid-template-rows: 96px minmax(0, 1fr) auto;
     }
     .sidebar { display: flex; align-items: start; padding: 5px 8px; border-right: 0; border-bottom: 1px solid var(--app-border); }
     .brand { margin: 6px 6px 0 0; }
@@ -979,16 +1002,7 @@ export const smithproxyAppStyles = css`
     .form-grid label:not(:first-child) { margin-top: 10px; }
     .editor-section-head { display: block; }
     .editor-section-head p { margin-top: 2px; text-align: left; }
-    .statusbar {
-      grid-row: 3;
-      overflow-x: auto;
-      overscroll-behavior-inline: contain;
-      scrollbar-width: thin;
-      scroll-snap-type: inline proximity;
-    }
-    .statusbar > * { flex: 0 0 auto; scroll-snap-align: start; }
-    .statusbar .spacer { display: none; }
-    .status-secondary { display: inline-flex; }
+    .statusbar { grid-row: 3; min-height: 36px; column-gap: 9px; padding-inline: 8px; }
     .metric-grid { grid-template-columns: 1fr; }
     .incident-row { grid-template-columns: minmax(100px, .7fr) minmax(140px, 1fr); }
     .incident-duration, .incident-time { display: none; }
