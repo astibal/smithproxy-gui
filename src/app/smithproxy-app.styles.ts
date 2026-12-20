@@ -76,7 +76,7 @@ export const smithproxyAppStyles = css`
   .object-subnav button[aria-current='page'] { box-shadow: none; color: var(--app-text); }
   .object-subnav .nav-count { min-width: 20px; padding: 1px 5px; border: 1px solid var(--app-border); border-radius: 9px; color: var(--app-muted); font-size: 10px; font-variant-numeric: tabular-nums; text-align: center; }
 
-  .main { display: grid; grid-template-rows: 58px minmax(0, 1fr) var(--console-height, 0px); min-width: 0; min-height: 0; }
+  .main { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 58px minmax(0, 1fr) var(--console-height, 0px); min-width: 0; min-height: 0; }
   .shell.console-available { --console-height: 32px; }
   .shell.console-expanded { --console-height: min(46dvh, 430px); }
   .topbar { display: flex; gap: 16px; align-items: center; padding: 0 20px; border-bottom: 1px solid var(--app-border); background: color-mix(in srgb, var(--app-surface) 88%, transparent); }
@@ -513,6 +513,11 @@ export const smithproxyAppStyles = css`
   .action-badge.deny, .action-badge.reject { border-color: color-mix(in srgb, var(--app-danger) 55%, var(--app-border)); color: var(--app-danger); }
   .policy-transport { overflow: hidden; color: var(--app-muted); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
   .draft-row { display: grid; grid-template-columns: minmax(220px, .8fr) minmax(260px, 1.2fr) auto; gap: 18px; align-items: center; padding: 12px 14px; border-bottom: 1px solid var(--app-border); }
+  .draft-table { container-type: inline-size; }
+  @container (max-width: 720px) {
+    .draft-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    .draft-row.heading { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+  }
   .draft-row:last-child { border-bottom: 0; }
   .draft-row.heading { color: var(--app-muted); font-size: 12px; }
   .draft-path { overflow-wrap: anywhere; color: var(--app-muted); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; }
@@ -669,6 +674,15 @@ export const smithproxyAppStyles = css`
 
   @keyframes slide-in { from { translate: 32px 0; } }
 
+  /* Give workflow actions priority over the description and duplicate status text. */
+  @media (min-width: 621px) and (max-width: 1120px) {
+    .topbar { gap: 8px; padding: 0 12px; }
+    .topbar p, .config-workflow.actionable .config-state { display: none; }
+    .topbar h1 { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .topbar .search { flex: 1 1 150px; min-width: 80px; max-width: 300px; margin-left: auto; }
+    .config-workflow button { padding-inline: 8px; font-size: 13px; }
+  }
+
   @media (max-width: 900px) {
     .shell { grid-template-columns: 76px minmax(0, 1fr); }
     .brand span:last-child, .nav-label { display: none; }
@@ -772,7 +786,6 @@ export const smithproxyAppStyles = css`
     .audit-operation { grid-column: 1 / -1; }
     .audit-request { display: none; }
     .job-row { grid-template-columns: 1fr; gap: 7px; }
-    .draft-row { grid-template-columns: 1fr; gap: 5px; }
     .preflight-grid { grid-template-columns: 1fr; }
     .preflight-heading { align-items: stretch; flex-direction: column; }
     .preflight-actions { justify-content: stretch; }

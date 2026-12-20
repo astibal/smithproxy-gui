@@ -9523,3 +9523,22 @@ test('limits discard confirmation to the reviewed draft version and visit', asyn
   await expect(page.getByText('No pending changes')).toBeVisible();
   await expect(discard).toHaveCount(0);
 });
+
+test('keeps draft values and actions inside the review table at tablet widths', async ({page}) => {
+  await mockSystemApi(page, {
+    smithproxy: 'ready',
+    initialDraftChanges: [{path: 'address_objects.[0].value', value: '192.0.2.1/32'}],
+  }, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Review draft · 1'}).click();
+  const table = page.getByRole('table', {name: 'Pending draft changes'});
+  const remove = table.getByRole('button', {name: 'Remove address_objects.[0].value from draft'});
+  for (const width of [621, 768, 901, 1024, 390]) {
+    await page.setViewportSize({width, height: 900});
+    const bounds = await table.boundingBox();
+    expect(bounds!.x + bounds!.width, String(width)).toBeLessThanOrEqual(width);
+    await expect(remove, String(width)).toBeInViewport({ratio: 0.99});
+    expect(await table.evaluate(element => element.scrollWidth - element.clientWidth), String(width)).toBe(0);
+    await expect(table.getByText('192.0.2.1/32', {exact: false}).last()).toBeVisible();
+  }
+});

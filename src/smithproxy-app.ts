@@ -8540,7 +8540,7 @@ export class SmithproxyApp extends LitElement {
             <p>Edits from policies and referenced objects will appear here before commit.</p>
           </div>
         ` : html`
-          <div class="table" role="table" aria-label="Pending draft changes">
+          <div class="table draft-table" role="table" aria-label="Pending draft changes">
             <div class="draft-row heading" role="row">
               <span role="columnheader">Configuration path</span>
               <span role="columnheader">Persistent → pending</span>
