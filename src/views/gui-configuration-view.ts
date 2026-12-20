@@ -1,3 +1,4 @@
+import {guiStartupChanges} from '../app/gui-startup-changes';
 import {html, nothing, type TemplateResult} from 'lit';
 import {
   guiBootstrapConfigurationIssue,
@@ -97,6 +98,7 @@ function renderEditor(
   secondsField: SecondsField,
   validationIssue: GuiBootstrapConfigurationIssue | undefined,
 ) {
+  const changes = guiStartupChanges(model.value, draft);
   const gatewayRequired = validationIssue?.field === 'gateway.enabled';
 
   return html`
@@ -254,10 +256,11 @@ function renderEditor(
         </div>
       </fieldset>
     </div>
-    <div class="privacy-note">
-      Paths are persistent configuration. The referenced credentials are provisioned for the running boot;
-      their values are never stored in CFtar or returned to the browser.
-    </div>
+    <p class="metric-note">Only credential paths are saved. Credential values stay on the server.</p>
+    ${model.value?.state === 'ready' ? html`
+      <p class="metric-note" role="status">${changes.length
+        ? `Changed sections: ${changes.join(', ')}` : 'No changes to publish.'}</p>
+    ` : nothing}
     ${validationIssue ? html`
       <div class="gui-validation">
         <span id="gui-configuration-error" role="alert">${validationIssue.message}</span>
@@ -265,7 +268,7 @@ function renderEditor(
       </div>
     ` : nothing}
     <div class="archive-actions">
-      <button class="primary" type="button" ?disabled=${Boolean(validationIssue) || model.busy || !model.canPublish}
+      <button class="primary" type="button" ?disabled=${Boolean(validationIssue) || !changes.length || model.busy || !model.canPublish}
         @click=${model.save}>${model.value?.state === 'absent'
           ? 'Create GUI startup settings' : 'Publish GUI startup settings'}</button>
       <button class="secondary" type="button" ?disabled=${model.busy}

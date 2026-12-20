@@ -135,6 +135,7 @@ import {
   draftOperationSummary, draftPolicyNames, renderDraftDependencies, renderDraftSections,
 } from './views/draft-review';
 import {parsePlacement, placementValue, renderPlacementOptions} from './views/draft-placement';
+import {guiStartupChanges} from './app/gui-startup-changes';
 import {renderApplicationHeader, renderStatusBar} from './views/application-chrome';
 import {
   guiSectionDefaults,
@@ -2038,8 +2039,12 @@ export class SmithproxyApp extends LitElement {
       this.archiveInventory = archiveInventory;
       this.guiConfiguration = guiConfiguration;
       this.archiveError = undefined;
-      this.guiConfigurationError =
-        'GUI startup configuration changed concurrently. Current state was reloaded; review your pending values before publishing again.';
+      const draft = this.guiConfigurationDraft;
+      const matchesSaved = draft && guiStartupChanges(guiConfiguration, draft).length === 0;
+      const message = 'GUI startup configuration changed concurrently. Current state was reloaded.';
+      this.guiConfigurationError = matchesSaved
+        ? `${message} Your values already matched the saved settings at reload.`
+        : `${message} Please review your pending values before publishing again.`;
     } catch (reloadError) {
       if (!this.configurationAccessIsCurrent(accessEpoch)) return true;
       const detail = reloadError instanceof Error
@@ -2056,6 +2061,7 @@ export class SmithproxyApp extends LitElement {
     const draft = this.guiConfigurationDraft;
     if (!this.systemClient || !this.configSaveAvailable || !draft || !revision || !archiveHash ||
         this.guiConfigurationBusy) return;
+    if (!guiStartupChanges(this.guiConfiguration, draft).length) return;
     this.guiConfigurationBusy = true;
     this.guiConfigurationError = undefined;
     const accessEpoch = this.configurationAccessEpoch;
