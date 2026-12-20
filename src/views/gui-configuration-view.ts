@@ -74,14 +74,28 @@ type SecondsField = (
   update: (next: number) => void,
 ) => TemplateResult;
 
+function focusInvalidField(event: Event) {
+  const button = event.currentTarget;
+  if (!(button instanceof HTMLButtonElement)) return;
+  const field = button.closest('article')?.querySelector<HTMLInputElement>('input[aria-invalid="true"]');
+  field?.focus({preventScroll: true});
+  field?.scrollIntoView({block: 'center'});
+}
+
+// The alert by the publish action already provides the accessible description.
+// Keep the visual hint out of the input's accessible name.
+function fieldHint(issue: GuiBootstrapConfigurationIssue | undefined, field: GuiBootstrapConfigurationField) {
+  return issue?.field === field
+    ? html`<small class="gui-field-error" aria-hidden="true">${issue.message}</small>`
+    : nothing;
+}
+
 function renderEditor(
   model: GuiConfigurationViewModel,
   draft: EditableGuiConfiguration,
   textField: TextField,
   secondsField: SecondsField,
   validationIssue: GuiBootstrapConfigurationIssue | undefined,
-  validationError: string | undefined,
-  valid: boolean,
 ) {
   const gatewayRequired = validationIssue?.field === 'gateway.enabled';
 
@@ -100,7 +114,9 @@ function renderEditor(
               if (input instanceof HTMLInputElement) {
                 model.updateDraft({...draft, backend: {...draft.backend, port: input.valueAsNumber}});
               }
-            }}></label>
+            }}>
+            ${fieldHint(validationIssue, 'backend.port')}
+          </label>
           ${textField('backend.basePath', 'Public frontend base path', draft.backend.basePath, next => {
             model.updateDraft({...draft, backend: {...draft.backend, basePath: next}});
           }, '/smithproxy-gui')}
@@ -191,7 +207,9 @@ function renderEditor(
               const input = event.currentTarget;
               if (!(input instanceof HTMLInputElement)) return;
               model.updateDraft(toggleSection(draft, 'gateway', input.checked));
-            }}><span>Require a trusted frontend gateway for browser access</span></label>
+            }}><span>Require a trusted frontend gateway for browser access</span>
+            ${!draft.gateway ? fieldHint(validationIssue, 'gateway.enabled') : nothing}
+          </label>
           ${draft.gateway ? html`
             <label class="gui-config-toggle"><input type="checkbox"
               aria-invalid=${gatewayRequired ? 'true' : 'false'}
@@ -202,7 +220,9 @@ function renderEditor(
                 if (input instanceof HTMLInputElement) model.updateDraft({
                   ...draft, gateway: {...draft.gateway!, credentialEnabled: input.checked},
                 });
-              }}><span>Expose the rotating browser gateway credential</span></label>
+              }}><span>Expose the rotating browser gateway credential</span>
+              ${fieldHint(validationIssue, 'gateway.enabled')}
+            </label>
             ${textField('gateway.secretFile', 'Gateway credential file', draft.gateway.secretFile, next => {
               model.updateDraft({...draft, gateway: {...draft.gateway!, secretFile: next}});
             }, '/run/smithproxy/gui-gateway.key')}
@@ -238,11 +258,14 @@ function renderEditor(
       Paths are persistent configuration. The referenced credentials are provisioned for the running boot;
       their values are never stored in CFtar or returned to the browser.
     </div>
-    ${validationError ? html`<div id="gui-configuration-error" class="metrics-message danger" role="alert">
-      ${validationError}
-    </div>` : nothing}
+    ${validationIssue ? html`
+      <div class="gui-validation">
+        <span id="gui-configuration-error" role="alert">${validationIssue.message}</span>
+        <button class="secondary" type="button" @click=${focusInvalidField}>Go to field</button>
+      </div>
+    ` : nothing}
     <div class="archive-actions">
-      <button class="primary" type="button" ?disabled=${!valid || model.busy || !model.canPublish}
+      <button class="primary" type="button" ?disabled=${Boolean(validationIssue) || model.busy || !model.canPublish}
         @click=${model.save}>${model.value?.state === 'absent'
           ? 'Create GUI startup settings' : 'Publish GUI startup settings'}</button>
       <button class="secondary" type="button" ?disabled=${model.busy}
@@ -360,8 +383,6 @@ export function renderGuiConfigurationCard(model: GuiConfigurationViewModel) {
   const value = model.value;
   const draft = model.draft;
   const validationIssue = draft ? guiBootstrapConfigurationIssue(draft) : undefined;
-  const validationError = validationIssue?.message;
-  const valid = draft !== undefined && validationError === undefined;
   const textField: TextField = (field, label, current, update, placeholder = '') => html`
     <label><span>${label}</span><input type="text" maxlength="4096"
       aria-invalid=${validationIssue?.field === field ? 'true' : 'false'}
@@ -370,7 +391,9 @@ export function renderGuiConfigurationCard(model: GuiConfigurationViewModel) {
       @input=${(event: Event) => {
         const input = event.currentTarget;
         if (input instanceof HTMLInputElement) update(input.value);
-      }}></label>`;
+      }}>
+      ${fieldHint(validationIssue, field)}
+    </label>`;
   const secondsField: SecondsField = (field, label, current, update) => html`
     <label><span>${label}</span><input type="number" min="1" max="31536000"
       aria-invalid=${validationIssue?.field === field ? 'true' : 'false'}
@@ -378,7 +401,9 @@ export function renderGuiConfigurationCard(model: GuiConfigurationViewModel) {
       .value=${Number.isNaN(current) ? '' : String(current)} @input=${(event: Event) => {
         const input = event.currentTarget;
         if (input instanceof HTMLInputElement) update(input.valueAsNumber);
-      }}></label>`;
+      }}>
+      ${fieldHint(validationIssue, field)}
+    </label>`;
 
   return html`<article class="domain-card job-card" data-system-section="gui-service">
     <header>
@@ -392,7 +417,7 @@ export function renderGuiConfigurationCard(model: GuiConfigurationViewModel) {
       `}
     </header>
     ${draft
-      ? renderEditor(model, draft, textField, secondsField, validationIssue, validationError, valid)
+      ? renderEditor(model, draft, textField, secondsField, validationIssue)
       : renderSummary(model)}
     ${model.error ? html`<div class="metrics-message danger" role="alert">${model.error}</div>` : nothing}
   </article>`;

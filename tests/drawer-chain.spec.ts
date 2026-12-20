@@ -8946,7 +8946,15 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
   await gui.getByLabel('Backend port').clear();
   await expect(gui.getByLabel('Backend port')).toHaveValue('');
   await expect(gui.getByRole('button', {name: 'Publish GUI startup settings'})).toBeDisabled();
-  await gui.getByLabel('Backend port').fill('18082');
+  const goToField = gui.getByRole('button', {name: 'Go to field'});
+  const port = gui.getByRole('spinbutton', {name: 'Backend port', exact: true});
+  await expect(port).toHaveAccessibleDescription(/Backend port must/);
+  await goToField.click();
+  await expect(port).toBeFocused();
+  await expect(port).toBeInViewport();
+  await expect(gui.locator('.gui-field-error')).toBeInViewport();
+  await port.fill('18082');
+  await expect(goToField).toHaveCount(0);
   await gui.getByLabel('Frontend asset root').fill('/srv/smithproxy-gui/assets');
   await gui.getByLabel('Require a trusted frontend gateway for browser access').uncheck();
   await expect(gui.getByText('Direct standalone browser authentication is used')).toBeVisible();
@@ -8956,11 +8964,17 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
   await expect(gateway).toHaveAccessibleDescription(/non-loopback bind/);
   await expect(gui.getByLabel('Override the packaged frontend asset directory'))
     .not.toHaveAttribute('aria-invalid', 'true');
+  await goToField.click();
+  await expect(gateway).toBeFocused();
+  await expect(gui.locator('.gui-field-error')).toHaveCount(1);
   await gateway.check();
   const credential = gui.getByLabel('Expose the rotating browser gateway credential');
   await credential.uncheck();
   await expect(credential).toHaveAccessibleDescription(/non-loopback bind/);
   await expect(gateway).not.toHaveAttribute('aria-invalid', 'true');
+  await goToField.click();
+  await expect(credential).toBeFocused();
+  await expect(gui.locator('.gui-field-error')).toHaveCount(1);
   await credential.check();
   await gui.getByLabel('Gateway credential file', {exact: true})
     .fill('/run/credentials/gui.gateway.next');
@@ -8973,6 +8987,13 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
     'aria-describedby', 'gui-configuration-error',
   );
   await expect(gui.getByRole('button', {name: 'Publish GUI startup settings'})).toBeDisabled();
+  const viewport = page.viewportSize();
+  await page.setViewportSize({width: 320, height: 740});
+  await goToField.focus();
+  await page.keyboard.press('Enter');
+  await expect(gui.getByLabel('Bind address')).toBeFocused();
+  await expect(gui.locator('.gui-field-error')).toBeInViewport();
+  if (viewport) await page.setViewportSize(viewport);
   await gui.getByLabel('Bind address').fill('0.0.0.0');
   await expect(gui.getByLabel('Bind address')).toHaveAttribute('aria-invalid', 'false');
   await gui.getByLabel('Backend port').fill('19082');
