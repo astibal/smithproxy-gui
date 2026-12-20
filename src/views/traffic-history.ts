@@ -40,6 +40,50 @@ export function renderTrafficHistory(
   `;
 }
 
+// Hold the same timestamp and offset until the operator scrolls again. Measuring
+// a fresh offset after every poll would accumulate subpixel rounding errors.
+export class SamplePosition {
+  private panel: HTMLElement | null = null;
+  private timestamp: string | undefined;
+  private offset = 0;
+  private scrollTop = 0;
+
+  remember(root: ParentNode): void {
+    const panel = root.querySelector<HTMLElement>('.sample-scroll');
+    if (panel === this.panel && panel?.scrollTop === this.scrollTop && this.timestamp) return;
+    this.panel = panel;
+    this.timestamp = undefined;
+    if (!panel || panel.scrollTop <= 0) return; // Follow the newest row at the top.
+
+    const header = panel.querySelector('thead th');
+    if (!header) return;
+    const top = header.getBoundingClientRect().bottom;
+    for (const row of panel.querySelectorAll('tbody tr')) {
+      const bounds = row.getBoundingClientRect();
+      if (bounds.bottom <= top) continue;
+      this.timestamp = row.querySelector('time')?.dateTime;
+      this.offset = bounds.top - panel.getBoundingClientRect().top;
+      return;
+    }
+  }
+
+  restore(): void {
+    if (!this.panel?.isConnected) {
+      this.panel = null;
+      return;
+    }
+    if (!this.timestamp) return;
+    const current = this.panel.querySelector(`time[datetime="${this.timestamp}"]`)?.closest('tr');
+    if (!current) {
+      this.timestamp = undefined;
+      return;
+    }
+    const next = current.getBoundingClientRect().top - this.panel.getBoundingClientRect().top;
+    this.panel.scrollTop = Math.round(this.panel.scrollTop + next - this.offset);
+    this.scrollTop = this.panel.scrollTop;
+  }
+}
+
 function renderSamples(history: Samples, rates: Rates, timeLabel: Format) {
   // History is chronological. Keep the date per row only across a local midnight.
   const first = new Date(history[0]!.checkedAtUnixMs);

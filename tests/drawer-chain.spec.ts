@@ -6743,6 +6743,41 @@ test('keeps all sixty traffic samples readable and distinguishes gaps from zero'
   await expect(chart).toBeVisible();
 });
 
+test('anchors scrolled traffic samples while keeping the newest row live at the top', async ({page}) => {
+  const now = Date.UTC(2026, 11, 20, 12);
+  await page.addInitScript(timestamp => { Date.now = () => timestamp; }, now);
+  await mockSystemApi(page, {smithproxy: 'ready', now}, true);
+  await page.setViewportSize({width: 390, height: 800});
+  await page.goto('/');
+  const panel = page.getByRole('region', {name: 'Runtime history'});
+  await panel.getByRole('button', {name: 'Samples'}).click();
+  const scroll = panel.getByRole('region', {name: 'Recent traffic samples'});
+  const showWindow = async (end: number) => {
+    await page.locator('smithproxy-gui').evaluate((element, checkedAt) => {
+      const app = element as HTMLElement & {runtimeMetrics: object};
+      const history = Array.from({length: 60}, (_, index) => ({
+        checkedAtUnixMs: checkedAt - (59 - index) * 5000,
+        state: 'ready', sessionsActive: index, bytesUp: index, bytesDown: 0,
+      }));
+      app.runtimeMetrics = {...app.runtimeMetrics, history};
+    }, end);
+  };
+  await showWindow(now - 60000);
+  const reading = scroll.getByText('11:58:00', {exact: true});
+  await reading.evaluate(node => node.scrollIntoView({block: 'center'}));
+  const offset = () => reading.evaluate(node => node.getBoundingClientRect().top);
+  const original = await offset();
+  for (const seconds of [50, 45, 40, 35, 30, 25, 20, 15, 10, 5]) {
+    await showWindow(now - seconds * 1000);
+    await expect(scroll.getByRole('rowheader').first()).toHaveText(`11:59:${60 - seconds}`);
+    expect(Math.abs(await offset() - original)).toBeLessThan(1);
+  }
+  await scroll.evaluate(node => { node.scrollTop = 0; });
+  await showWindow(now);
+  await expect(scroll.getByRole('rowheader').first()).toHaveText('12:00:00');
+  expect(await scroll.evaluate(node => node.scrollTop)).toBe(0);
+});
+
 test('dates each traffic sample when the time window crosses midnight', async ({page}) => {
   const now = Date.UTC(2026, 11, 20, 0, 0, 5);
   await page.addInitScript(timestamp => { Date.now = () => timestamp; }, now);

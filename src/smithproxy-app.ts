@@ -1,4 +1,4 @@
-import {LitElement, html, nothing} from 'lit';
+import {LitElement, html, nothing, type PropertyValues} from 'lit';
 import {customElement, property, state} from 'lit/decorators.js';
 import {keyed} from 'lit/directives/keyed.js';
 import {repeat} from 'lit/directives/repeat.js';
@@ -138,7 +138,7 @@ import {
   renderGuiConfigurationCard as renderGuiConfigurationCardView,
   type EditableGuiConfiguration,
 } from './views/gui-configuration-view';
-import {renderTrafficHistory} from './views/traffic-history';
+import {renderTrafficHistory, SamplePosition} from './views/traffic-history';
 import {renderListenerMetrics} from './views/listener-metrics';
 import {listenerSettings} from './views/listener-settings';
 import {renderSystemSettingsView} from './views/system-settings-view';
@@ -4696,7 +4696,9 @@ export class SmithproxyApp extends LitElement {
     }
   }
 
-  protected willUpdate(): void {
+  private samplePosition: SamplePosition | undefined;
+
+  protected willUpdate(changed: PropertyValues): void {
     // Destructive confirmations belong to one visit to the relevant view.
     if (this.activeSection !== 'Draft') this.discardDraftArmed = false;
     if (this.activeSection !== 'System' || this.systemView !== 'administrators') {
@@ -4705,7 +4707,13 @@ export class SmithproxyApp extends LitElement {
 
     const viewingTraffic = this.activeSection === 'Dashboard' ||
       (this.activeSection === 'Monitoring' && this.monitoringView === 'traffic');
-    if (!viewingTraffic) this.showTrafficSamples = false;
+    if (!viewingTraffic || !this.metricsAvailable) this.showTrafficSamples = false;
+    if (!this.showTrafficSamples) {
+      this.samplePosition = undefined;
+    } else if (changed.has('runtimeMetrics')) {
+      this.samplePosition ??= new SamplePosition();
+      this.samplePosition.remember(this.renderRoot);
+    }
 
     // A draft lookup temporarily overlays the operator's own audit filters.
     if (this.activeSection !== 'Logs' || this.logsView !== 'audit') this.draftAuditLookup = undefined;
@@ -4725,7 +4733,8 @@ export class SmithproxyApp extends LitElement {
     category?.scrollIntoView({block: 'nearest', inline: 'nearest'});
   }
 
-  protected updated(): void {
+  protected updated(changed: PropertyValues): void {
+    if (changed.has('runtimeMetrics')) this.samplePosition?.restore();
     this.revealMobileCategory();
     this.syncDrawerEditLocks();
     this.syncSensitiveConfigurationVisibility();
