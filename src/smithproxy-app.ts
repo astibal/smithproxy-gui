@@ -468,6 +468,7 @@ export class SmithproxyApp extends LitElement {
   @state() private sessionStateFilter: SessionStateFilter = 'all';
   @state() private inspectedSessionId: string | undefined;
   @state() private tlsCache: TlsCacheSnapshot = initialTlsCache;
+  @state() private showInterceptionBase = false;
   @state() private interfaceFilter = '';
   @state() private neighborFilters = defaultNeighborFilters;
   @state() private neighbors: NeighborSnapshot = initialNeighbors;
@@ -1149,6 +1150,7 @@ export class SmithproxyApp extends LitElement {
 
   private clearDraftSessionState(): void {
     this.workspaceDraft = undefined;
+    this.showInterceptionBase = false;
     this.draftVersion = 0;
     this.draftChangeCount = 0;
     this.draftObjects = new Set<string>();
@@ -2435,6 +2437,7 @@ export class SmithproxyApp extends LitElement {
   private applyDraft(snapshot: DraftSnapshot): void {
     const previousVersion = this.draftVersion;
     this.workspaceDraft = snapshot;
+    if (previousVersion !== snapshot.version) this.showInterceptionBase = false;
     this.draftVersion = snapshot.version;
     const operationCount = draftOperationCount(snapshot);
     this.draftChangeCount = operationCount;
@@ -11215,11 +11218,13 @@ export class SmithproxyApp extends LitElement {
           <code>networking</code> section. The host may still use an external or legacy network setup.</div>
       </section>`;
     }
+    const pending = this.draftObjects.has('networking:networking');
+    const preview = pending && !this.showInterceptionBase;
     const scalar = <T extends ConfigScalar>(path: string, fallback: T): T =>
-      this.presentedValue(`networking.${path}`, fallback);
+      preview ? this.presentedValue(`networking.${path}`, fallback) : fallback;
     const list = <T extends string | number>(
       path: string, fallback: ReadonlyArray<T>, type: 'string' | 'number',
-    ): ReadonlyArray<T> => this.presentedListValue(`networking.${path}`, fallback, type) as T[];
+    ): ReadonlyArray<T> => preview ? this.presentedListValue(`networking.${path}`, fallback, type) : fallback;
     const displayList = (values: ReadonlyArray<string | number>) =>
       values.length > 0 ? values.join(', ') : 'None';
     const interfaces = list('interfaces', networking.interfaces, 'string') as ReadonlyArray<string>;
@@ -11238,25 +11243,34 @@ export class SmithproxyApp extends LitElement {
     ) as ReadonlyArray<string>;
     const tcpAll = scalar('tcp_all', networking.tcpAll);
     const udpAll = scalar('udp_all', networking.udpAll);
-    const enabledProtocols = [tcpAll ? 'All TCP' : `${tcpPorts.length} TCP ports`,
-      udpAll ? 'All UDP' : `${udpPorts.length} UDP ports`,
+    const portCount = (ports: readonly number[], protocol: string) =>
+      `${ports.length} ${protocol} ${ports.length === 1 ? 'port' : 'ports'}`;
+    const enabledProtocols = [tcpAll ? 'All TCP' : portCount(tcpPorts, 'TCP'),
+      udpAll ? 'All UDP' : portCount(udpPorts, 'UDP'),
       scalar('ipv6_udp', networking.ipv6Udp) ? 'IPv6 UDP' : 'IPv4 UDP only'];
     const resolvedInterfaces = this.resolveNetworkingInterfaces(interfaces);
     const manageRouting = scalar('manage_routing', networking.manageRouting);
     const manageSysctls = scalar('manage_sysctls', networking.manageSysctls);
-    const bypassRows = this.networkingBypassRows();
+    const bypassRows = preview ? this.networkingBypassRows() : this.draftOrderedRows(networking.bypass, []);
     return html`<section class="monitor-panel" aria-label="Network interception">
-      <div class="runtime-heading">
-        <div><h3>Network interception</h3><p>Effective native firewall and routing ownership</p></div>
-        <div class="preflight-actions">${this.renderPendingBadge('networking', 'networking')}
+      <div class="runtime-heading interception-heading">
+        <div><h3>Network interception</h3>
+          ${pending ? html`<span class="pending-badge" role="status">${preview ? 'Draft preview' : 'Current configuration'}</span>` : nothing}
+        </div>
+        <div class="preflight-actions">
+          ${pending ? html`
+            <button type="button" class="secondary" @click=${() => { this.showInterceptionBase = preview; }}>
+              ${preview ? 'Show current' : 'Show draft'}
+            </button>
+          ` : nothing}
           <button class="secondary" type="button"
             @click=${(event: MouseEvent) => this.openSystemDrawer(
               'networking', event.currentTarget as HTMLElement,
-            )}>Edit interception</button></div>
+            )}>${pending ? 'Edit draft' : 'Edit interception'}</button></div>
       </div>
       <div class="table network-config-table" tabindex="0"><table class="listener-table">
         <tbody>
-          <tr><th>Firewall table</th><td><code>${networking.table}</code> · ${scalar('placement', networking.placement)} existing rules</td></tr>
+          <tr><th>Firewall table</th><td><code>${scalar('table', networking.table)}</code> · ${scalar('placement', networking.placement)} existing rules</td></tr>
           <tr><th>Interface scope</th><td>${displayList(interfaces)}</td></tr>
           <tr><th>Current interface match</th><td>${resolvedInterfaces.length > 0
             ? resolvedInterfaces.join(', ') : this.interfaces.state === 'ready'
@@ -11272,7 +11286,6 @@ export class SmithproxyApp extends LitElement {
             ? 'Managed by smithproxy-networkd' : 'External sysctl ownership'}</td></tr>
           <tr><th>Packet mark</th><td><code>${scalar('mark', networking.mark).toString(16)} /
             ${scalar('mask', networking.mask).toString(16)}</code></td></tr>
-          <tr><th>Bypass rules</th><td>${bypassRows.length.toLocaleString()}</td></tr>
         </tbody>
       </table></div>
       <details class="management-diagnostics" open>
@@ -11295,8 +11308,8 @@ export class SmithproxyApp extends LitElement {
         <summary>Service identity and host controls</summary>
         <div class="table network-config-table" tabindex="0"><table class="listener-table">
           <tbody>
-            <tr><th>Control socket</th><td><code>${networking.controlSocket || 'Packaged default'}</code></td></tr>
-            <tr><th>Tenant index</th><td>${networking.tenantIndex.toLocaleString()}</td></tr>
+            <tr><th>Control socket</th><td><code>${scalar('control_socket', networking.controlSocket) || 'Packaged default'}</code></td></tr>
+            <tr><th>Tenant index</th><td>${scalar('tenant_index', networking.tenantIndex).toLocaleString()}</td></tr>
             <tr><th>Tenant ranges</th><td>${displayList(tenantRanges)}</td></tr>
             <tr><th>IP forwarding</th><td>${scalar('forwarding', networking.forwarding) ? 'Enabled' : 'Disabled'}</td></tr>
             <tr><th>Non-local bind</th><td>${scalar('nonlocal_bind', networking.nonlocalBind) ? 'Enabled' : 'Disabled'}</td></tr>
@@ -11311,7 +11324,7 @@ export class SmithproxyApp extends LitElement {
       <details class="management-diagnostics" ?open=${bypassRows.length > 0}>
         <summary>Bypass rules · ${bypassRows.length.toLocaleString()}</summary>
         ${bypassRows.length > 0 ? html`<div class="table network-config-table" tabindex="0">
-          <table class="listener-table" aria-label="Effective interception bypass rules">
+          <table class="listener-table" aria-label=${preview ? 'Draft interception bypass rules' : 'Effective interception bypass rules'}>
             <thead><tr><th>Source</th><th>Destination</th><th>Port</th></tr></thead>
             <tbody>${bypassRows.map(row => {
               const liveIndex = row.kind === 'live' ? row.configIndex : -1;

@@ -286,7 +286,8 @@ export const smithproxyAppStyles = css`
   .metric-value.danger { color: var(--app-danger); }
   .metric-note { display: block; margin-top: 5px; color: var(--app-muted); font-size: 12px; }
   .neighbor-table, .interface-inventory, .role-rules { container-type: inline-size; }
-  .role-heading { flex-wrap: wrap; }
+  .role-heading, .interception-heading { flex-wrap: wrap; }
+  .interception-heading > div:first-child { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .role-heading > div { flex: 1 1 280px; }
   .role-heading button { white-space: nowrap; }
   .role-priority { grid-column: 1 / -1; overflow-wrap: anywhere; }
@@ -1049,6 +1050,7 @@ export const smithproxyAppStyles = css`
     .job-row { grid-template-columns: 1fr; gap: 7px; }
     .preflight-heading { align-items: stretch; flex-direction: column; }
     .preflight-actions { justify-content: stretch; }
+    .interception-heading .preflight-actions { width: 100%; }
     .preflight-actions button { flex: 1; }
     .event-source { display: none; }
     .probe-history { gap: 2px; }

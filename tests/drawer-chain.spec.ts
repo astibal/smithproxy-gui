@@ -9664,8 +9664,21 @@ test('edits the complete Networkd configuration through one controlled draft', a
   );
   await expect(summary.getByRole('row', {name: /Interface scope/u})).toContainText('lan0, wan0');
   await expect(summary.getByRole('row', {name: /Plain TCP ports/u})).toContainText('All');
-  await expect(summary.getByRole('table', {name: 'Effective interception bypass rules'}))
-    .toContainText('8443');
+  await expect(summary.getByRole('table', {name: 'Draft interception bypass rules'})).toContainText('8443');
+  await expect(summary.getByRole('status')).toHaveText('Draft preview');
+  await expect(summary).toContainText('edge_networkd');
+  await expect(summary).toContainText('/run/smithproxy-networkd/edge.sock');
+  await expect(summary.getByRole('row', {name: /Tenant index/})).toContainText('7');
+  await summary.getByRole('button', {name: 'Show current'}).click();
+  await expect(summary.getByRole('status')).toHaveText('Current configuration');
+  await expect(summary).toContainText('smithproxy_networkd');
+  await expect(summary).toContainText('/run/networkd/control.sock');
+  await expect(summary.getByRole('row', {name: /Tenant index/})).toContainText('3');
+  await expect(summary.getByRole('row', {name: /Current interface match/})).not.toContainText('wan0');
+  await expect(summary.getByRole('table', {name: 'Effective interception bypass rules'})).toContainText('443');
+  await summary.getByRole('button', {name: 'Show draft'}).click();
+  await expect(summary.getByRole('row', {name: /Current interface match/})).toContainText('wan0');
+  expect(state.draftMutationBatches).toHaveLength(1);
 });
 
 test('shows pending numeric Networkd lists when the persistent lists are empty', async ({page}) => {
@@ -9680,7 +9693,7 @@ test('shows pending numeric Networkd lists when the persistent lists are empty',
 
   const summary = page.getByRole('region', {name: 'Network interception'});
   await expect(summary.getByRole('row', {name: /^DTLS ports/u})).toContainText('4444');
-  await summary.getByRole('button', {name: 'Edit interception'}).click();
+  await summary.getByRole('button', {name: 'Edit draft'}).click();
 
   const editor = page.getByRole('dialog', {name: 'Edit Network interception'});
   const dtlsPorts = editor.getByRole('group', {name: 'DTLS ports'});
@@ -9792,6 +9805,12 @@ test('keeps scalar Networkd edits independent from a pending bypass deletion', a
   });
   expect(state.draftMutationBatches![0]!.some(change =>
     change.path.startsWith('networking.bypass.'))).toBe(false);
+  await expect(summary.getByText('No bypass rules are configured.')).toHaveCount(1);
+  await summary.getByRole('button', {name: 'Show current'}).click();
+  await expect(summary.getByRole('table', {name: 'Effective interception bypass rules'})).toContainText('192.0.2.10');
+  await summary.getByRole('button', {name: 'Show draft'}).click();
+  await expect(summary.getByText('No bypass rules are configured.')).toHaveCount(1);
+  expect(state.structuralMutationRequests).toHaveLength(1);
 });
 
 test('materializes absent nested settings groups through editable defaults', async ({page}) => {
