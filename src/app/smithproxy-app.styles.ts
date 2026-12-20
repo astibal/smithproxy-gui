@@ -80,6 +80,8 @@ export const smithproxyAppStyles = css`
   .shell.console-available { --console-height: 32px; }
   .shell.console-expanded { --console-height: min(46dvh, 430px); }
   .topbar { display: flex; gap: 16px; align-items: center; padding: 0 20px; border-bottom: 1px solid var(--app-border); background: color-mix(in srgb, var(--app-surface) 88%, transparent); }
+  .header-tools { display: contents; }
+  .header-tools button { white-space: nowrap; }
   .topbar h1 { margin: 0; font-size: 18px; }
   .topbar p { flex: 1; margin: 0; color: var(--app-muted); }
   .config-workflow { display: flex; flex: 0 0 auto; gap: 7px; align-items: center; }
@@ -683,6 +685,12 @@ export const smithproxyAppStyles = css`
 
   @keyframes slide-in { from { translate: 32px 0; } }
 
+  .config-workflow:has(.primary + .save-required) .config-state { display: none; }
+  @media (max-width: 1320px) {
+    .topbar:has(.header-tools button) p { display: none; }
+    .topbar:has(.header-tools button) .search { margin-left: auto; }
+  }
+
   /* Give workflow actions priority over the description and duplicate status text. */
   @media (min-width: 621px) and (max-width: 1120px) {
     .topbar { gap: 8px; padding: 0 12px; }
@@ -764,7 +772,9 @@ export const smithproxyAppStyles = css`
     .config-workflow button { min-height: 34px; padding: 6px 9px; font-size: 12px; }
     .config-workflow-error { display: none; }
     .config-refresh { grid-row: 1; grid-column: 3; }
-    .topbar .search { display: block; grid-column: 1 / -1; width: 100%; max-width: none; }
+    .header-tools { display: flex; grid-column: 1 / -1; gap: 8px; }
+    .header-tools .search { min-width: 0; width: 100%; max-width: none; }
+    .header-tools button { padding: 6px 9px; font-size: 12px; }
     .content { padding: 14px; }
     .drawer { inset: 0; }
     .workspace .drawer[data-depth] { inset: 0; left: 0; }

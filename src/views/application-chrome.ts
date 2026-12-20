@@ -142,16 +142,18 @@ export function renderApplicationHeader(model: ApplicationHeaderViewModel): Temp
         ${model.refreshInFlight ? '…' : '↻'}
       </button>
     ` : nothing}
-    <input class="search" type="search" aria-label="Search" maxlength="128"
-      placeholder="Search configuration" .value=${model.searchQuery}
-      @input=${(event: InputEvent) => {
-        const input = event.currentTarget;
-        if (input instanceof HTMLInputElement) model.updateSearch(input.value);
-      }}>
-    ${model.signedIn ? html`
-      <button class="secondary" type="button" title="End administrator session"
-        @click=${() => model.signOut()}>Sign out</button>
-    ` : nothing}
+    <div class="header-tools">
+      <input class="search" type="search" aria-label="Search" maxlength="128"
+        placeholder="Search configuration" .value=${model.searchQuery}
+        @input=${(event: InputEvent) => {
+          const input = event.currentTarget;
+          if (input instanceof HTMLInputElement) model.updateSearch(input.value);
+        }}>
+      ${model.signedIn ? html`
+        <button class="secondary" type="button" title="End administrator session"
+          @click=${() => model.signOut()}>Sign out</button>
+      ` : nothing}
+    </div>
   </header>`;
 }
 

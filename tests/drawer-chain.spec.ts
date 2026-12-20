@@ -9575,3 +9575,24 @@ test('keeps object values and usage visible across compact and wide inventories'
     }
   }
 });
+
+test('keeps standalone sign out alongside draft and startup actions', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await mockSystemApi(page, {
+    smithproxy: 'ready', gatewayMode: 'standalone', gatewayAuthenticated: true,
+    gatewayAdministrator: 'admin', unsavedConfig: true, configSaveReady: true,
+    initialDraftChanges: [{path: 'policy.[0].action', value: 'reject'}],
+  }, true);
+  await page.goto('/');
+  const topbar = page.locator('.topbar');
+  await expect(topbar.getByRole('button', {name: 'Sign out'})).toBeVisible();
+  for (const width of [390, 360, 621, 768, 1024, 1152, 1280]) {
+    await page.setViewportSize({width, height: 844});
+    const overflow = await topbar.evaluate(bar => ({
+      x: bar.scrollWidth - bar.clientWidth, y: bar.scrollHeight - bar.clientHeight,
+    }));
+    expect(overflow, String(width)).toEqual({x: 0, y: 0});
+    await expect(topbar.getByRole('button', {name: /Review draft/})).toBeInViewport();
+    await expect(topbar.getByRole('button', {name: 'Save startup'})).toBeInViewport();
+  }
+});
