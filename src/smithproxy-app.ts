@@ -119,6 +119,7 @@ import {
   type SettingsGroup,
   type SystemView,
 } from './app/navigation';
+import {systemWorkerFields} from './app/worker-fields';
 import {systemTuningFields} from './app/tuning-fields';
 import {renderSidebarNavigation, type ExpandableNavigationItem} from './views/sidebar-navigation';
 import {renderApplicationHeader, renderStatusBar} from './views/application-chrome';
@@ -194,13 +195,6 @@ const systemBooleanFields = [
   ['socks.proxy_authorization', 'socks-proxy-authorization'],
   ['http_connect.proxy_authorization', 'http-connect-proxy-authorization'],
   ['cli.ssh.enabled', 'aux-cli-ssh-enabled'],
-] as const;
-
-const systemWorkerFields = [
-  ['plaintext_workers', 'plaintext', 0, 4096], ['ssl_workers', 'tls', 0, 4096],
-  ['udp_workers', 'udp', 0, 4096], ['dtls_workers', 'dtls', 0, 4096],
-  ['quic_workers', 'quic', -1, 1], ['socks_workers', 'socks', 0, 4096],
-  ['http_connect_workers', 'http-connect', 0, 4096],
 ] as const;
 
 const systemNumericFields = [
@@ -7328,16 +7322,10 @@ export class SmithproxyApp extends LitElement {
       if (!select || (select.value !== 'true' && select.value !== 'false')) return undefined;
       changes.push({path: `settings.${path}`, value: select.value === 'true'});
     }
-    const liveWorkerValues: ReadonlyMap<string, number> = new Map([
-      ['plaintext', settings.workers.plaintext], ['tls', settings.workers.tls],
-      ['udp', settings.workers.udp], ['dtls', settings.workers.dtls],
-      ['quic', settings.workers.quic], ['socks', settings.workers.socks],
-      ['http-connect', settings.workers.httpConnect],
-    ]);
-    for (const [path, id, minimum, maximum] of systemWorkerFields) {
+    for (const {path, id, key, minimum, maximum} of systemWorkerFields) {
       const input = this.renderRoot.querySelector<HTMLInputElement>(`#settings-worker-${id}`);
       const value = input?.valueAsNumber ?? Number.NaN;
-      const current = this.persistentValue(`settings.${path}`, liveWorkerValues.get(id)!);
+      const current = this.persistentValue(path, settings.workers[key]);
       const canonical = Number.isInteger(value) && value >= minimum && value <= maximum;
       const explicitlyEdited = this.touchedSettingsWorkers.has(id);
       if (!input || (!canonical && (value !== current || explicitlyEdited))) {
@@ -7347,7 +7335,7 @@ export class SmithproxyApp extends LitElement {
         if (!this.readingDrawerBaseline) input?.focus();
         return undefined;
       }
-      changes.push({path: `settings.${path}`, value});
+      changes.push({path, value});
     }
     for (const [path, id, minimum, maximum] of systemNumericFields) {
       const input = this.renderRoot.querySelector<HTMLInputElement>(`#settings-${id}`);
@@ -9865,13 +9853,6 @@ export class SmithproxyApp extends LitElement {
       flag('extended_local_destination_protection', settings.extendedLocalDestinationProtection),
       flag('policy_fail_open', settings.policyFailOpen),
       flag('policy_access_request_fail_open', settings.accessRequestFailOpen),
-      scalar('plaintext_workers', settings.workers.plaintext),
-      scalar('ssl_workers', settings.workers.tls),
-      scalar('udp_workers', settings.workers.udp),
-      scalar('dtls_workers', settings.workers.dtls),
-      scalar('quic_workers', settings.workers.quic),
-      scalar('socks_workers', settings.workers.socks),
-      scalar('http_connect_workers', settings.workers.httpConnect),
       scalar('plaintext_port', settings.ports.plaintext),
       scalar('ssl_port', settings.ports.tls),
       scalar('udp_port', settings.ports.udp),
@@ -9974,6 +9955,16 @@ export class SmithproxyApp extends LitElement {
     return values;
   }
 
+  private matchingSetting(
+    fields: ReadonlyArray<{path: string; label: string; value: number}>, query: string,
+  ) {
+    // Prefer "TLS workers" over the suffix match in "DTLS workers".
+    const exact = fields.find(field => field.label.toLocaleLowerCase() === query || field.path === query);
+    if (exact) return exact;
+    const matches = fields.filter(field => this.searchMatches([field.path, field.label, field.value], query));
+    return matches.length === 1 ? matches[0] : undefined;
+  }
+
   /** Groups searchable system values by the administrator task that owns their editor. */
   private systemSearchGroups(
     settings: SystemSettings, debug: DebugSettings | null, query: string,
@@ -9987,9 +9978,11 @@ export class SmithproxyApp extends LitElement {
     const tuningFields = systemTuningFields.map(({path, key, label}) => ({
       path, label, value: this.presentedValue(path, settings.auxiliary.tuning[key]),
     }));
-    const matches = tuningFields.filter(field => this.searchMatches([field.path, field.label, field.value], query));
-    // Broad terms such as "buffer" still open the section as a whole.
-    const tuningMatch = matches.length === 1 ? matches[0] : undefined;
+    const workerFields = systemWorkerFields.map(({path, key, label}) => ({
+      path, label, value: this.presentedValue(path, settings.workers[key]),
+    }));
+    const tuningMatch = this.matchingSetting(tuningFields, query);
+    const workerMatch = this.matchingSetting(workerFields, query);
     const groups: SettingsSearchGroup[] = [
       {
         group: 'interfaces', name: 'Interface roles',
@@ -10016,14 +10009,11 @@ export class SmithproxyApp extends LitElement {
         ],
       },
       {
-        group: 'workers', name: 'Worker pools', detail: 'Runtime concurrency for every listener family',
-        values: [
-          'workers', 'plaintext', 'tls', 'udp', 'dtls', 'quic', 'socks', 'http connect',
-          scalar('plaintext_workers', settings.workers.plaintext), scalar('ssl_workers', settings.workers.tls),
-          scalar('udp_workers', settings.workers.udp), scalar('dtls_workers', settings.workers.dtls),
-          scalar('quic_workers', settings.workers.quic), scalar('socks_workers', settings.workers.socks),
-          scalar('http_connect_workers', settings.workers.httpConnect),
-        ],
+        group: 'workers', name: 'Worker pools', path: workerMatch?.path,
+        detail: workerMatch
+          ? `${workerMatch.label} · ${workerMatch.value}`
+          : 'Runtime concurrency for every listener family',
+        values: workerFields.flatMap(field => [field.path, field.label, field.value]),
       },
       {
         group: 'listeners', name: 'Listener endpoints',
@@ -15016,12 +15006,6 @@ export class SmithproxyApp extends LitElement {
     const booleanPaths: ReadonlyMap<string, string> = new Map(
       systemBooleanFields.map(([path, id]) => [id, `settings.${path}`]),
     );
-    const workerPaths: ReadonlyMap<string, string> = new Map(
-      systemWorkerFields.map(([path, id]) => [id, `settings.${path}`]),
-    );
-    const workerLimits: ReadonlyMap<string, readonly [number, number]> = new Map(
-      systemWorkerFields.map(([, id, minimum, maximum]) => [id, [minimum, maximum] as const]),
-    );
     const numericPaths: ReadonlyMap<string, string> = new Map([
       ...systemNumericFields.map(([path, id]) => [id, `settings.${path}`] as const),
       ['api-key-timeout', 'settings.http_api.key_timeout'],
@@ -15084,13 +15068,6 @@ export class SmithproxyApp extends LitElement {
         `settings-${id}`, scalar(booleanPaths.get(id)!, value), locked(booleanPaths.get(id)!),
       )}
     `;
-    const workerField = (id: string, label: string, value: number) => {
-      const [minimum, maximum] = workerLimits.get(id)!;
-      return html`<label data-setting=${workerPaths.get(id)} for="settings-worker-${id}">${label}</label>
-        <input id="settings-worker-${id}" type="number" min=${String(minimum)} max=${String(maximum)}
-          .value=${String(scalar(workerPaths.get(id)!, value))} .readOnly=${locked(workerPaths.get(id)!)}
-          @input=${() => this.touchedSettingsWorkers.add(id)} />`;
-    };
     const numericField = (
       id: string, label: string, value: number, minimum: number, maximum: number,
     ) => html`
@@ -15233,19 +15210,15 @@ export class SmithproxyApp extends LitElement {
         </fieldset>
         <fieldset class="editor-group" data-settings-group="workers">
           <legend>Worker capacity</legend>
-          <p>Controls listener concurrency; zero keeps Smithproxy automatic sizing.</p>
+          <p>Zero selects automatic sizing. QUIC alone uses -1 to disable the listener and supports one event loop.
+            Other pools are subject to the host CPU limit.</p>
           <div class="form-grid">
-        ${workerField('plaintext', 'Plaintext workers', settings.workers.plaintext)}
-        ${workerField('tls', 'TLS workers', settings.workers.tls)}
-        ${workerField('udp', 'UDP workers', settings.workers.udp)}
-        ${workerField('dtls', 'DTLS workers', settings.workers.dtls)}
-        ${workerField('quic', 'QUIC workers', settings.workers.quic)}
-        ${workerField('socks', 'SOCKS workers', settings.workers.socks)}
-        ${workerField('http-connect', 'HTTP CONNECT workers', settings.workers.httpConnect)}
-        <span class="form-span privacy-note">
-          Zero lets Smithproxy choose its default worker count. QUIC alone uses -1 to disable its listener and
-          accepts at most one event loop. Smithproxy validation applies the target host CPU ceiling to other pools.
-        </span>
+            ${systemWorkerFields.map(({path, id, key, label, minimum, maximum}) => html`
+              <label data-setting=${path} for="settings-worker-${id}">${label}</label>
+              <input id="settings-worker-${id}" type="number" min=${String(minimum)} max=${String(maximum)}
+                .value=${String(scalar(path, settings.workers[key]))} .readOnly=${locked(path)}
+                @input=${() => this.touchedSettingsWorkers.add(id)} />
+            `)}
           </div>
         </fieldset>
         <fieldset class="editor-group" data-settings-group="listeners">

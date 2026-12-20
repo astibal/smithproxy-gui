@@ -9508,6 +9508,31 @@ test('edits nested content rules with complete expressions', async ({page}) => {
   await expect(page.getByRole('dialog', {name: 'Edit Content rule 1'})).toBeVisible();
 });
 
+test('distinguishes TLS and DTLS worker searches and reveals the pending pool size', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 800});
+  await mockSystemApi(page, {
+    smithproxy: 'ready',
+    initialDraftChanges: [{path: 'settings.ssl_workers', value: 8}],
+  }, true);
+  await page.goto('/');
+  await expect(page.getByText('Config: Ready')).toBeAttached();
+  const search = page.getByRole('searchbox', {name: 'Search'});
+  const results = page.getByRole('group', {name: 'Search results'});
+  const pools = results.getByRole('button').filter({hasText: 'Worker pools'});
+  await search.fill('workers');
+  await expect(pools).toContainText('Runtime concurrency');
+  await search.fill('DTLS workers');
+  await expect(pools).toContainText('DTLS workers · 1');
+  for (const query of ['TLS workers', 'settings.ssl_workers']) {
+    await search.fill(query);
+    await expect(pools).toContainText('TLS workers · 8');
+  }
+  await pools.click();
+  const field = page.getByLabel('TLS workers', {exact: true});
+  await expect(field).toHaveValue('8');
+  await expect(field).toBeInViewport({ratio: 1});
+});
+
 test('opens the matching tuning field from a label, path or draft value on phones', async ({page}) => {
   await page.setViewportSize({width: 390, height: 800});
   await mockSystemApi(page, {
