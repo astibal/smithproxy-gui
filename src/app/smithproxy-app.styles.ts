@@ -512,6 +512,7 @@ export const smithproxyAppStyles = css`
   .origin-kind { color: var(--app-muted); font-size: 10px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
   .origin-value, .origin-id { overflow-wrap: anywhere; color: var(--app-text); }
   .origin-id { font-size: 12px; }
+  .logs-content { grid-auto-rows: max-content; }
   .event-list { container-type: inline-size; display: grid; overflow: hidden; border: 1px solid var(--app-border); border-radius: 4px; background: var(--app-surface); }
   .event-row { display: grid; grid-template-columns: 150px 78px minmax(180px, 1fr) 254px; gap: 14px; align-items: center; padding: 12px 14px; border-bottom: 1px solid var(--app-border); }
   .event-row:last-child { border-bottom: 0; }

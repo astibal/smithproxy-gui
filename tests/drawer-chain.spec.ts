@@ -12543,3 +12543,17 @@ test('distinguishes a missing log module from an empty log', async ({page}) => {
   await page.getByRole('button', {name: 'Dashboard', exact: true}).click();
   await expect(page.locator('.logs-content')).toHaveCount(0);
 });
+
+test('keeps the oldest operational event reachable on short screens', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 600});
+  await mockSystemApi(page, {smithproxy: 'ready', jobFailure: true}, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Logs', exact: true}).click();
+  const list = page.getByRole('list', {name: 'Operational events'});
+  await expect(list.getByRole('listitem')).toHaveCount(2);
+  await list.locator('summary').first().click();
+  expect(await list.evaluate(el => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+  const logs = page.locator('.logs-content');
+  await logs.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await expect(list.getByRole('listitem').last()).toBeInViewport({ratio: 0.9});
+});
