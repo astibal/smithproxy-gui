@@ -2292,6 +2292,51 @@ test('jumps to field and structural draft sections without narrowing the commit'
   expect(state.commitRequests).toHaveLength(0);
 });
 
+test('returns from draft review to Networkd fields after a preceding bypass deletion', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 680});
+  await mockSystemApi(page, {
+    smithproxy: 'ready', secondBypassRule: true,
+    initialDraftChanges: [
+      {path: 'networking.bypass.[1].port', value: 8080},
+      {path: 'networking.routing_table', value: 101},
+      {path: 'networking.tls_ports', value: [8443]},
+    ],
+    initialStructuralOperations: [
+      {op: 'delete', local_id: 'remove-first', collection: 'networking.bypass', entity_id: 'network-bypass-0'},
+    ],
+  }, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Review draft · 4'}).click();
+  const editor = page.getByRole('dialog', {name: 'Edit Network interception'});
+  for (const [path, label, value] of [
+    ['bypass.[1].port', 'Destination port', '8080'],
+    ['routing_table', 'Routing table', '101'],
+    ['tls_ports', 'TLS ports value 1', '8443'],
+  ] as const) {
+    const edit = page.getByRole('button', {name: `Edit networking.${path}`, exact: true});
+    await edit.click();
+    const control = editor.getByLabel(label, {exact: true});
+    await expect(control).toHaveValue(value);
+    for (const width of [390, 1280, 390]) {
+      await page.setViewportSize({width, height: 800});
+      await expect(control).toBeInViewport({ratio: 1});
+    }
+    await expect(control).not.toBeFocused();
+    const body = editor.locator('.drawer-body');
+    // Deliver the scroll before changing the layout again.
+    await body.evaluate(node => new Promise<void>(resolve => {
+      node.addEventListener('scroll', () => resolve(), {once: true});
+      node.scrollTop = 0;
+    }));
+    await expect(control).not.toBeInViewport();
+    await page.setViewportSize({width: 1280, height: 800});
+    await expect(editor.getByLabel('Table name', {exact: true})).toBeInViewport();
+    await page.setViewportSize({width: 390, height: 680});
+    await page.keyboard.press('Escape');
+    await expect(edit).toBeFocused();
+  }
+});
+
 test('returns from draft review to the exact interface field after a rule insertion', async ({page}) => {
   await page.setViewportSize({width: 390, height: 680});
   await mockSystemApi(page, {

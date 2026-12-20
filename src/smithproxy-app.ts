@@ -191,6 +191,7 @@ function unfinishedRuleMessage(kind: RuleEditor): string {
 }
 
 type SettingsDestination = {group: SettingsGroup; path?: string | undefined};
+type FieldDestination = SettingsDestination | {group: 'networking'; path: string};
 type SettingsSearchGroup = SettingsDestination & {
   pending?: boolean | undefined;
   name: string;
@@ -566,7 +567,7 @@ export class SmithproxyApp extends LitElement {
   private settingsApiAllowedIpDraft: string[] | undefined;
   private readonly touchedSettingsWorkers = new Set<string>();
   private readonly settingsResolutionDrafts = new Map<SettingsResolutionList, string[]>();
-  private pendingSettingsDestination: SettingsDestination | undefined;
+  private pendingSettingsDestination: FieldDestination | undefined;
   private readonly networkingListDrafts = new Map<NetworkingList, string[]>();
   private readonly tlsSniBypassDrafts = new Map<string, string[]>();
   private readonly tlsWarningPortDrafts = new Map<string, string[]>();
@@ -665,21 +666,38 @@ export class SmithproxyApp extends LitElement {
   private currentMobileCategory: HTMLElement | null = null;
   // A one-column form and a two-column form have different row heights.
   // Remember only explicit field jumps, scoped to the current drawer DOM.
-  private readonly fieldJumps = new WeakMap<HTMLElement, {destination: SettingsDestination; top: number}>();
-  private readonly refreshNavigation = () => {
-    this.requestUpdate();
+  private readonly fieldJumps = new WeakMap<HTMLElement, {
+    destination: FieldDestination; top: number; width: number; height: number;
+  }>();
+
+  private rememberFieldJump(body: HTMLElement, destination: FieldDestination): void {
+    this.fieldJumps.set(body, {destination, top: body.scrollTop, width: body.clientWidth, height: body.clientHeight});
+  }
+
+  private onDrawerScroll(event: Event): void {
+    const body = event.currentTarget as HTMLElement;
+    const jump = this.fieldJumps.get(body);
+    if (!jump) return;
+    // Browsers can reposition the viewport during reflow before resize fires.
+    // Only scrolling within the same layout cancels the field destination.
+    const sameLayout = jump.width === body.clientWidth && jump.height === body.clientHeight;
+    if (sameLayout && Math.abs(body.scrollTop - jump.top) >= 1) this.fieldJumps.delete(body);
+  }
+
+  private readonly refreshNavigation = () => this.requestUpdate();
+  private readonly restoreFieldJump = () => {
     const body = this.renderRoot.querySelector<HTMLElement>('.drawer:not([inert]) .drawer-body');
     if (!body) return;
     const jump = this.fieldJumps.get(body);
     if (!jump) return;
     this.fieldJumps.delete(body);
-    const stillAtResult = Math.abs(body.scrollTop - jump.top) < 1;
-    if (stillAtResult) this.scrollToSettingsGroup(jump.destination, 'auto');
+    this.scrollToSettingsGroup(jump.destination, 'auto');
   };
 
   connectedCallback(): void {
     super.connectedCallback();
     this.compactNavigation.addEventListener('change', this.refreshNavigation);
+    window.addEventListener('resize', this.restoreFieldJump);
     try {
       const density = window.localStorage.getItem('smithproxy.policy-density');
       if (density === 'dense' || density === 'standard' || density === 'comfortable') {
@@ -725,6 +743,7 @@ export class SmithproxyApp extends LitElement {
     window.removeEventListener('beforeunload', this.handleBeforeUnload);
     window.removeEventListener('popstate', this.handlePopState);
     this.compactNavigation.removeEventListener('change', this.refreshNavigation);
+    window.removeEventListener('resize', this.restoreFieldJump);
     super.disconnectedCallback();
   }
 
@@ -4472,7 +4491,7 @@ export class SmithproxyApp extends LitElement {
     if (this.pendingSettingsDestination !== undefined) this.requestUpdate();
   }
 
-  private scrollToSettingsGroup(destination: SettingsDestination, behavior: ScrollBehavior = 'smooth'): void {
+  private scrollToSettingsGroup(destination: FieldDestination, behavior: ScrollBehavior = 'smooth'): void {
     const body = this.renderRoot.querySelector<HTMLElement>('.drawer:not([inert]) .drawer-body');
     const target = body?.querySelector<HTMLElement>(`[data-settings-group="${destination.group}"]`);
     if (!body || !target) return;
@@ -4490,11 +4509,15 @@ export class SmithproxyApp extends LitElement {
     // Keep the group heading in view when the requested control already fits.
     // Otherwise center the label and control together so adjacent settings stay visible.
     const label = destination.path
-      ? target.querySelector<HTMLLabelElement>(`label[data-setting="${CSS.escape(destination.path)}"]`)
+      ? target.querySelector<HTMLElement>(`[data-setting="${CSS.escape(destination.path)}"]`)
       : null;
     const groupTop = target.getBoundingClientRect().top;
     const available = body.getBoundingClientRect().bottom - bodyTop - 12;
-    const controlBottom = label?.control?.getBoundingClientRect().bottom ?? groupTop;
+    // List editors use a caption followed by a group of inputs, sometimes empty.
+    const control = label instanceof HTMLLabelElement
+      ? label.control
+      : label?.nextElementSibling?.querySelector('input, button');
+    const controlBottom = (control ?? label)?.getBoundingClientRect().bottom ?? groupTop;
     let anchor = groupTop;
     if (label && controlBottom - groupTop > available) {
       const labelTop = label.getBoundingClientRect().top;
@@ -4507,7 +4530,7 @@ export class SmithproxyApp extends LitElement {
     });
     this.fieldJumps.delete(body);
     if (label && behavior === 'auto') {
-      this.fieldJumps.set(body, {destination, top: body.scrollTop});
+      this.rememberFieldJump(body, destination);
     }
   }
 
@@ -4598,7 +4621,7 @@ export class SmithproxyApp extends LitElement {
     const scrollTop = body?.scrollTop ?? 0;
     const settingsBody = entry.kind === 'settings' ? body : null;
     const anchor = settingsBody && this.settingsScrollAnchor(settingsBody);
-    const jump = settingsBody && this.fieldJumps.get(settingsBody);
+    const jump = body && this.fieldJumps.get(body);
     const shortcutOffset = settingsBody?.querySelector('.settings-section-nav')?.scrollLeft;
     const diagnosticsSelector = 'details[data-settings-group="debug"]';
     const diagnosticsOpen = settingsBody?.querySelector<HTMLDetailsElement>(diagnosticsSelector)?.open;
@@ -4669,7 +4692,7 @@ export class SmithproxyApp extends LitElement {
           nextBody.scrollTop = scrollTop;
         }
         if (jump && Math.abs(scrollTop - jump.top) < 1) {
-          this.fieldJumps.set(nextBody, {destination: jump.destination, top: nextBody.scrollTop});
+          this.rememberFieldJump(nextBody, jump.destination);
         }
       }
       // Editing must never drop focus into a live configuration field. Keep
@@ -8668,6 +8691,11 @@ export class SmithproxyApp extends LitElement {
   }
 
   private editDraftChange(target: DrawerEntry, path: string, origin: HTMLElement): void {
+    if (target.kind === 'networking') {
+      this.pendingSettingsDestination = {group: 'networking', path};
+      this.openObjectDrawer(target, origin);
+      return;
+    }
     if (target.kind !== 'settings') {
       this.openObjectDrawer(target, origin);
       return;
@@ -14824,48 +14852,48 @@ export class SmithproxyApp extends LitElement {
     );
     const locked = (path: string): boolean => this.originReadOnly(`networking.${path}`, false);
     const booleanField = (path: string, id: string, label: string, fallback: boolean) => html`
-      <label for="networking-${id}">${label}</label><select id="networking-${id}"
+      <label data-setting="networking.${path}" for="networking-${id}">${label}</label><select id="networking-${id}"
         ?disabled=${locked(path)}>
         <option value="true" ?selected=${scalar(path, fallback)}>Enabled</option>
         <option value="false" ?selected=${!scalar(path, fallback)}>Disabled</option>
       </select>`;
     const numberField = (path: string, id: string, label: string, fallback: number,
       minimum: number, maximum: number) => html`
-      <label for="networking-${id}">${label}</label><input id="networking-${id}" type="number"
+      <label data-setting="networking.${path}" for="networking-${id}">${label}</label><input id="networking-${id}" type="number"
         min=${String(minimum)} max=${String(maximum)} step="1" .value=${String(scalar(path, fallback))}
         .readOnly=${locked(path)} />`;
     const chooseInterfaceSelector = (selector: '*' | '+' | '-') => {
       this.setNetworkingList('interfaces', [selector]);
     };
-    return html`<div class="editor-stack">
+    return html`<div class="editor-stack" data-settings-group="networking">
       <fieldset class="editor-group"><legend>Firewall ownership</legend>
         <p>Chooses the Networkd service identity and where its hooks sit relative to existing host rules.</p>
         <div class="scope-note">Identity changes are validated and saved with the rest of the configuration.
           Apply them during a controlled Networkd restart so the old owned state can be released cleanly.</div>
         <div class="form-grid">
-          <label for="networking-table">Table name</label><input id="networking-table" maxlength="40"
+          <label data-setting="networking.table" for="networking-table">Table name</label><input id="networking-table" maxlength="40"
             .value=${scalar('table', networking.table)} .readOnly=${locked('table')} />
-          <label for="networking-control-socket">Control socket override</label>
+          <label data-setting="networking.control_socket" for="networking-control-socket">Control socket override</label>
           <span><input id="networking-control-socket" maxlength="4096"
               placeholder="Packaged tenant default"
               .value=${scalar('control_socket', networking.controlSocket)}
               .readOnly=${locked('control_socket')} />
             <small class="muted">Packaged deployments derive this path from the tenant identity.</small></span>
-          <label for="networking-tenant-index">Tenant index</label>
+          <label data-setting="networking.tenant_index" for="networking-tenant-index">Tenant index</label>
           <input id="networking-tenant-index" type="number" min="0" max="65534" step="1"
             .value=${String(scalar('tenant_index', networking.tenantIndex))}
             .readOnly=${locked('tenant_index')} />
-          <span class="form-label">Tenant ranges</span>
+          <span class="form-label" data-setting="networking.tenant_ranges">Tenant ranges</span>
           <div>${this.renderNetworkingList('tenant-ranges', 'Tenant ranges',
             list('tenant_ranges', networking.tenantRanges, 'string'), locked('tenant_ranges'))}
             <small class="muted">Use explicit IPv4 or IPv6 CIDR ranges for non-default tenants.</small>
           </div>
-          <label for="networking-placement">Rule placement</label><select id="networking-placement"
+          <label data-setting="networking.placement" for="networking-placement">Rule placement</label><select id="networking-placement"
             ?disabled=${locked('placement')}>
             <option value="before" ?selected=${scalar('placement', networking.placement) === 'before'}>Before existing rules</option>
             <option value="after" ?selected=${scalar('placement', networking.placement) === 'after'}>After existing rules</option>
           </select>
-          <span class="form-label">Interface selectors</span>
+          <span class="form-label" data-setting="networking.interfaces">Interface selectors</span>
           <div>${this.renderNetworkingList('interfaces', 'Interface selectors',
             list('interfaces', networking.interfaces, 'string'), locked('interfaces'))}
             <span class="inline-actions section">
@@ -14885,19 +14913,19 @@ export class SmithproxyApp extends LitElement {
           ${booleanField('tcp_all', 'tcp-all', 'Intercept all TCP', networking.tcpAll)}
           ${booleanField('udp_all', 'udp-all', 'Intercept all UDP', networking.udpAll)}
           ${booleanField('ipv6_udp', 'ipv6-udp', 'Intercept IPv6 UDP', networking.ipv6Udp)}
-          <span class="form-label">Plain TCP ports</span>
+          <span class="form-label" data-setting="networking.tcp_ports">Plain TCP ports</span>
           ${this.renderNetworkingList('tcp-ports', 'Plain TCP ports',
             list('tcp_ports', networking.tcpPorts, 'number'), locked('tcp_ports'))}
-          <span class="form-label">TLS ports</span>
+          <span class="form-label" data-setting="networking.tls_ports">TLS ports</span>
           ${this.renderNetworkingList('tls-ports', 'TLS ports',
             list('tls_ports', networking.tlsPorts, 'number'), locked('tls_ports'))}
-          <span class="form-label">UDP ports</span>
+          <span class="form-label" data-setting="networking.udp_ports">UDP ports</span>
           ${this.renderNetworkingList('udp-ports', 'UDP ports',
             list('udp_ports', networking.udpPorts, 'number'), locked('udp_ports'))}
-          <span class="form-label">DTLS ports</span>
+          <span class="form-label" data-setting="networking.dtls_ports">DTLS ports</span>
           ${this.renderNetworkingList('dtls-ports', 'DTLS ports',
             list('dtls_ports', networking.dtlsPorts, 'number'), locked('dtls_ports'))}
-          <span class="form-label">Dropped UDP ports</span>
+          <span class="form-label" data-setting="networking.drop_udp_ports">Dropped UDP ports</span>
           ${this.renderNetworkingList('drop-udp-ports', 'Dropped UDP ports',
             list('drop_udp_ports', networking.dropUdpPorts, 'number'), locked('drop_udp_ports'))}
         </div>
@@ -14906,7 +14934,7 @@ export class SmithproxyApp extends LitElement {
         ${numberField('redirect_tcp_port', 'redirect-tcp-port', 'TCP proxy port', networking.redirectTcpPort, 1, 65535)}
         ${numberField('redirect_tls_port', 'redirect-tls-port', 'TLS proxy port', networking.redirectTlsPort, 1, 65535)}
         ${numberField('redirect_dns_port', 'redirect-dns-port', 'DNS proxy port', networking.redirectDnsPort, 1, 65535)}
-        <span class="form-label">Exempt user IDs</span>
+        <span class="form-label" data-setting="networking.redirect_exempt_uids">Exempt user IDs</span>
         ${this.renderNetworkingList('redirect-exempt-uids', 'Exempt user IDs',
           list('redirect_exempt_uids', networking.redirectExemptUids, 'number'),
           locked('redirect_exempt_uids'))}
@@ -14943,13 +14971,13 @@ export class SmithproxyApp extends LitElement {
           const pending = row.kind === 'create';
           const fieldId = pending ? `pending-bypass-${rowIndex}` : `networking-bypass-${liveIndex}`;
           return html`<div class="form-grid section">
-            <label for="${fieldId}-source">Source</label><input id="${fieldId}-source"
+            <label data-setting=${pending ? nothing : `networking.${base}.source`} for="${fieldId}-source">Source</label><input id="${fieldId}-source"
               maxlength="128" .value=${pending ? rule.source : scalar(`${base}.source`, rule.source)}
               .readOnly=${pending} />
-            <label for="${fieldId}-destination">Destination</label><input id="${fieldId}-destination"
+            <label data-setting=${pending ? nothing : `networking.${base}.destination`} for="${fieldId}-destination">Destination</label><input id="${fieldId}-destination"
               maxlength="128" .value=${pending ? rule.destination : scalar(`${base}.destination`, rule.destination)}
               .readOnly=${pending} />
-            <label for="${fieldId}-port">Destination port</label><input id="${fieldId}-port"
+            <label data-setting=${pending ? nothing : `networking.${base}.port`} for="${fieldId}-port">Destination port</label><input id="${fieldId}-port"
               type="number" min="1" max="65535" step="1"
               .value=${String(pending ? rule.port : scalar(`${base}.port`, rule.port))} .readOnly=${pending} />
             <span></span><span class="inline-actions">
@@ -16363,7 +16391,7 @@ export class SmithproxyApp extends LitElement {
             @console-toggle=${() => { this.drawerConsoleKey = undefined; }}></smithproxy-console>
         ` : nothing}
         ${keyed(`${this.drawerKey(entry)}:${editing ? 'edit' : 'view'}`, html`
-          <div class="drawer-body" data-edit-mode=${editing ? 'edit' : 'view'}>
+          <div class="drawer-body" @scroll=${this.onDrawerScroll} data-edit-mode=${editing ? 'edit' : 'view'}>
             ${protectedView ? html`<p class="edit-lock-note">
               Protected view. Select Edit before changing this configuration.
             </p>` : nothing}
