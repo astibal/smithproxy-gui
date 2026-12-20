@@ -142,7 +142,8 @@ import {
   type EditableGuiConfiguration,
 } from './views/gui-configuration-view';
 import {renderTrafficHistory, SamplePosition} from './views/traffic-history';
-import {initialArchiveList, renderArchiveHashes, renderArchiveList} from './views/archive-list';
+import {initialArchiveList} from './views/archive-list';
+import {renderBackup, renderManagedResources, type ArchiveOperation} from './views/startup-configuration';
 import {renderInterfaceInventory} from './views/interface-inventory';
 import {defaultNeighborFilters, renderNeighbors} from './views/neighbors';
 import {renderListenerMetrics} from './views/listener-metrics';
@@ -590,7 +591,7 @@ export class SmithproxyApp extends LitElement {
   @state() private archiveValidation: ArchiveValidation | undefined;
   @state() private archiveRestore: ArchiveRestore | undefined;
   @state() private archiveFileName = '';
-  @state() private archiveOperation: 'inventory' | 'validate' | 'restore' | 'write' | 'delete' | undefined;
+  @state() private archiveOperation: ArchiveOperation | undefined;
   @state() private restoreConsent: {revision: string; savedHash: string | undefined; selectedHash: string} | undefined;
   @state() private archiveSelectionError: string | undefined;
   @state() private archiveError: string | undefined;
@@ -2084,17 +2085,6 @@ export class SmithproxyApp extends LitElement {
 
   private get archiveBusy(): boolean {
     return this.archiveOperation !== undefined;
-  }
-
-  private backupStatus() {
-    if (this.archiveOperation === 'validate') return {tone: 'warning', text: 'Validating…'};
-    if (this.archiveOperation === 'restore') return {tone: 'warning', text: 'Restoring…'};
-    if (this.archiveSelectionError) {
-      return {tone: 'danger', text: this.archiveValidation ? 'Restore failed' : 'Validation failed'};
-    }
-    if (this.archiveRestore) return {tone: 'warning', text: 'Restart required'};
-    if (this.archiveValidation) return {tone: 'success', text: 'Validated'};
-    return undefined;
   }
 
   private resetArchiveSelection(file?: File): void {
@@ -12670,24 +12660,13 @@ export class SmithproxyApp extends LitElement {
     const capabilityTone = this.capabilityBootstrapState === 'ready' ? 'success' :
       this.capabilityBootstrapState === 'unavailable' ? 'danger' : 'warning';
     const enabledCapabilityCount = this.enabledCapabilityCount();
-    const currentArchiveUrl = this.systemClient?.archiveDownloadUrl('current');
-    const previousArchiveUrl = this.systemClient?.archiveDownloadUrl('previous');
-    // Keep a selected backup separate from the current archive inventory. A
-    // restore candidate must never look like an editable live resource list.
-    const backupStatus = this.backupStatus();
-    const canAcknowledge = this.configSaveAvailable && Boolean(this.snapshot?.revision) &&
-      !this.archiveBusy && !this.archiveRestore;
-    const canRestore = canAcknowledge && this.restoreConsentCurrent;
-    const selectedArchiveEntries = this.archiveValidation?.entries ?? [];
-    const managedResources = this.archiveInventory?.resources ?? [];
-    const removingPath = this.archiveResourceDeleteArmed?.path;
-    const canRemoveResource = this.configSaveAvailable && !this.archiveBusy && Boolean(this.snapshot?.revision);
-    const storedBytes = managedResources.reduce((total, entry) => total + entry.size, 0);
-    const resourcePath = this.archiveResourcePath.trim();
-    const validResourcePath = managedArchiveResourcePath(resourcePath);
-    const replacesResource = validResourcePath && managedResources.some(entry => entry.path === resourcePath);
-    const canWriteResource = validResourcePath && this.archiveResourceFile && this.configSaveAvailable &&
-      this.snapshot?.revision && !this.archiveBusy;
+    const startup = {
+      operation: this.archiveOperation,
+      busy: this.archiveBusy,
+      canSave: this.configSaveAvailable && Boolean(this.snapshot?.revision),
+      inventory: this.archiveInventory,
+      formatBytes: (size: number) => this.formatBytes(size),
+    };
     // A system page reports only drafts belonging to the task shown on that page.
     // Trust and signature drafts live exclusively in their dedicated object views.
     const pendingGroups = pendingSettingsGroups(this.workspaceDraft?.changes ?? []);
@@ -12745,177 +12724,55 @@ export class SmithproxyApp extends LitElement {
               </div>
             </article>
           ` : nothing}
-          <article class="domain-card job-card" data-system-section="configuration">
-            <header>
-              <div><h3>Configuration backups</h3><p>Download or restore a portable CFtar startup configuration</p></div>
-              ${backupStatus ? html`
-                <span class="runtime-state ${backupStatus.tone}" role="status">● ${backupStatus.text}</span>
-              ` : nothing}
-            </header>
-            ${this.archiveFileName ? html`
-              <dl>
-                <dt>Selected file</dt><dd>${this.archiveFileName}</dd>
-                ${this.archiveValidation ? html`
-                  <dt>Format</dt><dd>CFtar v${this.archiveValidation.formatVersion} ·
-                    ${selectedArchiveEntries.length} ${selectedArchiveEntries.length === 1 ? 'entry' : 'entries'}</dd>
-                  <dt>Archive size</dt><dd>${this.formatBytes(this.archiveValidation.archiveSize)}</dd>
-                ` : nothing}
-              </dl>
-            ` : nothing}
-            ${renderArchiveHashes(this.archiveInventory?.contentHash, this.archiveValidation?.contentHash)}
-            <div class="archive-actions">
-              ${currentArchiveUrl ? html`<a class="secondary" href=${currentArchiveUrl} download>Download current</a>` : nothing}
-              ${previousArchiveUrl ? html`<a class="secondary" href=${previousArchiveUrl} download>Download previous</a>` : nothing}
-              <label class="backup-picker">
-                <span>Select backup to validate</span>
-                <input id="backup-picker" type="file" accept=".cftar,application/vnd.smithproxy.cftar,application/x-tar"
-                  ?disabled=${this.archiveBusy || !this.configReadAvailable}
-                  @change=${(event: Event) => { void this.selectArchive(event); }}>
-              </label>
-            </div>
-            ${selectedArchiveEntries.length > 0 ? html`
-              ${renderArchiveList({
-                label: 'Selected backup contents',
-                entries: selectedArchiveEntries,
-                state: this.backupList,
-                update: state => { this.backupList = state; },
-                formatBytes: size => this.formatBytes(size),
-              })}
-            ` : nothing}
-            ${this.archiveValidation && !this.archiveRestore ? html`
-              <label class="archive-confirm">
-                <input type="checkbox" .checked=${this.restoreConsentCurrent}
-                  ?disabled=${!canAcknowledge}
-                  @change=${(event: Event) => {
-                    const input = event.currentTarget;
-                    if (input instanceof HTMLInputElement) this.acknowledgeRestore(input.checked);
-                  }}>
-                <span>
-                  ${this.backupList.query.trim() ? html`
-                    <strong>Restore includes all ${selectedArchiveEntries.length} entries, including hidden results.</strong>
-                  ` : nothing}
-                  I understand this replaces the saved startup archive. Restart Smithproxy to activate it.
-                </span>
-              </label>
-            ` : nothing}
-            ${this.archiveFileName ? html`
-              <div class="archive-actions">
-                ${this.archiveValidation && !this.archiveRestore ? html`
-                  <button class="danger" type="button"
-                    ?disabled=${!canRestore}
-                    @click=${() => { void this.restoreSelectedArchive(); }}>
-                    ${this.archiveOperation === 'restore' ? 'Restoring…' : 'Restore validated archive'}
-                  </button>
-                ` : nothing}
-                <button class="secondary" type="button" ?disabled=${this.archiveBusy}
-                  @click=${() => {
-                    this.resetArchiveSelection();
-                    this.renderRoot.querySelector<HTMLInputElement>('#backup-picker')?.focus();
-                  }}>Clear selection</button>
-              </div>
-            ` : nothing}
-            ${this.archiveSelectionError ? html`
-              <div class="metrics-message danger" role="alert">${this.archiveSelectionError}</div>
-            ` : nothing}
-            ${this.archiveRestore ? html`<div class="metrics-message archive-restored" role="status">
-              Archive restored at revision <code>${this.archiveRestore.revision}</code>.
-              <strong>Restart Smithproxy to activate it.</strong>
-            </div>` : nothing}
-          </article>
-          <article class="domain-card job-card" data-system-section="configuration">
-            <header>
-              <div><h3>Managed resources</h3>
-                <p>Changes to startup files take effect after restart.</p>
-              </div>
-              <button class="secondary" type="button" ?disabled=${this.archiveBusy}
-                @click=${() => { void this.loadArchiveInventory(); }}>
-                ${this.archiveOperation === 'inventory' ? 'Loading…' : 'Refresh resources'}
-              </button>
-            </header>
-            ${managedResources.length > 0 ? html`
-              <p class="metric-note">${managedResources.length.toLocaleString()}
-                ${managedResources.length === 1 ? 'file' : 'files'} · ${this.formatBytes(storedBytes)}</p>
-              ${renderArchiveList({
-                label: 'Managed startup resources',
-                entries: managedResources,
-                state: this.resourceList,
-                update: state => {
-                  this.archiveResourceDeleteArmed = undefined;
-                  this.resourceList = state;
-                },
-                formatBytes: size => this.formatBytes(size),
-                actions: entry => html`
-                  <span class="archive-resource-actions">
-                    <a class="secondary" href=${this.systemClient?.archiveResourceUrl(entry.path) ?? '#'}
-                      aria-label=${`Download ${entry.path}`} download>Download</a>
-                    <button class="secondary" type="button" data-remove-resource=${entry.path}
-                      ?disabled=${!canRemoveResource || removingPath === entry.path}
-                      aria-label=${`Remove ${entry.path}`}
-                      @click=${() => this.reviewResourceRemoval(entry.path)}>Remove</button>
-                  </span>`,
-              })}
-              ${removingPath ? html`
-                <div class="archive-removal" role="group" aria-labelledby="archive-remove-question">
-                  <span id="archive-remove-question">Remove <code>${removingPath}</code> from the saved startup archive?</span>
-                  <button class="secondary" type="button" aria-label=${`Cancel removal of ${removingPath}`}
-                    @click=${() => this.cancelResourceRemoval(removingPath)}>Cancel</button>
-                  <button class="danger" type="button" ?disabled=${!canRemoveResource}
-                    aria-label=${`Confirm removal of ${removingPath}`}
-                    @click=${() => { void this.deleteArchiveResource(removingPath); }}>Confirm removal</button>
-                </div>
-              ` : nothing}
-            ` : this.archiveInventory ? html`
-              <div class="metrics-message">No managed resources are stored in the current startup configuration.</div>
-            ` : nothing}
-            ${this.archiveInventory ? html`
-              <details class="diagnostic-section">
-                <summary>
-                  <div><h4>Add or replace resource</h4></div>
-                </summary>
-                <div class="diagnostic-content">
-                  <div class="archive-resource-editor">
-                    <label>Managed resource path
-                      <input type="text" maxlength="1024" placeholder="templates/notice.html"
-                        ?disabled=${this.archiveBusy} .value=${this.archiveResourcePath}
-                        aria-invalid=${resourcePath && !validResourcePath ? 'true' : 'false'}
-                        aria-describedby="resource-path-help"
-                        @input=${(event: Event) => {
-                          this.archiveResourceNotice = undefined;
-                          this.archiveResourcePath = (event.currentTarget as HTMLInputElement).value;
-                        }}>
-                    </label>
-                    <label>Managed resource file
-                      <input id="resource-picker" type="file" ?disabled=${this.archiveBusy}
-                        @change=${(event: Event) => {
-                          const picker = event.currentTarget as HTMLInputElement;
-                          this.archiveResourceNotice = undefined;
-                          this.archiveResourceFile = picker.files?.item(0) ?? undefined;
-                        }}>
-                    </label>
-                    <button class="primary" type="button" ?disabled=${!canWriteResource}
-                      @click=${() => { void this.writeArchiveResource(); }}>
-                      ${this.archiveOperation === 'write' ? 'Saving…' : replacesResource ? 'Replace resource' : 'Add resource'}
-                    </button>
-                  </div>
-                  ${resourcePath && !validResourcePath ? html`
-                    <p class="runtime-state danger" role="alert">Use a managed path without empty, . or .. segments.</p>
-                  ` : nothing}
-                  <label class="archive-confirm">
-                    <input type="checkbox" ?disabled=${this.archiveBusy} .checked=${this.archiveResourceExecutable}
-                      @change=${(event: Event) => {
-                        this.archiveResourceExecutable = (event.currentTarget as HTMLInputElement).checked;
-                      }}>
-                    <span>Store this resource as executable</span>
-                  </label>
-                  <p id="resource-path-help">Managed paths are <code>gui.cfg</code> or begin with <code>pki/</code>, <code>templates/</code>, or <code>commands/</code>. Resource changes replace only the saved startup archive. Prefer the typed GUI service editor for <code>gui.cfg</code>.</p>
-                </div>
-              </details>
-            ` : nothing}
-            ${this.archiveError ? html`<div class="metrics-message danger" role="alert">${this.archiveError}</div>` : nothing}
-            ${this.archiveResourceNotice ? html`
-              <div class="metrics-message success" role="status">${this.archiveResourceNotice}</div>
-            ` : nothing}
-          </article>
+          ${renderBackup({
+            ...startup,
+            currentUrl: this.systemClient?.archiveDownloadUrl('current'),
+            previousUrl: this.systemClient?.archiveDownloadUrl('previous'),
+            fileName: this.archiveFileName,
+            validation: this.archiveValidation,
+            restored: this.archiveRestore,
+            error: this.archiveSelectionError,
+            canRead: this.configReadAvailable,
+            consent: this.restoreConsentCurrent,
+            list: this.backupList,
+            updateList: state => { this.backupList = state; },
+            select: event => { void this.selectArchive(event); },
+            acknowledge: checked => this.acknowledgeRestore(checked),
+            restore: () => { void this.restoreSelectedArchive(); },
+            clear: () => {
+              this.resetArchiveSelection();
+              this.renderRoot.querySelector<HTMLInputElement>('#backup-picker')?.focus();
+            },
+          })}
+          ${renderManagedResources({
+            ...startup,
+            list: this.resourceList,
+            updateList: state => {
+              this.archiveResourceDeleteArmed = undefined;
+              this.resourceList = state;
+            },
+            removingPath: this.archiveResourceDeleteArmed?.path,
+            path: this.archiveResourcePath,
+            hasFile: Boolean(this.archiveResourceFile),
+            executable: this.archiveResourceExecutable,
+            error: this.archiveError,
+            notice: this.archiveResourceNotice,
+            downloadUrl: path => this.systemClient?.archiveResourceUrl(path) ?? '#',
+            refresh: () => { void this.loadArchiveInventory(); },
+            review: path => this.reviewResourceRemoval(path),
+            cancel: path => this.cancelResourceRemoval(path),
+            remove: path => { void this.deleteArchiveResource(path); },
+            setPath: path => {
+              this.archiveResourceNotice = undefined;
+              this.archiveResourcePath = path;
+            },
+            setFile: file => {
+              this.archiveResourceNotice = undefined;
+              this.archiveResourceFile = file;
+            },
+            setExecutable: enabled => { this.archiveResourceExecutable = enabled; },
+            write: () => { void this.writeArchiveResource(); },
+          })}
           ${this.renderGuiConfigurationCard()}
           ${this.renderAdministratorCard()}
           <details class="domain-card management-diagnostics" data-system-section="operations">

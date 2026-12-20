@@ -3,7 +3,7 @@ import {keyed} from 'lit/directives/keyed.js';
 import type {ArchiveEntry} from '../api/system-client';
 
 export const initialArchiveList = {query: '', page: 0};
-type ArchiveListState = typeof initialArchiveList;
+export type ArchiveListState = typeof initialArchiveList;
 
 interface ArchiveList {
   label: string;
