@@ -191,6 +191,7 @@ function unfinishedRuleMessage(kind: RuleEditor): string {
 
 type SettingsDestination = {group: SettingsGroup; path?: string | undefined};
 type SettingsSearchGroup = SettingsDestination & {
+  pending?: boolean | undefined;
   name: string;
   detail: string;
   values: ReadonlyArray<string | number>;
@@ -10185,6 +10186,14 @@ export class SmithproxyApp extends LitElement {
     return values;
   }
 
+  // Compare before converting booleans to searchable numbers. An unrelated
+  // draft or an ignored override must not mark the displayed field as pending.
+  private searchableSetting(path: string, label: string, live: ConfigScalar) {
+    const current = this.presentedValue(path, live);
+    const value = typeof current === 'boolean' ? Number(current) : current;
+    return {path, label, value, pending: current !== live};
+  }
+
   private matchingSetting<T extends {path: string; label: string; value: number | string}>(
     fields: ReadonlyArray<T>, query: string,
   ) {
@@ -10196,9 +10205,8 @@ export class SmithproxyApp extends LitElement {
   }
 
   private listenerSearchGroups(settings: SystemSettings, query: string): SettingsSearchGroup[] {
-    const ports = listenerFields.map(({path, key, label}) => ({
-      path: `settings.${path}`, label, value: this.presentedValue(`settings.${path}`, settings.ports[key]),
-    }));
+    const ports = listenerFields.map(({path, key, label}) =>
+      this.searchableSetting(`settings.${path}`, label, settings.ports[key]));
     // A TCP and a UDP listener can share the same port. Give each exact
     // match its own destination, ahead of incidental suffixes such as 50443.
     const destinations = ports.filter(port => String(port.value) === query);
@@ -10207,8 +10215,8 @@ export class SmithproxyApp extends LitElement {
       if (match) destinations.push(match);
     }
     if (destinations.length) {
-      return destinations.map(({path, label, value}) => ({
-        group: 'listeners', name: `${label} · ${value}`, path, detail: path, values: [value],
+      return destinations.map(({path, label, value, pending}) => ({
+        group: 'listeners', name: `${label} · ${value}`, path, pending, detail: path, values: [value],
       }));
     }
     return [{
@@ -10231,13 +10239,11 @@ export class SmithproxyApp extends LitElement {
       {path: 'syslog_family', label: 'Syslog address family', value: logging.syslogFamily},
       {path: 'default_write_payload', label: 'Default payload capture', value: logging.defaultWritePayload},
       {path: 'log_console', label: 'Console logging', value: logging.console},
-    ].map(({path, label, value}) => {
-      const current = this.presentedValue(`settings.${path}`, value);
-      return {path: `settings.${path}`, label, value: typeof current === 'boolean' ? Number(current) : current};
-    });
+    ].map(({path, label, value}) => this.searchableSetting(`settings.${path}`, label, value));
     const match = query === 'logging' ? undefined : this.matchingSetting(fields, query);
     return {
       group: 'logging', name: match?.label ?? 'Logging and payloads', path: match?.path,
+      pending: match?.pending,
       detail: match?.path ?? 'Log destinations, syslog, key logs, and payload filenames',
       values: ['logging', 'payload', 'syslog', 'pcap quota', 'tls key log',
         ...fields.flatMap(field => [field.path, field.label, field.value])],
@@ -10254,15 +10260,12 @@ export class SmithproxyApp extends LitElement {
       this.presentedListValue(`settings.${path}`, fallback, 'string');
     const flag = (path: string, fallback: boolean): number => Number(scalar(path, fallback));
     const configured = (value: boolean): number => Number(value);
-    const tuningFields = systemTuningFields.map(({path, key, label}) => ({
-      path, label, value: this.presentedValue(path, settings.auxiliary.tuning[key]),
-    }));
-    const workerFields = systemWorkerFields.map(({path, key, label}) => ({
-      path, label, value: this.presentedValue(path, settings.workers[key]),
-    }));
-    const admission = trafficFields.map(({path, label, read}) => ({
-      path: `settings.${path}`, label, value: flag(path, read(settings)),
-    }));
+    const tuningFields = systemTuningFields.map(({path, key, label}) =>
+      this.searchableSetting(path, label, settings.auxiliary.tuning[key]));
+    const workerFields = systemWorkerFields.map(({path, key, label}) =>
+      this.searchableSetting(path, label, settings.workers[key]));
+    const admission = trafficFields.map(({path, label, read}) =>
+      this.searchableSetting(`settings.${path}`, label, read(settings)));
     const trafficMatch = this.matchingSetting(admission, query);
     const tuningMatch = this.matchingSetting(tuningFields, query);
     const workerMatch = this.matchingSetting(workerFields, query);
@@ -10277,6 +10280,7 @@ export class SmithproxyApp extends LitElement {
       },
       {
         group: 'traffic', name: 'Traffic admission', path: trafficMatch?.path,
+        pending: trafficMatch?.pending,
         detail: trafficMatch
           ? `${trafficMatch.label} · ${trafficMatch.value ? 'Enabled' : 'Disabled'}`
           : 'Ingress methods, proxy authentication, and failure policy',
@@ -10287,6 +10291,7 @@ export class SmithproxyApp extends LitElement {
       },
       {
         group: 'workers', name: 'Worker pools', path: workerMatch?.path,
+        pending: workerMatch?.pending,
         detail: workerMatch
           ? `${workerMatch.label} · ${workerMatch.value}`
           : 'Runtime concurrency for every listener family',
@@ -10352,6 +10357,7 @@ export class SmithproxyApp extends LitElement {
       {
         group: 'tuning', name: 'Performance tuning',
         path: tuningMatch?.path,
+        pending: tuningMatch?.pending,
         detail: tuningMatch
           ? `${tuningMatch.label} · ${tuningMatch.value}`
           : 'Buffers, timeouts, caches, TLS, and QUIC capacity',
@@ -10705,10 +10711,14 @@ export class SmithproxyApp extends LitElement {
     const count = policies.length + addresses.length + ports.length + protocols.length + profiles.length +
       authorities.length + signatures.length + contentRules.length + pendingCreates.length +
       systemGroups.length + Number(unclassifiedSystemMatch) + Number(capturesMatch);
-    const row = (kind: string, name: string, detail: string, open: (origin: HTMLElement) => void) => html`
+    const row = (
+      kind: string, name: string, detail: string, open: (origin: HTMLElement) => void, pending = false,
+    ) => html`
       <button class="row object-row" type="button"
         @click=${(event: MouseEvent) => open(event.currentTarget as HTMLElement)}>
-        <strong>${name}</strong><span class="action">${kind}</span><span class="object-value">${detail}</span><span>Open</span>
+        <strong>${name}</strong><span class="action">${kind}</span>
+        <span class="object-value">${pending ? html`<span class="pending-badge">Pending</span> ` : nothing}${detail}</span>
+        <span>Open</span>
       </button>`;
     return html`
       <div class="content search-view" tabindex="0">
@@ -10732,7 +10742,7 @@ export class SmithproxyApp extends LitElement {
               origin => this.openDraftStructuralOperation(result.operation.localId, origin)))}
             ${systemGroups.map(result => row(
               'System setting', result.name, result.detail,
-              origin => this.openSystemDrawer('settings', origin, result.group, result.path),
+              origin => this.openSystemDrawer('settings', origin, result.group, result.path), result.pending,
             ))}
             ${unclassifiedSystemMatch ? row(
               'System setting', 'Other system settings', 'Typed runtime configuration',

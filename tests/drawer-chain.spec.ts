@@ -11233,6 +11233,7 @@ test('separates shared listener ports and opens the selected protocol on phones'
     await search.fill(query);
     await expect(listeners).toHaveCount(1);
     await expect(listeners).toContainText(detail);
+    await expect(listeners.locator('.pending-badge')).toHaveCount(query === '8312' ? 1 : 0);
   }
   await search.fill('3128');
   await expect(listeners).toHaveCount(0);
@@ -11261,10 +11262,12 @@ test('finds traffic admission by label or path and reveals the pending control',
   await expect(traffic).toContainText('Ingress methods');
   await search.fill('accept_api');
   await expect(traffic).toContainText('Management API listener');
+  await expect(traffic.locator('.pending-badge')).toHaveCount(0);
   for (const query of ['Require SOCKS authentication', 'settings.socks.proxy_authorization']) {
     await search.fill(query);
     await expect(traffic).toContainText('Require SOCKS authentication · Enabled');
   }
+  await expect(traffic.getByText('Pending', {exact: true})).toBeVisible();
   await traffic.click();
   const field = page.getByLabel('Require SOCKS authentication');
   await expect(field).toHaveValue('true');
@@ -11286,9 +11289,11 @@ test('distinguishes TLS and DTLS worker searches and reveals the pending pool si
   await expect(pools).toContainText('Runtime concurrency');
   await search.fill('DTLS workers');
   await expect(pools).toContainText('DTLS workers · 1');
+  await expect(pools.locator('.pending-badge')).toHaveCount(0);
   for (const query of ['TLS workers', 'settings.ssl_workers']) {
     await search.fill(query);
     await expect(pools).toContainText('TLS workers · 8');
+    await expect(pools.getByText('Pending', {exact: true})).toBeVisible();
   }
   await pools.click();
   const field = page.getByLabel('TLS workers', {exact: true});
