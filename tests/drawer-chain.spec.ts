@@ -8889,7 +8889,7 @@ test('manages Core-owned administrators independently from GUI service settings'
   await page.getByRole('button', {name: 'System', exact: true}).click();
   await page.getByRole('button', {name: 'Administrators', exact: true}).click();
   const card = page.getByRole('article').filter({
-    has: page.getByRole('heading', {name: 'Administrators'}),
+    has: page.getByRole('heading', {name: 'Configured accounts'}),
   });
   const accounts = card.getByRole('list', {name: 'Configured administrators'});
   const operations = accounts.getByRole('listitem').filter({hasText: 'operations-admin'});
@@ -9000,7 +9000,7 @@ test('finds administrators without changing account protections or keeping confi
     restart_required: false,
     authentication: {socket_enabled: true, socket_path: '/run/smithproxy/admin-auth.sock'},
     administrators: Array.from({length: 8}, (_, i) => ({
-      name: `admin-${i + 1}`, enabled: true, password_authentication: true, authorized_keys: [],
+      name: `admin-${i + 1}`, enabled: i !== 6, password_authentication: true, authorized_keys: [],
     })),
   }}));
   await page.setViewportSize({width: 390, height: 800});
@@ -9012,7 +9012,14 @@ test('finds administrators without changing account protections or keeping confi
   await expect(accounts.getByRole('listitem')).toHaveCount(8);
   await expect(button('Add administrator')).toBeInViewport();
   const search = page.getByRole('searchbox', {name: 'Filter by name', exact: true});
+  const status = page.getByRole('combobox', {name: 'Account status'});
+  await status.selectOption('disabled');
+  await expect(accounts.getByRole('listitem')).toHaveCount(1);
+  await expect(button('Enable admin-7')).toBeVisible();
+  await expect(accounts).not.toContainText('password login enabled');
   await search.fill('ADMIN-8');
+  await expect(page.getByText('No administrators match these filters.')).toBeVisible();
+  await status.selectOption('enabled');
   await expect(page.getByText('1 of 8 accounts')).toBeVisible();
   await expect(accounts.getByRole('listitem')).toHaveCount(1);
   await expect(button('Disable admin-8')).toBeEnabled();
@@ -9032,9 +9039,13 @@ test('finds administrators without changing account protections or keeping confi
   await button('Cancel').click();
   await expect(search).toHaveValue('admin-8');
   await expect(button('Change password for admin-8')).toBeFocused();
+  await expect(status).toHaveValue('enabled');
+  await status.selectOption('all');
   await search.fill('absent');
   await expect(page.getByText('No administrators match this name.')).toBeVisible();
+  await status.selectOption('disabled');
   await button('Clear filters').click();
+  await expect(status).toHaveValue('all');
   await expect(accounts.getByRole('listitem')).toHaveCount(8);
 });
 
@@ -9058,7 +9069,7 @@ test('protects the final enabled administrator in gateway mode', async ({page}) 
   await page.getByRole('button', {name: 'Administrators', exact: true}).click();
 
   const card = page.getByRole('article').filter({
-    has: page.getByRole('heading', {name: 'Administrators'}),
+    has: page.getByRole('heading', {name: 'Configured accounts'}),
   });
   await expect(card).toContainText('final enabled identity · protected from lockout');
   await expect(card.getByRole('button', {name: 'Disable security-admin'})).toBeDisabled();
@@ -9101,7 +9112,7 @@ test('keeps administrator management independent from configuration read access'
   await page.getByRole('button', {name: 'Administrators', exact: true}).click();
 
   const card = page.getByRole('article').filter({
-    has: page.getByRole('heading', {name: 'Administrators'}),
+    has: page.getByRole('heading', {name: 'Configured accounts'}),
   });
   await expect(card).toContainText('operations-admin');
   await expect(card.getByRole('button', {name: 'Add administrator'})).toBeEnabled();
@@ -9159,7 +9170,7 @@ test('reloads administrator inventory after a concurrent mutation conflict', asy
   await page.getByRole('button', {name: 'System', exact: true}).click();
   await page.getByRole('button', {name: 'Administrators', exact: true}).click();
   const card = page.getByRole('article').filter({
-    has: page.getByRole('heading', {name: 'Administrators'}),
+    has: page.getByRole('heading', {name: 'Configured accounts'}),
   });
   await card.getByRole('button', {name: 'Disable operations-admin'}).click();
   await card.getByRole('button', {name: 'Confirm disable operations-admin'}).click();
@@ -11561,7 +11572,7 @@ test('distinguishes the signed-in identity from an empty administrator list', as
   await page.getByRole('button', {name: 'System', exact: true}).click();
   await page.getByRole('button', {name: 'Administrators', exact: true}).click();
   const accounts = page.locator('[data-system-section="administrators"]').filter({
-    has: page.getByRole('heading', {name: 'Administrators'}),
+    has: page.getByRole('heading', {name: 'Configured accounts'}),
   });
   await expect(accounts).toContainText('Signed in as ' + identity);
   await expect(accounts).toContainText('No administrator accounts are configured.');

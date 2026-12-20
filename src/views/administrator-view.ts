@@ -13,10 +13,17 @@ export interface AdministratorKeysEditor {
   authorizedKeys: string;
 }
 
+interface AdministratorFilters {
+  query: string;
+  status: 'all' | 'enabled' | 'disabled';
+}
+
+export const defaultAdministratorFilters: AdministratorFilters = {query: '', status: 'all'};
+
 export interface AdministratorViewModel {
   inventory: AdministratorInventory | undefined;
-  query: string;
-  filter(query: string): void;
+  filters: AdministratorFilters;
+  filter(filters: AdministratorFilters): void;
   busy: boolean;
   error: string | undefined;
   success: string | undefined;
@@ -47,9 +54,14 @@ export interface AdministratorViewModel {
 export function renderAdministratorView(model: AdministratorViewModel): TemplateResult {
   const {inventory, editor, keysEditor} = model;
   const accounts = inventory?.administrators ?? [];
-  const showFilter = accounts.length >= 5 || Boolean(model.query);
-  const query = model.query.trim().toLowerCase();
-  const visible = query ? accounts.filter(item => item.name.toLowerCase().includes(query)) : accounts;
+  const {filters} = model;
+  const query = filters.query.trim().toLowerCase();
+  const byStatus = filters.status !== 'all';
+  const showFilter = accounts.length >= 5 || byStatus || Boolean(filters.query);
+  const visible = accounts.filter(item => {
+    const matchesStatus = !byStatus || item.enabled === (filters.status === 'enabled');
+    return matchesStatus && item.name.toLowerCase().includes(query);
+  });
   // Only the rendered rows are filtered. Lockout and duplicate checks use the entire inventory.
   const enabledCount = accounts.filter(item => item.enabled).length;
   const signedInName = model.authenticated ? model.currentAdministrator : undefined;
@@ -73,8 +85,8 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
 
   return html`<article class="domain-card job-card" data-system-section="administrators">
     <header>
-      <h3>Administrators</h3>
-      ${query && inventory && !editor && !keysEditor && !model.busy ? html`
+      <h3>Configured accounts</h3>
+      ${(query || byStatus) && inventory && !editor && !keysEditor && !model.busy ? html`
         <span class="list-filter-summary" role="status">${visible.length} of ${accounts.length} accounts</span>
       ` : html`
         <span class="runtime-state ${inventory && enabledCount > 0 ? 'success' : 'warning'}">
@@ -178,11 +190,21 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
         ${showFilter ? html`
           <div class="administrator-filter">
             <label class="list-filter">Filter by name
-              <input type="search" maxlength="64" .value=${model.query}
-                @input=${(event: Event) => model.filter((event.currentTarget as HTMLInputElement).value)} />
+              <input type="search" maxlength="64" .value=${filters.query}
+                @input=${(event: Event) => model.filter({...filters, query: (event.currentTarget as HTMLInputElement).value})} />
             </label>
-            <button type="button" class="secondary" ?disabled=${!model.query}
-              @click=${() => model.filter('')}>Clear filters</button>
+            <label class="list-filter">Account status
+              <select .value=${filters.status} @change=${(event: Event) => {
+                const status = (event.currentTarget as HTMLSelectElement).value as AdministratorFilters['status'];
+                model.filter({...filters, status});
+              }}>
+                <option value="all">All</option>
+                <option value="enabled">Enabled</option>
+                <option value="disabled">Disabled</option>
+              </select>
+            </label>
+            <button type="button" class="secondary" ?disabled=${!filters.query && !byStatus}
+              @click=${() => model.filter(defaultAdministratorFilters)}>Clear filters</button>
           </div>
         ` : nothing}
         <button class="primary" type="button"
@@ -214,7 +236,7 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
               <span class="runtime-state ${administrator.enabled ? 'success' : 'warning'}">
                 ● ${administrator.enabled ? 'Enabled' : 'Disabled'}
               </span>
-              <small>${administrator.passwordAuthentication ? 'password login enabled' : 'key-only login'} ·
+              <small>${administrator.passwordAuthentication ? 'password login' : 'key-only login'} ·
                 ${administrator.authorizedKeys.length} SSH
                 ${administrator.authorizedKeys.length === 1 ? 'key' : 'keys'}</small>
               ${current ? html`<small>current session · protected from lockout</small>` : nothing}
@@ -281,7 +303,7 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
         })}
         </div>
       ` : accounts.length ? html`
-        <p role="status">No administrators match this name.</p>
+        <p role="status">${byStatus ? 'No administrators match these filters.' : 'No administrators match this name.'}</p>
       ` : inventory ? html`
         <p>No administrator accounts are configured.</p>
       ` : html`<p>${inventoryUnavailableMessage}</p>`}

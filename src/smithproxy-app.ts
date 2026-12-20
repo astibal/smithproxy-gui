@@ -82,6 +82,7 @@ import {drawerRouteSearch, parseDrawerRoute} from './state/drawer-route';
 import {DrawerStore, MAXIMUM_DRAWER_DEPTH, type DrawerEntry} from './state/drawer-store';
 import './console/smithproxy-console';
 import {
+  defaultAdministratorFilters,
   renderAdministratorView,
   type AdministratorEditor,
   type AdministratorKeysEditor,
@@ -449,7 +450,7 @@ export class SmithproxyApp extends LitElement {
   @state() private gatewaySession: GatewaySession | undefined;
   @state() private gatewaySessionError: string | undefined;
   @state() private administratorInventory: AdministratorInventory | undefined;
-  @state() private administratorQuery = '';
+  @state() private administratorFilters = defaultAdministratorFilters;
   @state() private administratorInventoryBusy = false;
   @state() private administratorError: string | undefined;
   @state() private administratorSuccess: string | undefined;
@@ -1223,7 +1224,7 @@ export class SmithproxyApp extends LitElement {
   }
 
   private clearAdministratorState(): void {
-    this.administratorQuery = '';
+    this.administratorFilters = defaultAdministratorFilters;
     this.administratorInventory = undefined;
     this.administratorInventoryBusy = false;
     this.administratorEditor = undefined;
@@ -1817,7 +1818,7 @@ export class SmithproxyApp extends LitElement {
           editor.name, editor.password, inventory.revision, inventory.contentHash);
       if (!this.administratorAccessIsCurrent(accessEpoch)) return;
       this.administratorEditor = undefined;
-      if (editor.mode === 'create') this.administratorQuery = '';
+      if (editor.mode === 'create') this.administratorFilters = defaultAdministratorFilters;
       this.administratorSuccess = editor.mode === 'create'
         ? `${result.administrator} is available immediately.`
         : `${result.administrator} password changed; previous sessions were revoked.`;
@@ -12524,10 +12525,10 @@ export class SmithproxyApp extends LitElement {
   private renderAdministratorCard() {
     return renderAdministratorView({
       inventory: this.administratorInventory,
-      query: this.administratorQuery,
-      filter: query => {
+      filters: this.administratorFilters,
+      filter: filters => {
         this.administratorActionArmed = undefined;
-        this.administratorQuery = query;
+        this.administratorFilters = filters;
       },
       busy: this.administratorInventoryBusy,
       error: this.administratorError,

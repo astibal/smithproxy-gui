@@ -654,8 +654,9 @@ export const smithproxyAppStyles = css`
   .gui-config-fields > p { grid-column: 1 / -1; margin: 0; }
   .gui-config-toggle { display: flex !important; grid-column: 1 / -1; grid-template-columns: auto minmax(0, 1fr) !important; gap: 8px !important; align-items: start; color: var(--app-muted); }
   .gui-config-toggle input { width: auto; margin-top: 2px; }
-  .administrator-filter { display: flex; flex: 1 1 320px; min-width: 0; align-items: end; gap: 8px; }
-  .administrator-filter .list-filter { flex: 1; min-width: 0; }
+  .administrator-filter { display: flex; flex-wrap: wrap; flex: 1 1 430px; min-width: 0; align-items: end; gap: 8px; }
+  .administrator-filter .list-filter { flex: 1 1 120px; min-width: 0; }
+  .administrator-filter select, .administrator-filter input { min-width: 0; }
   .administrator-list { container-type: inline-size; display: grid; margin-top: 12px; }
   .administrator-row {
     display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px;
