@@ -7846,6 +7846,50 @@ test('filters structured job failures without exposing job identifiers', async (
   await expect(page.getByText('sha256:', {exact: false})).toHaveCount(0);
 });
 
+for (const status of [200, 503]) {
+  test(`keeps live events when an earlier history request returns HTTP ${status} late`, async ({page}) => {
+    await mockSystemApi(page, {smithproxy: 'ready', jobFailure: true});
+    let startStream!: () => void;
+    let finishHistory!: () => void;
+    const reading = new Promise<void>(resolve => { startStream = resolve; });
+    const held = new Promise<void>(resolve => { finishHistory = resolve; });
+    await page.route('**/api/v1/events', async route => {
+      await reading;
+      await route.fallback();
+    });
+    await page.route('**/api/v1/events/recent', async route => {
+      startStream();
+      await held;
+      if (status === 503) {
+        await route.fulfill({status});
+        return;
+      }
+      await route.fulfill({json: {source: 'gui-core', smithproxy_events_available: false, events: []}});
+    });
+
+    await page.goto('/', {waitUntil: 'domcontentloaded'});
+    const click = (name: string) => page.getByRole('button', {name, exact: true}).click();
+    const logs = page.locator('.logs-content');
+    const message = 'Configuration refresh did not converge';
+    try {
+      await click('Logs');
+      await expect(logs).toContainText(message);
+      await logs.getByRole('searchbox').fill('config-refresh.failed');
+    } finally {
+      finishHistory();
+    }
+
+    // Audit results appear after the same monitoring batch has settled.
+    await click('Management audit');
+    await expect(logs).toContainText('Draft change recorded');
+    await click('Operational events');
+    await expect(logs).toContainText(message);
+    await expect(logs).not.toContainText('Unavailable');
+    await expect(logs.getByRole('searchbox')).toHaveValue('config-refresh.failed');
+    await expect(logs.getByText('config-refresh.failed', {exact: true})).toBeVisible();
+  });
+}
+
 test('filters logs by technical code, request ID, path and outcome independently', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready', jobFailure: true}, true);
   await page.goto('/');

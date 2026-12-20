@@ -861,6 +861,7 @@ export class SmithproxyApp extends LitElement {
       const systemStatus = statusFromSnapshot(await systemClient.status());
       if (!accessIsCurrent()) return;
       this.systemStatus = systemStatus;
+      const eventsAtRequest = this.operationalEvents;
       const [metrics, sessionActivity, liveSessions, tlsCache, neighbors, interfaces, events, alerts, audit, jobs] = await Promise.allSettled([
         this.metricsAvailable ? systemClient.metricsSummary() : Promise.resolve(this.runtimeMetrics),
         this.sessionActivityAvailable ? systemClient.sessionActivity() : Promise.resolve(this.sessionActivity),
@@ -936,11 +937,16 @@ export class SmithproxyApp extends LitElement {
             ? interfaces.reason.message : 'Interface monitoring is unavailable.',
         };
       }
-      if (events.status === 'fulfilled') {
-        this.operationalEvents = events.value;
-        this.eventsError = undefined;
-      } else {
-        this.eventsError = events.reason instanceof Error ? events.reason.message : 'Operational events are unavailable.';
+      // Stream updates replace the snapshot while other monitoring requests may still be pending.
+      // Neither an older history response nor its error should supersede a fresh stream update.
+      if (this.operationalEvents === eventsAtRequest) {
+        if (events.status === 'fulfilled') {
+          this.operationalEvents = events.value;
+          this.eventsError = undefined;
+        } else {
+          this.eventsError = events.reason instanceof Error
+            ? events.reason.message : 'Operational events are unavailable.';
+        }
       }
       if (this.alertsAvailable) {
         if (alerts.status === 'fulfilled') {
