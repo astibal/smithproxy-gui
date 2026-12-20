@@ -119,6 +119,7 @@ import {
   type SettingsGroup,
   type SystemView,
 } from './app/navigation';
+import {listenerFields, maximumListenerPort} from './app/listener-fields';
 import {systemWorkerFields} from './app/worker-fields';
 import {systemTuningFields} from './app/tuning-fields';
 import {renderSidebarNavigation, type ExpandableNavigationItem} from './views/sidebar-navigation';
@@ -198,10 +199,7 @@ const systemBooleanFields = [
 ] as const;
 
 const systemNumericFields = [
-  ['plaintext_port', 'port-plaintext', 1024, 65535], ['ssl_port', 'port-tls', 1024, 65535],
-  ['udp_port', 'port-udp', 1024, 65535], ['quic_port', 'port-quic', 1, 65535],
-  ['dtls_port', 'port-dtls', 1024, 65535], ['socks_port', 'port-socks', 1024, 65535],
-  ['http_connect_port', 'port-http-connect', 1024, 65535],
+  ...listenerFields.map(({path, id, minimum}) => [path, id, minimum, maximumListenerPort] as const),
   ['ssl_ocsp_status_ttl', 'ocsp-status-ttl', 0, 2147483647],
   ['ssl_crl_status_ttl', 'crl-status-ttl', 0, 2147483647],
   ['write_pcap_single_quota', 'logging-pcap-quota', 0, MAXIMUM_CAPTURE_QUOTA_MIB],
@@ -9873,13 +9871,6 @@ export class SmithproxyApp extends LitElement {
       flag('extended_local_destination_protection', settings.extendedLocalDestinationProtection),
       flag('policy_fail_open', settings.policyFailOpen),
       flag('policy_access_request_fail_open', settings.accessRequestFailOpen),
-      scalar('plaintext_port', settings.ports.plaintext),
-      scalar('ssl_port', settings.ports.tls),
-      scalar('udp_port', settings.ports.udp),
-      scalar('dtls_port', settings.ports.dtls),
-      scalar('quic_port', settings.ports.quic),
-      scalar('socks_port', settings.ports.socks),
-      scalar('http_connect_port', settings.ports.httpConnect),
       scalar('ssl_ocsp_status_ttl', settings.ocspStatusTtl),
       scalar('ssl_crl_status_ttl', settings.crlStatusTtl),
       flag('default_write_payload', settings.logging.defaultWritePayload),
@@ -9975,14 +9966,42 @@ export class SmithproxyApp extends LitElement {
     return values;
   }
 
-  private matchingSetting(
-    fields: ReadonlyArray<{path: string; label: string; value: number}>, query: string,
+  private matchingSetting<T extends {path: string; label: string; value: number}>(
+    fields: ReadonlyArray<T>, query: string,
   ) {
     // Prefer "TLS workers" over the suffix match in "DTLS workers".
     const exact = fields.find(field => field.label.toLocaleLowerCase() === query || field.path === query);
     if (exact) return exact;
     const matches = fields.filter(field => this.searchMatches([field.path, field.label, field.value], query));
     return matches.length === 1 ? matches[0] : undefined;
+  }
+
+  private listenerSearchGroups(settings: SystemSettings, query: string): SettingsSearchGroup[] {
+    const ports = listenerFields.map(({path, key, label}) => ({
+      path: `settings.${path}`, label, value: this.presentedValue(`settings.${path}`, settings.ports[key]),
+    }));
+    // A TCP and a UDP listener can share the same port. Give each exact
+    // match its own destination, ahead of incidental suffixes such as 50443.
+    const destinations = ports.filter(port => String(port.value) === query);
+    if (!destinations.length) {
+      const match = this.matchingSetting(ports, query);
+      if (match) destinations.push(match);
+    }
+    if (destinations.length) {
+      return destinations.map(({path, label, value}) => ({
+        group: 'listeners', name: `${label} · ${value}`, path, detail: path, values: [value],
+      }));
+    }
+    return [{
+      group: 'listeners', name: 'Listener endpoints',
+      detail: 'Service ports and certificate-status cache lifetimes',
+      values: [
+        'listeners', 'ports', 'ocsp ttl', 'crl ttl',
+        ...ports.flatMap(port => [port.path, port.label, port.value]),
+        this.presentedValue('settings.ssl_ocsp_status_ttl', settings.ocspStatusTtl),
+        this.presentedValue('settings.ssl_crl_status_ttl', settings.crlStatusTtl),
+      ],
+    }];
   }
 
   /** Groups searchable system values by the administrator task that owns their editor. */
@@ -10035,20 +10054,7 @@ export class SmithproxyApp extends LitElement {
           : 'Runtime concurrency for every listener family',
         values: workerFields.flatMap(field => [field.path, field.label, field.value]),
       },
-      {
-        group: 'listeners', name: 'Listener endpoints',
-        detail: 'Service ports and certificate-status cache lifetimes',
-        values: [
-          'listeners', 'ports', 'plaintext', 'tls', 'udp', 'dtls', 'quic', 'socks', 'http connect',
-          'ocsp ttl', 'crl ttl', scalar('plaintext_port', settings.ports.plaintext),
-          scalar('ssl_port', settings.ports.tls), scalar('udp_port', settings.ports.udp),
-          scalar('dtls_port', settings.ports.dtls), scalar('quic_port', settings.ports.quic),
-          scalar('socks_port', settings.ports.socks),
-          scalar('http_connect_port', settings.ports.httpConnect),
-          scalar('ssl_ocsp_status_ttl', settings.ocspStatusTtl),
-          scalar('ssl_crl_status_ttl', settings.crlStatusTtl),
-        ],
-      },
+      ...this.listenerSearchGroups(settings, query),
       {
         group: 'logging', name: 'Logging and payloads',
         detail: 'Log destinations, syslog, key logs, and payload filenames',
@@ -15245,15 +15251,10 @@ export class SmithproxyApp extends LitElement {
           <legend>Listener endpoints</legend>
           <p>Assigns the local ports used by enabled proxy entry points.</p>
           <div class="form-grid">
-        ${numericField('port-plaintext', 'Plaintext port', settings.ports.plaintext, 1024, 65535)}
-        ${numericField('port-tls', 'TLS port', settings.ports.tls, 1024, 65535)}
-        ${numericField('port-udp', 'UDP port', settings.ports.udp, 1024, 65535)}
-        ${numericField('port-dtls', 'DTLS port', settings.ports.dtls, 1024, 65535)}
-        ${numericField('port-quic', 'QUIC port', settings.ports.quic, 1, 65535)}
-        ${numericField('port-socks', 'SOCKS port', settings.ports.socks, 1024, 65535)}
-        ${numericField('port-http-connect', 'HTTP CONNECT port', settings.ports.httpConnect, 1024, 65535)}
-        ${numericField('ocsp-status-ttl', 'OCSP status TTL (seconds)', settings.ocspStatusTtl, 0, 2147483647)}
-        ${numericField('crl-status-ttl', 'CRL status TTL (seconds)', settings.crlStatusTtl, 0, 2147483647)}
+            ${listenerFields.map(({id, label, key, minimum}) =>
+              numericField(id, label, settings.ports[key], minimum, maximumListenerPort))}
+            ${numericField('ocsp-status-ttl', 'OCSP status TTL (seconds)', settings.ocspStatusTtl, 0, 2147483647)}
+            ${numericField('crl-status-ttl', 'CRL status TTL (seconds)', settings.crlStatusTtl, 0, 2147483647)}
           </div>
         </fieldset>
         <fieldset class="editor-group" data-settings-group="logging">

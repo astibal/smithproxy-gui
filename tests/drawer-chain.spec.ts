@@ -9508,6 +9508,39 @@ test('edits nested content rules with complete expressions', async ({page}) => {
   await expect(page.getByRole('dialog', {name: 'Edit Content rule 1'})).toBeVisible();
 });
 
+test('separates shared listener ports and opens the selected protocol on phones', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 800});
+  await mockSystemApi(page, {
+    smithproxy: 'ready',
+    initialDraftChanges: [{path: 'settings.http_connect_port', value: 8312}],
+  }, true);
+  await page.goto('/');
+  await expect(page.getByText('Config: Ready')).toBeAttached();
+  const search = page.getByRole('searchbox', {name: 'Search'});
+  const results = page.getByRole('group', {name: 'Search results'});
+  const listeners = results.getByRole('button').filter({hasText: /settings\.\w+_port/});
+  for (const [query, detail] of [
+    ['443', 'QUIC port · 443'],
+    ['settings.ssl_port', 'TLS port · 50443'],
+    ['TLS port', 'TLS port · 50443'],
+    ['8312', 'HTTP CONNECT port · 8312'],
+  ] as const) {
+    await search.fill(query);
+    await expect(listeners).toHaveCount(1);
+    await expect(listeners).toContainText(detail);
+  }
+  await search.fill('3128');
+  await expect(listeners).toHaveCount(0);
+  await search.fill('50443');
+  await expect(listeners).toHaveCount(2);
+  await expect(listeners.locator('strong')).toHaveText(['TLS port · 50443', 'DTLS port · 50443']);
+  await expect(listeners.last()).toContainText('settings.dtls_port');
+  await listeners.filter({hasText: 'DTLS port · 50443'}).click();
+  const field = page.getByLabel('DTLS port', {exact: true});
+  await expect(field).toBeInViewport({ratio: 1});
+  await expect(field).toHaveValue('50443');
+});
+
 test('distinguishes TLS and DTLS worker searches and reveals the pending pool size', async ({page}) => {
   await page.setViewportSize({width: 390, height: 800});
   await mockSystemApi(page, {
