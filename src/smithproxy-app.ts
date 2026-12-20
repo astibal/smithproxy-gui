@@ -10565,7 +10565,7 @@ export class SmithproxyApp extends LitElement {
     return html`
       <div class="content" tabindex="0">
         <div class="section-head">
-          <div><h2>${this.objectViewLabel()}</h2><p>Reusable values, trust roots, and traffic signatures</p></div>
+          <div><h2>${this.objectViewLabel()}</h2></div>
         </div>
         <div class="inventory-tabs" role="group" aria-label="Configuration object categories">
           ${([
@@ -10653,19 +10653,6 @@ export class SmithproxyApp extends LitElement {
                 this.resetObjectFilterScope();
               }} />
           </label>
-          <label class="list-filter">Kind
-            <select aria-label="Filter objects by kind" .value=${this.objectKindFilter}
-              @change=${(event: Event) => {
-                this.objectKindFilter = (event.currentTarget as HTMLSelectElement).value as ObjectKindFilter;
-                if (this.objectKindFilter !== 'profile') this.profileObjectFilter = 'all';
-                if (this.objectKindFilter !== 'security') this.securityObjectFilter = 'all';
-                this.resetObjectFilterScope();
-              }}>
-              <option value="all">All kinds</option><option value="address">Addresses</option>
-              <option value="port">Ports</option><option value="protocol">Protocols</option>
-              <option value="profile">Profiles</option><option value="security">Trust and signatures</option>
-            </select>
-          </label>
           <label class="list-filter">Usage
             <select aria-label="Filter objects by usage" .value=${this.objectUsageFilter}
               @change=${(event: Event) => {
@@ -10687,31 +10674,33 @@ export class SmithproxyApp extends LitElement {
             Showing ${visibleCount.toLocaleString()} of ${totalCount.toLocaleString()}
           </span>
         </div>
-        <div class="policy-bulk-actions" role="group" aria-label="Object cleanup actions">
-          <strong>${bulkDeleteEntries.length.toLocaleString()} visible unused configuration ${
-            bulkDeleteEntries.length === 1 ? 'object' : 'objects'} deletable</strong>
-          <button class="secondary danger-button" type="button"
-            title=${bulkDeleteBlocker ?? 'Delete the objects when the draft is committed'}
-            ?disabled=${bulkDeleteArmed || bulkDeleteBlocker !== undefined || this.draftSaving || this.draftCommitting}
-            @click=${() => { void this.deleteObjectEntries(bulkDeleteEntries); }}>
-            Delete visible unused
-          </button>
-          ${visibleUnusedObjectEntries.length > bulkDeleteEntries.length ? html`
-            <span class="metric-note">${visibleUnusedObjectEntries.length - bulkDeleteEntries.length}
-              visible unused ${visibleUnusedObjectEntries.length - bulkDeleteEntries.length === 1
-                ? 'object is' : 'objects are'} blocked by pending work.</span>
-          ` : nothing}
-          ${this.objectBulkMessage ? html`<span class="validation" role="status">${this.objectBulkMessage}</span>` : nothing}
-          ${bulkDeleteArmed ? this.renderDeletionReview(
-            bulkDeleteEntries,
-            () => {
-              this.objectBulkDeleteConfirmation = undefined;
-              this.objectBulkMessage = undefined;
-            },
-            () => void this.deleteObjectEntries(bulkDeleteEntries),
-            bulkDeleteBlocker !== undefined,
-          ) : nothing}
-        </div>
+        ${visibleUnusedObjectEntries.length || this.objectBulkMessage ? html`
+          <div class="policy-bulk-actions" role="group" aria-label="Object cleanup actions">
+            <strong>${bulkDeleteEntries.length.toLocaleString()} visible unused configuration ${
+              bulkDeleteEntries.length === 1 ? 'object' : 'objects'} deletable</strong>
+            <button class="secondary danger-button" type="button"
+              title=${bulkDeleteBlocker ?? 'Delete the objects when the draft is committed'}
+              ?disabled=${bulkDeleteArmed || bulkDeleteBlocker !== undefined || this.draftSaving || this.draftCommitting}
+              @click=${() => { void this.deleteObjectEntries(bulkDeleteEntries); }}>
+              Delete visible unused
+            </button>
+            ${visibleUnusedObjectEntries.length > bulkDeleteEntries.length ? html`
+              <span class="metric-note">${visibleUnusedObjectEntries.length - bulkDeleteEntries.length}
+                visible unused ${visibleUnusedObjectEntries.length - bulkDeleteEntries.length === 1
+                  ? 'object is' : 'objects are'} blocked by pending work.</span>
+            ` : nothing}
+            ${this.objectBulkMessage ? html`<span class="validation" role="status">${this.objectBulkMessage}</span>` : nothing}
+            ${bulkDeleteArmed ? this.renderDeletionReview(
+              bulkDeleteEntries,
+              () => {
+                this.objectBulkDeleteConfirmation = undefined;
+                this.objectBulkMessage = undefined;
+              },
+              () => void this.deleteObjectEntries(bulkDeleteEntries),
+              bulkDeleteBlocker !== undefined,
+            ) : nothing}
+          </div>
+        ` : nothing}
         ${visibleCount === 0 ? html`
           <div class="metrics-message" role="status">No configuration objects match the current filters.</div>
         ` : nothing}

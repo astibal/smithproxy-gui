@@ -6320,7 +6320,8 @@ test('clears local filters without leaving the selected category', async ({page}
   await click('Objects');
   await click('Address objects');
   await reset('Filter object list', 'Filter objects by usage', 'unused');
-  await expect(page.getByLabel('Filter objects by kind')).toHaveValue('address');
+  await expect(page.getByRole('group', {name: 'Configuration object categories'})
+    .getByRole('button', {name: /^Addresses \d+$/u})).toHaveAttribute('aria-pressed', 'true');
   await click('Monitoring');
   await click('Sessions');
   await reset('Filter observed sessions', 'Filter sessions by state', 'closed');
@@ -6810,7 +6811,8 @@ test('requires fresh object cleanup confirmation after the visible scope changes
   const cleanup = page.getByRole('group', {name: 'Object cleanup actions'});
   await cleanup.getByRole('button', {name: 'Delete visible unused'}).click();
   await expect(cleanup.getByRole('button', {name: 'Confirm delete 3'})).toBeVisible();
-  await page.getByRole('combobox', {name: 'Filter objects by kind'}).selectOption('address');
+  await page.getByRole('group', {name: 'Configuration object categories'})
+    .getByRole('button', {name: /^Addresses \d+$/u}).click();
 
   await expect(cleanup.getByText('1 visible unused configuration object deletable')).toBeVisible();
   await expect(cleanup.getByRole('button', {name: 'Delete visible unused'})).toBeVisible();
@@ -6852,13 +6854,8 @@ test('excludes profiles with redacted authentication references from object clea
   await page.goto('/');
   await page.getByRole('button', {name: 'Objects', exact: true}).click();
 
-  const cleanup = page.getByRole('group', {name: 'Object cleanup actions'});
-  await expect(cleanup.getByText('0 visible unused configuration objects deletable')).toBeVisible();
-  const remove = cleanup.getByRole('button', {name: 'Delete visible unused'});
-  await expect(remove).toBeDisabled();
-  await expect(remove).toHaveAttribute(
-    'title', 'No visible unused configuration object is available for deletion.',
-  );
+  await expect(page.getByRole('group', {name: 'Profiles and routing'})).toContainText('unused-detection');
+  await expect(page.getByRole('button', {name: 'Delete visible unused'})).toHaveCount(0);
   expect(state.structuralBatchMutationRequests).toEqual([]);
 });
 
@@ -6874,7 +6871,8 @@ test('filters real configuration objects by value, kind, and effective usage', a
   await expect(page.getByRole('group', {name: 'Address objects'})).toContainText('internet');
 
   await query.clear();
-  await page.getByRole('combobox', {name: 'Filter objects by kind'}).selectOption('profile');
+  await page.getByRole('group', {name: 'Configuration object categories'})
+    .getByRole('button', {name: /^Profiles \d+$/u}).click();
   const profiles = page.getByRole('group', {name: 'Profiles and routing'});
   await expect(profiles.getByRole('button', {name: /inspect tls inspection on · PFS on · alerts unusual/i}))
     .toBeVisible();
@@ -6890,13 +6888,15 @@ test('filters real configuration objects by value, kind, and effective usage', a
   await expect(profiles).toContainText('unused-detection');
   await expect(page.getByText('Showing 1 of 16', {exact: true})).toBeVisible();
 
-  await page.getByRole('combobox', {name: 'Filter objects by kind'}).selectOption('port');
+  await page.getByRole('group', {name: 'Configuration object categories'})
+    .getByRole('button', {name: /^Ports \d+$/u}).click();
   await expect(page.getByText('No configuration objects match the current filters.')).toBeVisible();
   await page.getByRole('combobox', {name: 'Filter objects by usage'}).selectOption('used');
   await expect(page.getByRole('group', {name: 'Port objects'})).toContainText('https');
 
   await page.getByRole('combobox', {name: 'Filter objects by usage'}).selectOption('all');
-  await page.getByRole('combobox', {name: 'Filter objects by kind'}).selectOption('security');
+  await page.getByRole('group', {name: 'Configuration object categories'})
+    .getByRole('button', {name: /^Trust and signatures \d+$/u}).click();
   await query.fill('http1');
   const trust = page.getByRole('group', {name: 'Trust and signatures'});
   await expect(trust.getByRole('button')).toHaveCount(1);
