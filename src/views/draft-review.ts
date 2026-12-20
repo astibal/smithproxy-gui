@@ -40,7 +40,23 @@ export function renderDraftValue(value: DraftScalar) {
   if (Array.isArray(value) && value.length && value.every(item => typeof item === 'object')) {
     return value.map(identityAssignment);
   }
-  return draftValueSummary(value);
+  const summary = draftValueSummary(value);
+  // A change can be entirely beyond the preview. Keep the complete value
+  // next to its own revision without opening an editor or changing the draft.
+  if (Array.isArray(value) && (value.length > 3 || summary.length > 160)) {
+    return html`<details class="draft-full-value">
+      <summary><span>${summary.length > 160 ? summary.slice(0, 157) + '…' : summary}</span>
+        <span>${value.length} ${value.length === 1 ? 'item' : 'items'}</span></summary>
+      <ol>${value.map(item => html`<li>${item}</li>`)}</ol>
+    </details>`;
+  }
+  if (typeof value === 'string' && value.length > 160) {
+    return html`<details class="draft-full-value">
+      <summary><span>${summary}</span><span>Full value</span></summary>
+      <pre>${value}</pre>
+    </details>`;
+  }
+  return summary;
 }
 
 // Keep the identifier alongside the name: policy names need not be unique.

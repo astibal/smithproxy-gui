@@ -4789,6 +4789,33 @@ test('blocks profile deletion for authentication identity references', async ({p
   await expectNoWcagViolations(page);
 });
 
+test('reveals values beyond draft previews without entering an editor', async ({page}) => {
+  const name = 'office-'.repeat(24) + 'east';
+  const state: MockState = {
+    smithproxy: 'ready', commitRequests: [],
+    initialDraftChanges: [
+      {path: 'policy.[0].dst', value: ['first', 'second', 'third', 'last-network']},
+      {path: 'policy.[0].name', value: name},
+    ],
+  };
+  await mockSystemApi(page, state, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Review draft · 2'}).click();
+  const table = page.getByRole('table', {name: 'Pending draft changes'});
+  const list = table.getByRole('list');
+  await expect(list).not.toBeVisible();
+  await table.locator('summary').filter({hasText: '4 items'}).press('Enter');
+  await expect(list.getByRole('listitem')).toHaveText(['first', 'second', 'third', 'last-network']);
+  await table.locator('summary').filter({hasText: 'office-'}).click();
+  await expect(table.getByText('Full value', {exact: true})).toBeVisible();
+  await expect(table.locator('summary').getByText(/office-/)).toBeHidden();
+  await expect(table.locator('pre')).toHaveText(name);
+  await page.setViewportSize({width: 320, height: 740});
+  expect(await table.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(state.commitRequests).toEqual([]);
+});
+
 test('compares identity profile assignments in draft review', async ({page}) => {
   await mockSystemApi(page, {
     smithproxy: 'ready',

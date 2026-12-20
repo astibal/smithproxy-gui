@@ -797,6 +797,12 @@ export const smithproxyAppStyles = css`
   .draft-transition { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 9px; align-items: center; }
   .draft-transition-value { min-width: 0; overflow-wrap: anywhere; }
   .draft-transition-value small { display: block; margin-bottom: 2px; color: var(--app-muted); font-size: 10px; text-transform: uppercase; }
+  .draft-transition:has(details[open]) { align-items: start; }
+  .draft-full-value[open] summary span:first-child,
+  .draft-full-value:not([open]) summary span:last-child { display: none; }
+  .draft-full-value summary { cursor: pointer; color: var(--app-focus); }
+  .draft-full-value :is(ol, pre) { margin: 6px 0 0; max-height: 14rem; overflow: auto; white-space: pre-wrap; }
+  .draft-full-value ol { padding-inline-start: 2em; }
   .draft-identity, .draft-identity strong { display: block; }
   .draft-identity + .draft-identity { margin-top: 8px; }
   .draft-transition-arrow { color: var(--app-muted); }

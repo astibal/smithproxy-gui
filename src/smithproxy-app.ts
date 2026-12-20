@@ -8828,18 +8828,18 @@ export class SmithproxyApp extends LitElement {
                   <span>${change.path}</span>
                   ${renderDraftDependencies(removalBlocker, revealRow)}
                 </div>
-                <span class="draft-value" role="cell">
-                  <span class="draft-transition">
-                    <span class="draft-transition-value">
+                <div class="draft-value" role="cell">
+                  <div class="draft-transition">
+                    <div class="draft-transition-value">
                       <small>Persistent</small>
                       ${this.persistentDraftValueSummary(change.path, persistentValues, target)}
-                    </span>
-                    <span class="draft-transition-arrow" aria-hidden="true">→</span>
-                    <span class="draft-transition-value">
+                    </div>
+                    <div class="draft-transition-arrow" aria-hidden="true">→</div>
+                    <div class="draft-transition-value">
                       <small>Pending</small>${renderDraftValue(change.value)}
-                    </span>
-                  </span>
-                </span>
+                    </div>
+                  </div>
+                </div>
                 <span class="draft-actions" role="cell">
                   ${target ? html`
                     <button class="secondary" type="button"
