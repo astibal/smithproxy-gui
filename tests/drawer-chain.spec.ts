@@ -9811,3 +9811,21 @@ test('filters neighborhood details independently of aggregate host counts', asyn
   await neighbors.getByRole('button', {name: 'Clear filter'}).click();
   await expect(neighbors).toContainText('workstation.example');
 });
+
+test('withholds neighborhood and TLS counters until the first successful sample', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.route('**/api/v1/network/neighbors/summary', route => route.fulfill({status: 503}));
+  await page.route('**/api/v1/tls/cache/summary', route => route.fulfill({status: 503}));
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Network', exact: true}).click();
+  const neighbors = page.getByRole('region', {name: 'Neighborhood activity'});
+  await expect(neighbors).toContainText('No successful');
+  await expect(neighbors).not.toContainText('0 known endpoints');
+  await expect(neighbors.getByRole('table')).toHaveCount(0);
+
+  await page.getByRole('button', {name: 'Monitoring', exact: true}).click();
+  await page.getByRole('button', {name: 'TLS cache', exact: true}).click();
+  const cache = page.getByRole('region', {name: 'TLS interception cache'});
+  await expect(cache).toContainText('No successful');
+  await expect(cache).not.toContainText('Cached certificates');
+});

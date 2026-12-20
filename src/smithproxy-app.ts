@@ -11268,6 +11268,9 @@ export class SmithproxyApp extends LitElement {
       );
     }
     const neighbors = this.neighbors;
+    if (neighbors.lastSuccessAtUnixMs === null) {
+      return this.renderMissingSample('Neighborhood activity', neighbors.state);
+    }
     const presentation = this.collectorPresentation(
       neighbors.state, neighbors.lastSuccessAtUnixMs, 30_000,
     );
@@ -11813,12 +11816,20 @@ export class SmithproxyApp extends LitElement {
   }
 
   /** Shows an honest capability boundary instead of rendering initialized counters as live zeroes. */
-  private renderUnavailableMonitoringSection(ariaLabel: string, title: string, detail: string) {
+  private renderMissingSample(title: string, state: string) {
+    const starting = state === 'starting';
+    const detail = starting ? 'Waiting for the first sample.' : 'No successful sample is available.';
+    return this.renderUnavailableMonitoringSection(title, title, detail, starting ? 'Starting' : 'Unavailable');
+  }
+
+  private renderUnavailableMonitoringSection(
+    ariaLabel: string, title: string, detail: string, status = 'Unavailable',
+  ) {
     return html`
       <section class="runtime-summary" aria-label=${ariaLabel}>
         <div class="runtime-heading">
           <div><h3>${title}</h3></div>
-          <span class="runtime-state warning">● Unavailable</span>
+          <span class="runtime-state warning">● ${status}</span>
         </div>
         <div class="metrics-message" role="status">${detail}</div>
       </section>
@@ -11970,6 +11981,9 @@ export class SmithproxyApp extends LitElement {
       );
     }
     const cache = this.tlsCache;
+    if (cache.lastSuccessAtUnixMs === null) {
+      return this.renderMissingSample('TLS interception cache', cache.state);
+    }
     const presentation = this.collectorPresentation(
       cache.state, cache.lastSuccessAtUnixMs, 5_000,
     );
