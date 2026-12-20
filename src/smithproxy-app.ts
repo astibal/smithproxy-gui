@@ -4855,6 +4855,16 @@ export class SmithproxyApp extends LitElement {
   }
 
   protected updated(changed: PropertyValues): void {
+    // These pages share a scroll container across tabs. Keep mounted forms and
+    // file selections intact, and leave the reader in place on data refreshes.
+    const systemTabChanged = this.activeSection === 'System' && changed.has('systemView');
+    const logTabChanged = this.activeSection === 'Logs' && changed.has('logsView');
+    const objectCategoryChanged = this.activeSection === 'Objects' &&
+      (changed.has('objectKindFilter') || changed.has('securityObjectFilter'));
+    if (systemTabChanged || logTabChanged || objectCategoryChanged) {
+      this.renderRoot.querySelector('.workspace .content')?.scrollTo({top: 0});
+    }
+
     // Menu and status links share this entry point. Limit automatic reads
     // to navigation and access changes so a failed read cannot trigger a loop.
     const enteredView = changed.has('activeSection') || changed.has('systemView') || changed.has('configReadAvailable');
@@ -12984,10 +12994,7 @@ export class SmithproxyApp extends LitElement {
   }
 
   private renderLogs() {
-    // Start each tab at its filters, but keep focus and scroll on same-tab updates.
-    return html`${keyed(this.logsView, html`
-      <div class="content dashboard logs-content" tabindex="0">${this.renderLogPanel()}</div>
-    `)}`;
+    return html`<div class="content dashboard logs-content" tabindex="0">${this.renderLogPanel()}</div>`;
   }
 
   private renderLogPanel() {

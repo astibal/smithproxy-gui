@@ -12606,3 +12606,37 @@ test('keeps the oldest operational event reachable on short screens', async ({pa
   await page.getByRole('button', {name: 'Management audit'}).click();
   await expect(logs.getByRole('heading', {name: 'Management audit'})).toBeInViewport();
 });
+
+test('opens system pages at the top after reading a long settings page', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 640});
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.goto('/');
+  const select = (name: string) => page.getByRole('button', {name, exact: true}).click();
+  await select('System');
+  await select('Administrators');
+  await expect(page.getByRole('heading', {name: 'Configured accounts'})).toBeVisible();
+  await select('System settings');
+  const panel = page.locator('.content:has(.system-grid)');
+  const title = panel.locator('.section-head h2').first();
+  await panel.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await expect(title).not.toBeInViewport();
+  await select('Administrators');
+  await expect(title).toBeInViewport();
+  await panel.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await select('System settings');
+  await expect(title).toBeInViewport();
+});
+
+test('reveals the object filters when switching to another long category', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 640});
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Objects', exact: true}).click();
+  const panel = page.locator('.content:has(.object-section)');
+  const search = page.getByRole('searchbox', {name: 'Filter object list'});
+  await panel.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await expect(search).not.toBeInViewport();
+  const categories = page.getByRole('group', {name: 'Object categories', exact: true});
+  await categories.getByRole('button', {name: 'Profiles and routing'}).click();
+  await expect(search).toBeInViewport();
+});
