@@ -8894,6 +8894,10 @@ test('shows and saves the complete typed system and capture configuration', asyn
   await apiAllowedClients.getByLabel('HTTP API allowed client 3', {exact: true}).fill('198.51.100.8');
   await apiAllowedClients.getByRole('button', {name: 'Remove HTTP API allowed client 3'}).click();
   await expect(apiAllowedClients.getByLabel('HTTP API allowed client 3', {exact: true})).toHaveCount(0);
+  await settingsEditor.getByLabel('Log file', {exact: true}).fill('/var/log/test-next.log');
+  await settingsEditor.getByLabel('Syslog server').fill('logs.example.test');
+  await settingsEditor.getByLabel('Certificates path').fill('/srv/certs-next');
+  await settingsEditor.getByLabel('Message assets').fill('/srv/messages-next');
   await settingsEditor.getByLabel('Webhook URL').fill('https://hooks.example.test/smithproxy');
   await settingsEditor.getByLabel('Sift payload limit per direction').fill('524288');
   await settingsEditor.getByLabel('Synchronous webhook delivery').selectOption('true');
@@ -8938,6 +8942,13 @@ test('shows and saves the complete typed system and capture configuration', asyn
   await expect(pendingSystemValues).toContainText(
     'Running configuration remains unchanged until you commit the draft.',
   );
+  await expect(certificateCard).toContainText('/srv/certs-next');
+  await expect(certificateCard).toContainText('/private/ca-bundle.pem');
+  await expect(certificateCard).not.toContainText('new-private-password');
+  const summaries = page.locator('.system-grid[data-view="settings"]');
+  for (const text of ['/var/log/test-next.log', 'logs.example.test', 'private-admins', '/srv/messages-next']) {
+    await expect(summaries.getByText(text, {exact: true})).toBeVisible();
+  }
   await expect(trafficCard).toContainText('Policy failureFail open');
   await expect(trafficCard).toContainText('Local destinationsAllowed');
   await expect(trafficCard).toContainText('HTTP CONNECTAuthentication required');
@@ -8962,11 +8973,18 @@ test('shows and saves the complete typed system and capture configuration', asyn
     has: page.getByRole('heading', {name: 'Management access'}),
   });
   await expect(apiPosture).toContainText('EndpointPort 55580');
+  await expect(apiPosture).toContainText('Bind address192.0.2.77');
+  await expect(apiPosture).toContainText('Bind interfaceprivate-api0');
+  await expect(apiPosture).toContainText('API keys2 configured');
+  await expect(apiPosture).not.toContainText('overlap-api-key');
   await page.getByRole('button', {name: 'Integrations', exact: true}).click();
   const webhookPosture = page.getByRole('article').filter({
     has: page.getByRole('heading', {name: 'Webhook posture'}),
   });
-  await expect(webhookPosture).toContainText('Sift endpoint');
+  for (const value of [
+    'https://hooks.example.test/smithproxy', 'http://private-sift.test/webhook',
+    'private-tenant', 'private-instance', 'private-host', 'private-webhook0',
+  ]) await expect(webhookPosture.getByText(value, {exact: true})).toBeVisible();
   await page.getByRole('button', {name: 'Captures', exact: true}).click();
   const captureCard = page.getByRole('article').filter({
     has: page.getByRole('heading', {name: 'Capture settings'}),

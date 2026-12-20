@@ -12551,6 +12551,12 @@ export class SmithproxyApp extends LitElement {
       this.presentedListValue(`settings.${path}`, fallback, 'string');
     const debugSetting = <T extends ConfigScalar>(path: string, fallback: T): T =>
       this.presentedValue(`debug.${path}`, fallback);
+    // Summaries only need presence and counts. Keep credential values out of the card markup.
+    const pendingKeys = this.pendingDraftValue('settings.http_api.keys');
+    const configured = (path: string, fallback: boolean) => {
+      const pending = this.pendingDraftValue(path);
+      return typeof pending === 'string' ? pending.length > 0 : fallback;
+    };
     const captureSetting = <T extends ConfigScalar>(path: string, fallback: T): T =>
       this.presentedValue(`captures.${path}`, fallback);
     const gateway = this.gatewayStatus();
@@ -12856,6 +12862,11 @@ export class SmithproxyApp extends LitElement {
             settings,
             setting,
             settingStrings,
+            apiKeyCount: Array.isArray(pendingKeys) ? pendingKeys.length : settings.httpApi.keyCount,
+            certificatePasswordConfigured: configured(
+              'settings.certs_ca_key_password', settings.auxiliary.certificatePasswordConfigured,
+            ),
+            webRatingKeyConfigured: configured('settings.web_rating.wot_key', settings.auxiliary.webRatingKeyConfigured),
             pendingBadge: this.renderPendingBadge('settings', 'settings'),
             openSection: (section, anchor) => this.openSystemDrawer('settings', anchor, section),
           }) : nothing}

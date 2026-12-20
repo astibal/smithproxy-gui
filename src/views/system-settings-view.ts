@@ -6,6 +6,9 @@ interface SystemSettingsViewModel {
   settings: SystemSettings;
   setting: <T extends ConfigScalar>(path: string, fallback: T) => T;
   settingStrings: (path: string, fallback: ReadonlyArray<string>) => ReadonlyArray<string>;
+  apiKeyCount: number;
+  certificatePasswordConfigured: boolean;
+  webRatingKeyConfigured: boolean;
   pendingBadge: unknown;
   openSection: (section: SettingsGroup, anchor: HTMLElement) => void;
 }
@@ -16,6 +19,7 @@ interface SystemSettingsViewModel {
  */
 export function renderSystemSettingsView(model: SystemSettingsViewModel): TemplateResult {
   const {settings, setting, settingStrings, pendingBadge, openSection} = model;
+  const syslogServer = setting('syslog_server', settings.logging.syslogServer);
   const workers = (value: number) => value === -1 ? 'Disabled' : String(value);
   const proxyRow = (name: string, enabled: boolean, requiresAuth: boolean) => {
     const anonymous = enabled && !requiresAuth;
@@ -70,13 +74,13 @@ export function renderSystemSettingsView(model: SystemSettingsViewModel): Templa
       </dl>
     </article>
     <article class="domain-card" data-system-section="settings">
-      <header><div><h3>Logging and payloads</h3><p>Active output destinations and retention</p></div>
+      <header><div><h3>Logging and payloads</h3><p>Output destinations and log level</p></div>
         <button class="secondary" type="button" @click=${open('logging')}>Open logging settings</button>
       </header>
       <dl>
         <dt>Log level / console</dt><dd>${setting('log_level', settings.logging.level)} / ${setting('log_console', settings.logging.console) ? 'On' : 'Off'}</dd>
-        <dt>Log file</dt><dd><code>${settings.logging.file || 'Not configured'}</code></dd>
-        <dt>Syslog</dt><dd>${settings.logging.syslogServer ? html`<code>${settings.logging.syslogServer}</code> · IPv${setting('syslog_family', settings.logging.syslogFamily)}` : 'Not configured'}</dd>
+        <dt>Log file</dt><dd><code>${setting('log_file', settings.logging.file) || 'Not configured'}</code></dd>
+        <dt>Syslog</dt><dd>${syslogServer ? html`<code>${syslogServer}</code> · IPv${setting('syslog_family', settings.logging.syslogFamily)}` : 'Not configured'}</dd>
       </dl>
     </article>
     <article class="domain-card" data-system-section="settings">
@@ -88,7 +92,7 @@ export function renderSystemSettingsView(model: SystemSettingsViewModel): Templa
           ? html`<code>${setting('cli.ssh.address', settings.auxiliary.cliSshAddress)}:${setting('cli.ssh.port', settings.auxiliary.cliSshPort)}</code>`
           : 'Disabled'}</dd>
         <dt>SSH bind interface</dt><dd><code>${setting('cli.ssh.bind_interface', settings.auxiliary.cliSshBindInterface) || 'Not configured'}</code></dd>
-        <dt>Administration group</dt><dd><code>${settings.auxiliary.adminGroup || 'Not configured'}</code></dd>
+        <dt>Administration group</dt><dd><code>${setting('admin.group', settings.auxiliary.adminGroup) || 'Not configured'}</code></dd>
       </dl>
     </article>
     <article class="domain-card" data-system-section="settings">
@@ -106,9 +110,9 @@ export function renderSystemSettingsView(model: SystemSettingsViewModel): Templa
         <button class="secondary" type="button" @click=${open('certificates')}>Open certificate settings</button>
       </header>
       <dl>
-        <dt>Certificates</dt><dd><code>${settings.auxiliary.certificatesPath || 'Not configured'}</code></dd>
-        <dt>CA bundle file</dt><dd><code>${settings.auxiliary.caBundleFile || 'Not configured'}</code></dd>
-        <dt>CA password</dt><dd>${settings.auxiliary.certificatePasswordConfigured ? 'Configured' : 'Not configured'}</dd>
+        <dt>Certificates</dt><dd><code>${setting('certs_path', settings.auxiliary.certificatesPath) || 'Not configured'}</code></dd>
+        <dt>CA bundle file</dt><dd><code>${setting('ca_bundle_file', settings.auxiliary.caBundleFile) || 'Not configured'}</code></dd>
+        <dt>CA password</dt><dd>${model.certificatePasswordConfigured ? 'Configured' : 'Not configured'}</dd>
       </dl>
     </article>
     <article class="domain-card" data-system-section="settings">
@@ -116,8 +120,8 @@ export function renderSystemSettingsView(model: SystemSettingsViewModel): Templa
         <button class="secondary" type="button" @click=${open('assets')}>Open resource settings</button>
       </header>
       <dl>
-        <dt>Message assets</dt><dd><code>${settings.auxiliary.messagesDirectory || 'Not configured'}</code></dd>
-        <dt>Web rating key</dt><dd>${settings.auxiliary.webRatingKeyConfigured ? 'Configured' : 'Not configured'}</dd>
+        <dt>Message assets</dt><dd><code>${setting('messages_dir', settings.auxiliary.messagesDirectory) || 'Not configured'}</code></dd>
+        <dt>Web rating key</dt><dd>${model.webRatingKeyConfigured ? 'Configured' : 'Not configured'}</dd>
       </dl>
     </article>
     <article class="domain-card" data-system-section="administrators">
@@ -126,12 +130,12 @@ export function renderSystemSettingsView(model: SystemSettingsViewModel): Templa
       </header>
       <dl>
         <dt>Admission</dt><dd>${setting('accept_api', settings.acceptApi) ? 'Enabled' : 'Disabled'}</dd>
-        <dt>API keys</dt><dd>${settings.httpApi.keyCount} configured</dd>
+        <dt>API keys</dt><dd>${model.apiKeyCount} configured</dd>
         <dt>Allowed IPs</dt><dd>${settingStrings('http_api.allowed_ips', settings.httpApi.allowedIps).join(', ') || 'None'}</dd>
         <dt>Endpoint</dt><dd>Port ${setting('http_api.port', settings.httpApi.port)}</dd>
         <dt>Loopback only</dt><dd>${setting('http_api.loopback_only', settings.httpApi.loopbackOnly) ? 'Yes' : 'No'}</dd>
-        <dt>Bind address</dt><dd><code>${settings.httpApi.bindAddress || 'Default'}</code></dd>
-        <dt>Bind interface</dt><dd><code>${settings.httpApi.bindInterface || 'Default'}</code></dd>
+        <dt>Bind address</dt><dd><code>${setting('http_api.bind_address', settings.httpApi.bindAddress) || 'Default'}</code></dd>
+        <dt>Bind interface</dt><dd><code>${setting('http_api.bind_interface', settings.httpApi.bindInterface) || 'Default'}</code></dd>
         <dt>API header access</dt><dd>${setting('http_api.allow_api_header', settings.httpApi.allowApiHeader) ? 'Allowed' : 'Blocked'}</dd>
         <dt>PAM login</dt><dd>${setting('http_api.pam_login', settings.httpApi.pamLogin) ? 'Enabled' : 'Disabled'}</dd>
       </dl>
@@ -142,13 +146,14 @@ export function renderSystemSettingsView(model: SystemSettingsViewModel): Templa
       </header>
       <dl>
         <dt>Webhook</dt><dd>${setting('webhook.enabled', settings.webhook.enabled) ? 'Enabled' : 'Disabled'}</dd>
-        <dt>URL</dt><dd><code>${settings.webhook.url || 'Not configured'}</code></dd>
+        <dt>URL</dt><dd><code>${setting('webhook.url', settings.webhook.url) || 'Not configured'}</code></dd>
+        <dt>Bind interface</dt><dd><code>${setting('webhook.bind_interface', settings.webhook.bindInterface) || 'Default'}</code></dd>
         <dt>TLS verification</dt><dd>${setting('webhook.tls_verify', settings.webhook.tlsVerify) ? 'Required' : 'Disabled'}</dd>
         <dt>Delivery mode</dt><dd>${setting('webhook.synchronous_mode', settings.webhook.synchronousMode) ? 'Synchronous' : 'Asynchronous'}</dd>
         <dt>Sift</dt><dd>${setting('webhook.sift', settings.webhook.siftEnabled) ? 'Enabled' : 'Disabled'}</dd>
-        <dt>Sift endpoint</dt><dd><code>${settings.webhook.siftUrl || 'Not configured'}</code></dd>
-        <dt>Sift tenant / instance</dt><dd><code>${settings.webhook.siftTenant || 'Not configured'}</code> / <code>${settings.webhook.siftInstance || 'Not configured'}</code></dd>
-        <dt>Host identity</dt><dd><code>${settings.webhook.hostId || 'Not configured'}</code></dd>
+        <dt>Sift endpoint</dt><dd><code>${setting('webhook.sift_url', settings.webhook.siftUrl) || 'Not configured'}</code></dd>
+        <dt>Sift tenant / instance</dt><dd><code>${setting('webhook.sift_tenant_id', settings.webhook.siftTenant) || 'Not configured'}</code> / <code>${setting('webhook.sift_instance_id', settings.webhook.siftInstance) || 'Not configured'}</code></dd>
+        <dt>Host identity</dt><dd><code>${setting('webhook.hostid', settings.webhook.hostId) || 'Not configured'}</code></dd>
       </dl>
     </article>
   `;
