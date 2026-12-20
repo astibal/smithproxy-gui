@@ -9985,3 +9985,39 @@ test('distinguishes the signed-in identity from an empty administrator list', as
   await accounts.getByRole('button', {name: 'Add administrator'}).click();
   await expect(accounts.getByLabel('Administrator name')).toHaveValue('');
 });
+
+test('distinguishes unavailable logs from an empty recent history', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready', disabledMonitoringFeatures: ['events', 'audit']});
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Logs', exact: true}).click();
+  const logs = page.locator('.logs-content');
+  await expect(logs).toContainText('Operational events are not available for this management session.');
+  await expect(logs.getByRole('searchbox')).toHaveCount(0);
+  await page.getByRole('button', {name: 'Management audit'}).click();
+  await expect(logs).toContainText('Management audit is not available for this management session.');
+  await expect(logs).not.toContainText('No management mutation');
+  await expect(logs.getByRole('searchbox')).toHaveCount(0);
+});
+
+test('reports an audit read failure separately from an empty result', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'});
+  const endpoint = '**/api/v1/audit/recent';
+  await page.route(endpoint, route => route.fulfill({status: 503}));
+  await page.goto('/');
+  const openAudit = async () => {
+    await page.getByRole('button', {name: 'Logs', exact: true}).click();
+    await page.getByRole('button', {name: 'Management audit'}).click();
+  };
+  await openAudit();
+  const logs = page.locator('.logs-content');
+  await expect(logs).toContainText('Unavailable');
+  await expect(logs).not.toContainText('No management mutation');
+  await expect(logs.getByRole('searchbox')).toHaveCount(0);
+  await page.route(endpoint, route => route.fulfill({json: {
+    source: 'gui-core', actor_available: false, entries: [],
+  }}));
+  await page.reload();
+  await openAudit();
+  await expect(logs).toContainText('No recent audit records.');
+  await expect(logs).not.toContainText('Unavailable');
+});

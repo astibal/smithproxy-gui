@@ -12885,12 +12885,14 @@ export class SmithproxyApp extends LitElement {
   }
 
   private renderLogs() {
+    const eventsError = this.eventsAvailable
+      ? this.eventsError : 'Operational events are not available for this management session.';
+    const events = this.operationalEvents === initialEvents ? undefined : this.operationalEvents;
+    const audit = this.managementAudit === initialAudit ? undefined : this.managementAudit;
     return html`<div class="content dashboard logs-content" tabindex="0">
       ${this.logsView === 'events'
-        ? renderEvents(this.operationalEvents, this.eventsError, this.eventFilters,
-          filters => { this.eventFilters = filters; })
-        : renderAudit(this.managementAudit, this.auditError, this.auditFilters,
-          filters => { this.auditFilters = filters; })}
+        ? renderEvents(events, eventsError, this.eventFilters, filters => { this.eventFilters = filters; })
+        : renderAudit(audit, this.auditError, this.auditFilters, filters => { this.auditFilters = filters; })}
     </div>`;
   }
 

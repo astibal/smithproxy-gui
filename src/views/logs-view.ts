@@ -25,11 +25,24 @@ function searchField(label: string, value: string, update: (value: string) => vo
   </label>`;
 }
 
+function emptyHistory(title: string, error: string | undefined, emptyMessage: string | undefined) {
+  return html`
+    <div class="section-head">
+      <h2>${title}</h2>
+      ${error ? html`<span class="runtime-state danger">Unavailable</span>` : nothing}
+    </div>
+    <div class="metrics-message" role="status">${error ?? emptyMessage ?? 'Loading recent history…'}</div>
+  `;
+}
+
 // Search only the fields already available to the operator in this snapshot.
 export function renderEvents(
-  snapshot: EventSnapshot, error: string | undefined,
+  snapshot: EventSnapshot | undefined, error: string | undefined,
   filters: EventFilters, update: (filters: EventFilters) => void,
 ) {
+  if (!snapshot?.events.length) {
+    return emptyHistory('Operational events', error, snapshot ? 'No recent operational events.' : undefined);
+  }
   const allEvents = [...snapshot.events].reverse();
   const query = filters.query.trim().toLowerCase();
   const events = allEvents.filter(event => {
@@ -68,11 +81,9 @@ export function renderEvents(
           @click=${() => { update({...filters, category}); }}>${label}</button>
       `)}
     </div>
-    ${error ? html`<div class="metrics-message">${error}</div>` : nothing}
+    ${error ? html`<div class="metrics-message" role="status">${error} Showing the last available records.</div>` : nothing}
     ${events.length === 0 ? html`
-      <div class="metrics-message">${allEvents.length
-        ? 'No events match the current filters.'
-        : 'No operational events have been observed yet.'}</div>
+      <div class="metrics-message">No events match the current filters.</div>
     ` : html`
       <div class="event-list" role="list" aria-label="Operational events">
         ${repeat(events, event => event.id, event => html`
@@ -100,9 +111,12 @@ export function renderEvents(
 }
 
 export function renderAudit(
-  snapshot: AuditSnapshot, error: string | undefined,
+  snapshot: AuditSnapshot | undefined, error: string | undefined,
   filters: AuditFilters, update: (filters: AuditFilters) => void,
 ) {
+  if (!snapshot?.entries.length) {
+    return emptyHistory('Management audit', error, snapshot ? 'No recent audit records.' : undefined);
+  }
   const auditOperationLabel = (operation: AuditEntry['operation']): string => ({
     'config.draft.upsert': 'Draft change recorded',
     'config.draft.clear': 'Draft discarded',
@@ -151,11 +165,9 @@ export function renderAudit(
           Clear filters
         </button>` : nothing}
     </div>
-    ${error ? html`<div class="metrics-message">${error}</div>` : nothing}
+    ${error ? html`<div class="metrics-message" role="status">${error} Showing the last available records.</div>` : nothing}
     ${auditEntries.length === 0 ? html`
-      <div class="metrics-message">${snapshot.entries.length
-        ? 'No audit records match the current filters.'
-        : 'No management mutation has been observed since the management service started.'}</div>
+      <div class="metrics-message">No audit records match the current filters.</div>
     ` : html`
       <div class="event-list" role="list" aria-label="Management audit">
         ${repeat(auditEntries, entry => entry.id, entry => {
