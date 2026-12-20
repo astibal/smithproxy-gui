@@ -120,6 +120,7 @@ type MockState = {
   interfaceSnapshotValid?: boolean;
   interfaceRolesValid?: boolean;
   secondInterfaceRole?: boolean;
+  secondBypassRule?: boolean;
   interfaceSynchronizationErrors?: number;
   now?: number;
   collectorLastSuccessAgeMs?: number;
@@ -1130,7 +1131,9 @@ async function mockSystemApi(
         redirect_tcp_port: 51080, redirect_tls_port: 51443,
         redirect_dns_port: 51053, redirect_exempt_uids: [0], redirect_exempt_lan: false,
         bypass: [{id: 'network-bypass-0', source: '10.0.0.0/8',
-          destination: '192.0.2.10', port: 443}],
+          destination: '192.0.2.10', port: 443},
+          ...(state.secondBypassRule ? [{id: 'network-bypass-1', source: '10.1.0.0/16',
+            destination: '192.0.2.20', port: 80}] : [])],
         manage_routing: true, manage_sysctls: true, routing_table: 100,
         routing_priority: 10000, forwarding: true, nonlocal_bind: true,
         tcp_low_latency: true, tcp_syn_retries: 3, mark: 1, mask: 255,
@@ -9684,6 +9687,32 @@ test('shows pending numeric Networkd lists when the persistent lists are empty',
   await expect(dtlsPorts.getByRole('textbox')).toHaveValue('4444');
   await expect(dtlsPorts.getByRole('textbox')).toHaveAttribute('readonly', '');
   await expect(dtlsPorts.getByText('None configured')).toHaveCount(0);
+});
+
+test('preserves Networkd rule edits across reordering and removal of another rule', async ({page}) => {
+  const state: MockState = {
+    smithproxy: 'ready', commitReady: true, draftMutationBatches: [], secondBypassRule: true,
+    structuralCollections: ['networking.bypass'], structuralMutationRequests: [],
+  };
+  await mockSystemApi(page, state, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Network', exact: true}).click();
+  await page.getByRole('button', {name: 'Interception', exact: true}).click();
+  await page.getByRole('button', {name: 'Edit interception'}).click();
+  const editor = page.getByRole('dialog', {name: 'Edit Network interception'});
+  const ports = editor.getByLabel('Destination port', {exact: true});
+  await ports.last().fill('8080');
+  await editor.getByRole('button', {name: 'Move bypass rule up'}).last().click();
+  await expect(ports.first()).toHaveAttribute('id', 'networking-bypass-1-port');
+  await expect(ports.first()).toHaveValue('8080');
+  await editor.getByRole('button', {name: 'Delete', exact: true}).last().click();
+  await editor.getByRole('button', {name: 'Confirm delete', exact: true}).click();
+  await expect(ports).toHaveCount(1);
+  await expect(ports.first()).toHaveValue('8080');
+  await editor.getByRole('button', {name: 'Save to draft'}).click();
+  await expect.poll(() => state.draftMutationBatches).toEqual([[
+    {path: 'networking.bypass.[1].port', value: 8080},
+  ]]);
 });
 
 test('keeps scalar Networkd edits independent from a pending bypass deletion', async ({page}) => {

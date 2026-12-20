@@ -8397,10 +8397,9 @@ export class SmithproxyApp extends LitElement {
         operation.collection === 'networking.bypass' &&
         (operation.op === 'create' || operation.op === 'move'),
     );
-    const liveRules = (this.snapshot?.networking?.bypass ?? []).filter(
-      rule => !deletedIds.has(rule.id),
-    );
-    return this.draftOrderedRows(liveRules, operations);
+    // Keep each live configuration index stable even when an earlier rule disappears.
+    const liveRules = this.snapshot?.networking?.bypass ?? [];
+    return this.draftOrderedRows(liveRules, operations).filter(row => !deletedIds.has(row.id));
   }
 
   /** Stages a new ordered Networkd bypass rule. */
@@ -11282,8 +11281,7 @@ export class SmithproxyApp extends LitElement {
           <table class="listener-table" aria-label="Effective interception bypass rules">
             <thead><tr><th>Source</th><th>Destination</th><th>Port</th></tr></thead>
             <tbody>${bypassRows.map(row => {
-              const liveIndex = row.kind === 'live'
-                ? networking.bypass.findIndex(rule => rule.id === row.item.id) : -1;
+              const liveIndex = row.kind === 'live' ? row.configIndex : -1;
               const source = row.kind === 'create' ? String(row.operation.fields['source'] ?? '')
                 : scalar(`bypass.[${liveIndex}].source`, row.item.source);
               const destination = row.kind === 'create'
@@ -14778,6 +14776,7 @@ export class SmithproxyApp extends LitElement {
   private renderNetworkingEditor() {
     const networking = this.snapshot?.networking;
     if (!networking) return html`<div class="metrics-message">Network interception is not configured.</div>`;
+    const bypassRows = this.networkingBypassRows();
     const scalar = <T extends ConfigScalar>(path: string, fallback: T): T =>
       this.persistentValue(`networking.${path}`, fallback);
     const list = <T extends string | number>(
@@ -14899,8 +14898,8 @@ export class SmithproxyApp extends LitElement {
       </fieldset>
       <fieldset class="editor-group"><legend>Ordered bypass rules</legend>
         <p>Traffic matching the source, destination, and concrete destination port bypasses interception.</p>
-        ${this.networkingBypassRows().length > 0 ? this.networkingBypassRows().map((row, rowIndex) => {
-          const liveIndex = row.kind === 'live' ? networking.bypass.findIndex(rule => rule.id === row.item.id) : -1;
+        ${bypassRows.length > 0 ? repeat(bypassRows, row => row.id, (row, rowIndex) => {
+          const liveIndex = row.kind === 'live' ? row.configIndex : -1;
           const rule = row.kind === 'live' ? row.item : {
             id: row.id, source: String(row.operation.fields['source'] ?? ''),
             destination: String(row.operation.fields['destination'] ?? ''),
@@ -14908,14 +14907,15 @@ export class SmithproxyApp extends LitElement {
           };
           const base = `bypass.[${liveIndex}]`;
           const pending = row.kind === 'create';
+          const fieldId = pending ? `pending-bypass-${rowIndex}` : `networking-bypass-${liveIndex}`;
           return html`<div class="form-grid section">
-            <label>Source</label><input id=${pending ? nothing : `networking-bypass-${liveIndex}-source`}
+            <label for="${fieldId}-source">Source</label><input id="${fieldId}-source"
               maxlength="128" .value=${pending ? rule.source : scalar(`${base}.source`, rule.source)}
               .readOnly=${pending} />
-            <label>Destination</label><input id=${pending ? nothing : `networking-bypass-${liveIndex}-destination`}
+            <label for="${fieldId}-destination">Destination</label><input id="${fieldId}-destination"
               maxlength="128" .value=${pending ? rule.destination : scalar(`${base}.destination`, rule.destination)}
               .readOnly=${pending} />
-            <label>Destination port</label><input id=${pending ? nothing : `networking-bypass-${liveIndex}-port`}
+            <label for="${fieldId}-port">Destination port</label><input id="${fieldId}-port"
               type="number" min="1" max="65535" step="1"
               .value=${String(pending ? rule.port : scalar(`${base}.port`, rule.port))} .readOnly=${pending} />
             <span></span><span class="inline-actions">
@@ -14923,7 +14923,7 @@ export class SmithproxyApp extends LitElement {
                 ?disabled=${rowIndex === 0 || this.draftSaving}
                 @click=${() => this.moveNetworkingBypass(row.id, -1)}>↑</button>
               <button class="secondary" type="button" aria-label="Move bypass rule down"
-                ?disabled=${rowIndex === this.networkingBypassRows().length - 1 || this.draftSaving}
+                ?disabled=${rowIndex === bypassRows.length - 1 || this.draftSaving}
                 @click=${() => this.moveNetworkingBypass(row.id, 1)}>↓</button>
               <button class=${this.structuralDeleteArmedKey === `networking.bypass:${row.id}`
                   ? 'danger' : 'secondary danger-button'} type="button"
