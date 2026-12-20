@@ -7908,8 +7908,13 @@ test('combines operational severity with search and category counts', async ({pa
   await click('Operational events');
   await expect(severity).toHaveValue('attention');
   await expect(search).toHaveValue('refresh');
-  await page.setViewportSize({width: 360, height: 740});
-  await expect.poll(() => logs.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const code = logs.getByText('config-refresh.failed', {exact: true});
+  for (const width of [1280, 900, 768, 640, 360]) {
+    await page.setViewportSize({width, height: 740});
+    await expect.poll(() => logs.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expect(code).toBeInViewport({ratio: 1});
+    await expect.poll(() => code.evaluate(el => el.getClientRects().length)).toBe(1);
+  }
   await severity.selectOption('error');
   await expect(logs).toContainText('No events match');
   await expect(logs).toContainText('Background work · 0');

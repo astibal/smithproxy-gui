@@ -476,8 +476,8 @@ export const smithproxyAppStyles = css`
   .origin-kind { color: var(--app-muted); font-size: 10px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
   .origin-value, .origin-id { overflow-wrap: anywhere; color: var(--app-text); }
   .origin-id { font-size: 12px; }
-  .event-list { display: grid; overflow: hidden; border: 1px solid var(--app-border); border-radius: 4px; background: var(--app-surface); }
-  .event-row { display: grid; grid-template-columns: 150px 78px minmax(180px, 1fr) 140px; gap: 14px; align-items: center; padding: 12px 14px; border-bottom: 1px solid var(--app-border); }
+  .event-list { container-type: inline-size; display: grid; overflow: hidden; border: 1px solid var(--app-border); border-radius: 4px; background: var(--app-surface); }
+  .event-row { display: grid; grid-template-columns: 150px 78px minmax(180px, 1fr) 254px; gap: 14px; align-items: center; padding: 12px 14px; border-bottom: 1px solid var(--app-border); }
   .event-row:last-child { border-bottom: 0; }
   .event-time, .event-source { color: var(--app-muted); font-size: 12px; }
   .event-context { min-width: 0; text-align: right; }
@@ -507,6 +507,16 @@ export const smithproxyAppStyles = css`
   .audit-details dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 10px; margin: 8px 0 0; }
   .audit-details dt, .audit-details dd { margin: 0; }
   .audit-details code { overflow-wrap: anywhere; color: var(--app-muted); }
+  @container (max-width: 760px) {
+    .event-row { grid-template-columns: minmax(110px, 1fr) 72px; }
+    .event-row > strong { grid-column: 1 / -1; }
+    .event-context { grid-column: 1 / -1; text-align: left; }
+    .event-context .audit-details summary { margin-left: 0; }
+  }
+  @container (max-width: 520px) {
+    .audit-row { grid-template-columns: minmax(110px, 1fr) 82px; }
+    .audit-operation { grid-column: 1 / -1; }
+  }
   .alert-list { display: grid; margin-top: 14px; border: 1px solid var(--app-border); background: var(--app-surface); }
   .alert-row { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 12px 14px; border-left: 3px solid var(--app-warning); border-bottom: 1px solid var(--app-border); }
   .alert-row:last-child { border-bottom: 0; }
@@ -979,16 +989,10 @@ export const smithproxyAppStyles = css`
     .statusbar .spacer { display: none; }
     .status-secondary { display: inline-flex; }
     .metric-grid { grid-template-columns: 1fr; }
-    .event-row { grid-template-columns: minmax(110px, 1fr) 72px; }
-    .event-row > strong { grid-column: 1 / -1; }
-    .event-context { grid-column: 1 / -1; text-align: left; }
-    .event-context .audit-details summary { margin-left: 0; }
     .incident-row { grid-template-columns: minmax(100px, .7fr) minmax(140px, 1fr); }
     .incident-duration, .incident-time { display: none; }
     .alert-row { grid-template-columns: 72px minmax(0, 1fr); }
     .alert-action { grid-column: 2; justify-self: start; }
-    .audit-row { grid-template-columns: minmax(110px, 1fr) 82px; }
-    .audit-operation { grid-column: 1 / -1; }
     .job-row { grid-template-columns: 1fr; gap: 7px; }
     .preflight-heading { align-items: stretch; flex-direction: column; }
     .preflight-actions { justify-content: stretch; }
