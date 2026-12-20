@@ -24,8 +24,9 @@ export interface AdministratorViewModel {
   cancelAction(): void;
   authenticated: boolean;
   currentAdministrator: string | null | undefined;
-  updateEditor(editor: AdministratorEditor | undefined): void;
-  updateKeysEditor(editor: AdministratorKeysEditor | undefined): void;
+  updateEditor(editor: AdministratorEditor): void;
+  cancelEditor(action: string): void;
+  updateKeysEditor(editor: AdministratorKeysEditor): void;
   beginEditor(mode: AdministratorEditor['mode'], name?: string): void;
   beginKeysEditor(administrator: AdministratorRecord): void;
   saveEditor(): void;
@@ -124,7 +125,7 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
             ${editor.mode === 'create' ? 'Create administrator' : 'Change password'}
           </button>
           <button class="secondary" type="button" ?disabled=${model.busy}
-            @click=${() => model.updateEditor(undefined)}>Cancel</button>
+            @click=${() => model.cancelEditor(editor.mode === 'create' ? 'create' : `password:${editor.name}`)}>Cancel</button>
         </div>
       </form>
     ` : keysEditor ? html`
@@ -152,7 +153,7 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
         <div class="archive-actions">
           <button class="primary" type="submit" ?disabled=${model.busy}>Save SSH keys</button>
           <button class="secondary" type="button" ?disabled=${model.busy}
-            @click=${() => model.updateKeysEditor(undefined)}>Cancel</button>
+            @click=${() => model.cancelEditor(`keys:${keysEditor.name}`)}>Cancel</button>
         </div>
       </form>
     ` : html`
@@ -187,12 +188,14 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
             </span>
             <span class="administrator-actions" role="group" aria-label=${`Actions for ${administrator.name}`}>
               <button class="secondary" type="button"
+                data-admin-editor=${`password:${administrator.name}`}
                 aria-label=${`Change password for ${administrator.name}`}
                 ?disabled=${model.busy}
                 @click=${() => model.beginEditor('password', administrator.name)}>
                 Change password
               </button>
               <button class="secondary" type="button"
+                data-admin-editor=${`keys:${administrator.name}`}
                 aria-label=${`Edit SSH keys for ${administrator.name}`}
                 ?disabled=${model.busy}
                 @click=${() => model.beginKeysEditor(administrator)}>
@@ -248,7 +251,7 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
       <div class="archive-actions">
         <button class="primary" type="button"
           ?disabled=${model.busy || !inventory || !model.authenticated}
-          @click=${() => model.beginEditor('create')}>Add administrator</button>
+          data-admin-editor="create" @click=${() => model.beginEditor('create')}>Add administrator</button>
         <button class="secondary" type="button"
           ?disabled=${model.busy || !model.authenticated}
           @click=${() => model.refresh()}>Refresh</button>

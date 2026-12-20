@@ -8276,9 +8276,21 @@ test('manages Core-owned administrators independently from GUI service settings'
   }
   await expect(card.getByRole('button', {name: 'Add administrator'})).toBeVisible();
   await card.getByRole('button', {name: 'Add administrator'}).click();
+  await expect(card.getByLabel('Administrator name')).toBeFocused();
   await expect(card.getByText(/Use 1 to 64 letters, digits/)).toBeVisible();
   await expect(card.getByText(/Passwords require 14 to 1024 characters/)).toBeVisible();
   await card.getByRole('button', {name: 'Cancel'}).click();
+  await expect(card.getByRole('button', {name: 'Add administrator'})).toBeFocused();
+  for (const [action, field] of [
+    ['Change password for operations-admin', 'New password'],
+    ['Edit SSH keys for operations-admin', 'SSH authorized keys'],
+  ]) {
+    const opener = actions.getByRole('button', {name: action});
+    await opener.press('Enter');
+    await expect(card.getByLabel(field)).toBeFocused();
+    await card.getByRole('button', {name: 'Cancel'}).press('Enter');
+    await expect(opener).toBeFocused();
+  }
   await expect(card).toContainText('security-admin');
   await expect(card.getByRole('button', {name: 'Disable security-admin'})).toBeDisabled();
   await expect(card.getByRole('button', {name: 'Remove security-admin'})).toBeDisabled();

@@ -1596,9 +1596,7 @@ export class SmithproxyApp extends LitElement {
   private beginAdministratorEditor(mode: AdministratorEditor['mode'], name = ''): void {
     this.administratorEditor = {mode, name, password: '', confirmation: ''};
     this.administratorKeysEditor = undefined;
-    this.administratorError = undefined;
-    this.administratorSuccess = undefined;
-    this.administratorActionArmed = undefined;
+    void this.focusAdministratorEditor();
   }
 
   private beginAdministratorKeysEditor(administrator: AdministratorRecord): void {
@@ -1607,9 +1605,25 @@ export class SmithproxyApp extends LitElement {
       authorizedKeys: administrator.authorizedKeys.join('\n'),
     };
     this.administratorEditor = undefined;
+    void this.focusAdministratorEditor();
+  }
+
+  private async focusAdministratorEditor(): Promise<void> {
     this.administratorError = undefined;
     this.administratorSuccess = undefined;
     this.administratorActionArmed = undefined;
+    await this.updateComplete;
+    const form = this.renderRoot.querySelector('[data-system-section="administrators"] form');
+    form?.querySelector<HTMLElement>('input:not([readonly]), textarea')?.focus();
+  }
+
+  private async cancelAdministratorEditor(action: string): Promise<void> {
+    // The form replaces the list, so the original button no longer exists.
+    this.administratorEditor = undefined;
+    this.administratorKeysEditor = undefined;
+    this.administratorError = undefined;
+    await this.updateComplete;
+    this.renderRoot.querySelector<HTMLElement>(`[data-admin-editor="${CSS.escape(action)}"]`)?.focus();
   }
 
   /** Replaces the complete OpenSSH key set and honors Core session revocation. */
@@ -12616,6 +12630,7 @@ export class SmithproxyApp extends LitElement {
       authenticated: this.gatewaySession?.authenticated === true,
       currentAdministrator: this.gatewaySession?.administrator,
       updateEditor: editor => { this.administratorEditor = editor; },
+      cancelEditor: action => { void this.cancelAdministratorEditor(action); },
       updateKeysEditor: editor => { this.administratorKeysEditor = editor; },
       beginEditor: (mode, name) => this.beginAdministratorEditor(mode, name ?? ''),
       beginKeysEditor: administrator => this.beginAdministratorKeysEditor(administrator),
