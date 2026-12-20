@@ -142,7 +142,7 @@ import {
   type EditableGuiConfiguration,
 } from './views/gui-configuration-view';
 import {renderTrafficHistory, SamplePosition} from './views/traffic-history';
-import {initialArchiveList, renderArchiveList} from './views/archive-list';
+import {initialArchiveList, renderArchiveHashes, renderArchiveList} from './views/archive-list';
 import {renderInterfaceInventory} from './views/interface-inventory';
 import {defaultNeighborFilters, renderNeighbors} from './views/neighbors';
 import {renderListenerMetrics} from './views/listener-metrics';
@@ -12731,22 +12731,17 @@ export class SmithproxyApp extends LitElement {
                 <span class="runtime-state ${backupStatus.tone}" role="status">● ${backupStatus.text}</span>
               ` : nothing}
             </header>
-            <dl>
-              <dt>Current SHA-256</dt><dd title=${this.archiveInventory?.contentHash ?? ''}>
-                ${this.archiveInventory ? `${this.archiveInventory.contentHash.slice(0, 22)}…` : 'Inventory unavailable'}
-              </dd>
-              ${this.archiveFileName ? html`
+            ${this.archiveFileName ? html`
+              <dl>
                 <dt>Selected file</dt><dd>${this.archiveFileName}</dd>
-              ` : nothing}
-              ${this.archiveValidation ? html`
-                <dt>Format</dt><dd>CFtar v${this.archiveValidation.formatVersion} ·
-                  ${selectedArchiveEntries.length} ${selectedArchiveEntries.length === 1 ? 'entry' : 'entries'}</dd>
-                <dt>Archive size</dt><dd>${this.formatBytes(this.archiveValidation.archiveSize)}</dd>
-                <dt>Selected SHA-256</dt><dd title=${this.archiveValidation.contentHash}>
-                  ${this.archiveValidation.contentHash.slice(0, 22)}…
-                </dd>
-              ` : nothing}
-            </dl>
+                ${this.archiveValidation ? html`
+                  <dt>Format</dt><dd>CFtar v${this.archiveValidation.formatVersion} ·
+                    ${selectedArchiveEntries.length} ${selectedArchiveEntries.length === 1 ? 'entry' : 'entries'}</dd>
+                  <dt>Archive size</dt><dd>${this.formatBytes(this.archiveValidation.archiveSize)}</dd>
+                ` : nothing}
+              </dl>
+            ` : nothing}
+            ${renderArchiveHashes(this.archiveInventory?.contentHash, this.archiveValidation?.contentHash)}
             <div class="archive-actions">
               ${currentArchiveUrl ? html`<a class="secondary" href=${currentArchiveUrl} download>Download current</a>` : nothing}
               ${previousArchiveUrl ? html`<a class="secondary" href=${previousArchiveUrl} download>Download previous</a>` : nothing}

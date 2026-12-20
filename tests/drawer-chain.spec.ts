@@ -8673,12 +8673,13 @@ test('clears and revalidates the same startup backup without retaining consent',
   await page.route('**/api/v1/config/archive', route => route.fulfill({json: {
     state: 'ready', content_hash: revision, resources: [],
   }}));
+  const otherHash = revision.slice(0, -1) + 'a';
   let attempts = 0;
   await page.route('**/api/v1/config/archive/validate', route => {
     attempts += 1;
     if (attempts === 2) return route.fulfill({status: 422, json: {error: 'Invalid archive'}});
     return route.fulfill({json: {
-      state: 'valid', content_hash: `sha256:${'a'.repeat(64)}`,
+      state: 'valid', content_hash: attempts === 1 ? otherHash : revision,
       archive_size: 128, payload_size: 64, format_version: 1,
       entries: [{path: 'templates/restored.html', size: 64, executable: false}],
     }});
@@ -8695,11 +8696,16 @@ test('clears and revalidates the same startup backup without retaining consent',
   const restore = card.getByRole('button', {name: 'Restore validated archive'});
   await expect(picker).toBeEnabled();
   await picker.setInputFiles(file);
+  await expect(card.getByText('Differs from the saved startup archive.')).toBeVisible();
+  await card.getByText('SHA-256 checksums').click();
+  await expect(card.getByText(otherHash, {exact: true})).toBeVisible();
+  await expect(card.getByText(revision, {exact: true})).toBeVisible();
   await consent.check();
   await expect(restore).toBeEnabled();
   await clear.click();
   await expect(picker).toHaveValue('');
   await expect(card).not.toContainText(file.name);
+  await expect(card).not.toContainText(otherHash);
   await expect(consent).toHaveCount(0);
 
   await picker.setInputFiles(file);
@@ -8711,7 +8717,8 @@ test('clears and revalidates the same startup backup without retaining consent',
   await expect(picker).toBeFocused();
   await picker.setInputFiles(file);
   await expect(consent).not.toBeChecked();
-  await expect(card.getByRole('status')).toContainText('Validated');
+  await expect(card.getByText('Matches the saved startup archive.')).toBeVisible();
+  await expect(card.locator('header')).toContainText('Validated');
   await expect(restore).toBeDisabled();
   await expect(card).toContainText('templates/restored.html');
   expect(attempts).toBe(3);

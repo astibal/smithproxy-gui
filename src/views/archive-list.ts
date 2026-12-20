@@ -16,6 +16,29 @@ interface ArchiveList {
 
 const pageSize = 25;
 
+/** Compare the saved startup archive with the validated file, never the running revision. */
+export function renderArchiveHashes(saved?: string, selected?: string): TemplateResult {
+  let comparison = 'Saved archive unavailable for comparison.';
+  if (saved && selected) {
+    comparison = saved === selected
+      ? 'Matches the saved startup archive.'
+      : 'Differs from the saved startup archive.';
+  }
+
+  return html`
+    ${selected ? html`<p class="archive-comparison" role="status">${comparison}</p>` : nothing}
+    ${saved || selected ? html`
+      <details class="archive-hashes">
+        <summary>SHA-256 checksums</summary>
+        <dl>
+          ${saved ? html`<dt>Saved archive</dt><dd><code>${saved}</code></dd>` : nothing}
+          ${selected ? html`<dt>Selected file</dt><dd><code>${selected}</code></dd>` : nothing}
+        </dl>
+      </details>
+    ` : nothing}
+  `;
+}
+
 export function renderArchiveList(model: ArchiveList): TemplateResult {
   const {entries, state, update, label} = model;
   const query = state.query.trim().toLowerCase();
