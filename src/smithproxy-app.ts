@@ -4800,10 +4800,22 @@ export class SmithproxyApp extends LitElement {
     return this.configValuesEqual(left, right);
   }
 
+  private readingDrawerBaseline = false;
+
   private captureDrawerInitialChanges(entry: DrawerEntry): void {
     if (!this.drawerStore.entries.some(item => this.drawerKey(item) === this.drawerKey(entry)) ||
         this.dirtyDrawerKeys.has(this.drawerKey(entry))) return;
-    const changes = this.draftChanges(entry);
+    // Baseline collection reuses save validation. An invalid existing value
+    // must not redirect a search result or report a failed save on open.
+    const previousError = this.draftError;
+    this.readingDrawerBaseline = true;
+    let changes;
+    try {
+      changes = this.draftChanges(entry);
+    } finally {
+      this.readingDrawerBaseline = false;
+      this.draftError = previousError;
+    }
     if (!changes) return;
     this.drawerInitialChanges.set(
       this.drawerKey(entry),
@@ -7327,7 +7339,7 @@ export class SmithproxyApp extends LitElement {
         this.draftError = id === 'quic'
           ? 'QUIC accepts -1, 0, or 1.'
           : 'Worker counts must use 0 or more and stay within the supported limit.';
-        input?.focus();
+        if (!this.readingDrawerBaseline) input?.focus();
         return undefined;
       }
       changes.push({path: `settings.${path}`, value});
@@ -7666,7 +7678,7 @@ export class SmithproxyApp extends LitElement {
     }
     if (tenantIndex !== 0 && tenantRanges.length === 0) {
       this.draftError = 'A non-default tenant requires at least one explicit tenant range.';
-      text('tenant-index')?.focus();
+      if (!this.readingDrawerBaseline) text('tenant-index')?.focus();
       return undefined;
     }
     if (!placement || !['before', 'after'].includes(placement.value)) return undefined;
@@ -7798,7 +7810,7 @@ export class SmithproxyApp extends LitElement {
   ): undefined {
     const label = input?.labels?.[0]?.textContent?.trim() || fallbackLabel;
     this.draftError = `${label} ${requirement}.`;
-    input?.focus();
+    if (!this.readingDrawerBaseline) input?.focus();
     return undefined;
   }
 

@@ -9586,6 +9586,7 @@ test('searches the complete readable configuration without unsafe markup', async
   await systemResult.click();
   await expect(page.getByRole('dialog', {name: 'Edit System settings'})).toBeVisible();
   await expect(page.getByRole('group', {name: 'Logging and payloads'})).toBeInViewport();
+  await expect(page.getByText('Webhook URL must be an HTTP or HTTPS URL', {exact: false})).not.toBeVisible();
   await page.keyboard.press('Escape');
 
   for (const [query, task] of [
