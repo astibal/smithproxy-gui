@@ -8538,7 +8538,17 @@ test('distinguishes an unavailable GUI service configuration from an absent file
   await expect(gui.locator('header')).toContainText('Not configured');
   await expect(gui.getByRole('alert')).toHaveCount(0);
   await expect(gui.getByRole('button', {name: 'Configure GUI service'})).toBeEnabled();
-  await expect(gui).not.toContainText('started from this saved GUI configuration');
+  await expect(gui.locator('dl, details')).toHaveCount(0);
+
+  await page.route('**/api/v1/config/gui', route => route.fulfill({json: {
+    state: 'absent', restart_required: true,
+    active_backend: {bind_address: '127.0.0.1', port: 18082, base_path: '/gui'},
+  }}));
+  await gui.getByRole('button', {name: 'Refresh'}).click();
+  await expect(gui).toContainText('Removal pending restart');
+  await expect(gui).toContainText('127.0.0.1:18082/gui');
+  await expect(gui).not.toContainText('Not reported');
+  await expect(gui.locator('details')).toHaveCount(0);
 });
 
 test('searches backup and managed file pages independently', async ({page}) => {
@@ -8914,9 +8924,10 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
     .locator('xpath=following-sibling::dd[1]')).toContainText('Loaded for rotation overlap');
   await expect(gui.getByText('Browser gateway', {exact: true})
     .locator('xpath=following-sibling::dd[1]')).toContainText('Loaded');
-  await expect(gui).toContainText('Running listener');
-  await expect(gui).toContainText('Saved startup listener');
-  await expect(gui).toContainText('active');
+  await expect(gui).toContainText('Running and saved listener');
+  await expect(gui.getByText('127.0.0.1:18082/smithproxy-gui', {exact: true})).toHaveCount(1);
+  await expect(gui).not.toContainText('Saved startup listener');
+  await expect(gui).toContainText('Saved Smithproxy API');
   await expect(gui).toContainText('Configuration schema');
   await expect(gui).toContainText('Active');
   await expect(gui).not.toContainText('boot-token-value');
@@ -8991,6 +9002,10 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
   await expect(gui).toContainText('127.0.0.1:19083/smithproxy-gui');
   await expect(gui).toContainText('/srv/smithproxy-gui/canonical-assets');
   await expect(gui).toContainText('Restart pending');
+  await expect(gui).toContainText('Running listener');
+  await expect(gui).toContainText('Saved startup listener');
+  await expect(gui).toContainText('127.0.0.1:18082/smithproxy-gui');
+  await expect(gui).toContainText('Restart the GUI service');
   await expect(gui).toContainText('differs from running');
 });
 
