@@ -6696,6 +6696,28 @@ test('does not fabricate configuration without configuration API access', async 
   expect(protectedRequests).toEqual([]);
 });
 
+test('shows loading instead of denying access while the first snapshot is in flight', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/v1/config/snapshot', async route => {
+    await pending;
+    await route.fallback();
+  });
+  const requested = page.waitForRequest('**/api/v1/config/snapshot');
+  await page.goto('/');
+  await requested;
+  try {
+    await page.getByRole('button', {name: 'Policy', exact: true}).click();
+    await expect(page.getByRole('heading', {name: 'Loading configuration…'})).toBeVisible();
+    await expect(page.getByText(/has not granted configuration read access/)).toHaveCount(0);
+    await expect(page.getByRole('group', {name: 'Policies'})).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(page.getByRole('group', {name: 'Policies'})).toBeVisible();
+});
+
 test('does not present an unavailable snapshot as an empty live configuration', async ({page}) => {
   const state: MockState = {smithproxy: 'ready', configSnapshotState: 'unavailable'};
   await mockSystemApi(page, state, true);

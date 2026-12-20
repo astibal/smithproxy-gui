@@ -12950,6 +12950,16 @@ export class SmithproxyApp extends LitElement {
 
   private renderContent(): TemplateResult {
     if (!this.snapshot && ['Search', 'Draft', 'Policy', 'Objects'].includes(this.activeSection)) {
+      const discovering = this.capabilityBootstrapState === 'discovering';
+      const loadingSnapshot = this.configRefreshInFlight && !this.configError;
+      if (discovering || loadingSnapshot) {
+        return html`
+          <div class="empty-state" role="status">
+            <h2>${discovering ? 'Checking configuration access…' : 'Loading configuration…'}</h2>
+          </div>
+        `;
+      }
+
       const detail = this.configError ?? this.capabilityError ??
         'The authenticated API has not granted configuration read access.';
       return html`
