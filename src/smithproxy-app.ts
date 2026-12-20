@@ -11325,7 +11325,7 @@ export class SmithproxyApp extends LitElement {
       settings: this.snapshot?.state === 'ready' ? this.snapshot.settings : null,
       scalar: (path, fallback) => this.presentedValue(`settings.${path}`, fallback),
       pending: this.renderPendingBadge('settings', 'settings'),
-      edit: anchor => this.openSystemDrawer('settings', anchor, 'listeners'),
+      edit: (anchor, group) => this.openSystemDrawer('settings', anchor, group),
     });
   }
 

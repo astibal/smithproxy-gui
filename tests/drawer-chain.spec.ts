@@ -10390,8 +10390,19 @@ test('projects pending listener settings into Network and opens their real edito
     return text.getClientRects().length;
   })).toBe(1);
   await page.setViewportSize({width: 1280, height: 800});
-  await configured.getByRole('button', {name: 'Edit listener configuration'}).click();
-  let editor = page.getByRole('dialog', {name: 'Edit System settings'});
+  const editor = page.getByRole('dialog', {name: 'Edit System settings'});
+  for (const [action, section, field] of [
+    ['Edit workers', 'Worker capacity', 'TLS workers'],
+    ['Edit traffic admission', 'Traffic admission', 'SOCKS listener'],
+  ]) {
+    const trigger = configured.getByRole('button', {name: action});
+    await trigger.click();
+    await expect(editor.getByRole('group', {name: section})).toBeInViewport();
+    await expect(editor.getByLabel(field, {exact: true})).toBeInViewport();
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+  }
+  await configured.getByRole('button', {name: 'Edit ports'}).click();
   await expect(editor.getByRole('group', {name: 'Listener endpoints'})).toBeInViewport();
   await expect(editor.getByLabel('TLS port', {exact: true})).toHaveValue('5443');
   await expect(editor.getByLabel('TLS workers', {exact: true})).toHaveValue('8');

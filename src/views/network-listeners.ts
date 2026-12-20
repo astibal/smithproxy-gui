@@ -6,7 +6,7 @@ interface ListenerView {
   settings: SystemSettings | null;
   scalar: <T extends ConfigScalar>(path: string, fallback: T) => T;
   pending: TemplateResult | typeof nothing;
-  edit(anchor: HTMLElement): void;
+  edit(anchor: HTMLElement, group: 'listeners' | 'workers' | 'traffic'): void;
 }
 
 function previous(value: string | number, live: string | number) {
@@ -61,7 +61,11 @@ export function renderNetworkListeners({settings, scalar, pending, edit}: Listen
         <h3>Configured listeners</h3>
         <div class="preflight-actions">
           <button class="secondary" type="button"
-            @click=${(event: MouseEvent) => edit(event.currentTarget as HTMLElement)}>Edit listener configuration</button>
+            @click=${(event: MouseEvent) => edit(event.currentTarget as HTMLElement, 'listeners')}>Edit ports</button>
+          <button class="secondary" type="button"
+            @click=${(event: MouseEvent) => edit(event.currentTarget as HTMLElement, 'workers')}>Edit workers</button>
+          <button class="secondary" type="button"
+            @click=${(event: MouseEvent) => edit(event.currentTarget as HTMLElement, 'traffic')}>Edit traffic admission</button>
         </div>
       </div>
       <div class="table network-config-table" tabindex="0">
