@@ -498,10 +498,8 @@ export const smithproxyAppStyles = css`
   .audit-row { display: grid; grid-template-columns: 150px 82px minmax(180px, 1fr); gap: 14px; align-items: start; padding: 12px 14px; border-bottom: 1px solid var(--app-border); }
   .audit-row:last-child { border-bottom: 0; }
   .audit-operation { min-width: 0; }
-  .audit-operation small { display: block; overflow: hidden; color: var(--app-muted); text-overflow: ellipsis; white-space: nowrap; }
-  .audit-operation:has(details[open]) small, .audit-operation small.matching-paths {
-    white-space: normal; overflow-wrap: anywhere;
-  }
+  .audit-operation small, .audit-path { display: block; margin-top: 4px; color: var(--app-muted); }
+  .audit-path { overflow-wrap: anywhere; font-size: 12px; }
   .audit-details { margin-top: 7px; color: var(--app-muted); font-size: 12px; }
   .audit-details summary { width: fit-content; cursor: pointer; }
   .audit-details dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 10px; margin: 8px 0 0; }

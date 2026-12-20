@@ -11056,6 +11056,37 @@ test('reports an audit read failure separately from an empty result', async ({pa
   await expect(logs).not.toContainText('Unavailable');
 });
 
+test('limits broad audit searches without hiding specific matches', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'});
+  const targets = Array.from({length: 32}, (_, i) => `policy.[${i}].action`);
+  await page.route('**/api/v1/audit/recent', route => route.fulfill({json: {
+    source: 'gui-core', actor_available: false,
+    entries: [{
+      id: 'audit-3', occurred_at_unix_ms: Date.now(), request_id: 'ac12-9',
+      operation: 'config.draft.commit', outcome: 'succeeded', authentication: 'gateway', actor: null,
+      target_count: targets.length, targets, targets_truncated: false,
+    }],
+  }}));
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Logs', exact: true}).click();
+  await page.getByRole('button', {name: 'Management audit'}).click();
+  const audit = page.getByRole('list', {name: 'Management audit'});
+  await expect(page.locator('.logs-content')).toContainText('Configuration committed');
+  const search = page.getByRole('searchbox', {name: /Request ID/});
+  await search.fill('policy');
+  const paths = audit.locator('.audit-path:visible');
+  await expect(paths).toHaveText(targets.slice(0, 3));
+  await audit.getByText('29 more matching paths').click();
+  await expect(paths).toHaveText(targets);
+  await audit.getByText('29 more matching paths').click();
+  await search.fill('[1');
+  await expect(audit.getByText('29 more paths · 8 matches')).toBeVisible();
+  await search.fill('[31]');
+  await expect(paths).toHaveText(['policy.[31].action']);
+  await expect(audit.getByText('31 more paths')).toBeVisible();
+  await expect(audit).not.toContainText('omitted');
+});
+
 test('reveals matching audit paths and distinguishes omitted targets on mobile', async ({page}) => {
   await page.setViewportSize({width: 390, height: 800});
   await mockSystemApi(page, {smithproxy: 'ready'});
@@ -11073,11 +11104,27 @@ test('reveals matching audit paths and distinguishes omitted targets on mobile',
   await page.getByRole('button', {name: 'Management audit'}).click();
   const audit = page.getByRole('list', {name: 'Management audit'});
   await expect(audit.getByText('3 paths omitted')).toBeVisible();
-  const targets = audit.getByText(paths.join(', '));
-  await audit.getByText('Technical details').click();
-  await expect.poll(() => targets.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-  await audit.getByText('Technical details').click();
-  await page.getByRole('searchbox', {name: /Request ID/}).fill('policy.[42]');
-  await expect.poll(() => targets.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  const first = audit.getByText(paths[0]!, {exact: true});
+  const second = audit.getByText(paths[1]!, {exact: true});
+  const more = audit.getByText('1 more path', {exact: true});
+  await expect(first).toBeVisible();
+  await expect.poll(() => first.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await expect(second).toBeHidden();
+  await more.focus();
+  await page.keyboard.press('Enter');
+  await expect(second).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(second).toBeHidden();
+  const search = page.getByRole('searchbox', {name: /Request ID/});
+  await search.fill('POLICY.[42]');
+  await expect(second).toBeVisible();
+  await expect(first).toBeHidden();
+  await more.click();
+  await expect(first).toBeVisible();
+  await expect(audit.getByText('ac12-8')).toBeHidden();
+  await search.fill('policy.');
+  await expect(more).toHaveCount(0);
+  await expect(first).toBeVisible();
+  await expect(second).toBeVisible();
   await expect(audit.getByText('3 paths omitted')).toBeVisible();
 });

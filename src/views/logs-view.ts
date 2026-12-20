@@ -142,6 +142,37 @@ export function renderEvents(
   `;
 }
 
+function renderAuditPaths(paths: AuditEntry['targets'], query: string) {
+  if (!paths.length) return nothing;
+  const matches: string[] = [];
+  const others: string[] = [];
+  for (const path of paths) {
+    if (query && path.toLowerCase().includes(query)) matches.push(path);
+    else others.push(path);
+  }
+
+  // Keep the most relevant paths in view without expanding an entire batch commit.
+  const previewSize = matches.length ? Math.min(matches.length, 3) : 1;
+  const ordered = [...matches, ...others];
+  const visible = ordered.slice(0, previewSize);
+  const remaining = ordered.slice(previewSize);
+  const hiddenMatches = Math.max(0, matches.length - previewSize);
+  const allMatch = hiddenMatches === remaining.length;
+
+  return html`
+    ${visible.map(path => html`<code class="audit-path">${path}</code>`)}
+    ${remaining.length ? html`
+      <details class="audit-details">
+        <summary>
+          ${remaining.length} more ${allMatch ? 'matching ' : ''}${remaining.length === 1 ? 'path' : 'paths'}
+          ${hiddenMatches > 0 && !allMatch ? ` · ${hiddenMatches} ${hiddenMatches === 1 ? 'match' : 'matches'}` : nothing}
+        </summary>
+        ${remaining.map(path => html`<code class="audit-path">${path}</code>`)}
+      </details>
+    ` : nothing}
+  `;
+}
+
 export function renderAudit(
   snapshot: AuditSnapshot | undefined, error: string | undefined,
   filters: AuditFilters, update: (filters: AuditFilters) => void,
@@ -169,10 +200,8 @@ export function renderAudit(
     <div class="section-head">
       <div>
         <h2>Management audit</h2>
-        <p>Recent management changes and their outcomes.</p>
         <small class="log-safety-note">
-          <strong>User identity unavailable.</strong> Request IDs, operations, and affected paths are retained;
-          values and secrets are omitted.
+          <strong>User identity unavailable.</strong> Values and secrets are omitted.
         </small>
       </div>
       <span role="status" class=${error ? 'runtime-state danger' : 'list-filter-summary'}>
@@ -205,8 +234,6 @@ export function renderAudit(
         ${repeat(auditEntries, entry => entry.id, entry => {
           const tone = entry.outcome === 'succeeded' ? 'info' : entry.outcome === 'conflict' ? 'warning' : 'error';
           const remainingTargets = Math.max(0, entry.targetCount - entry.targets.length);
-          const targets = entry.targets.join(', ');
-          const pathMatch = matchesTechnicalField(query, ...entry.targets);
           return html`
             <article class="audit-row" role="listitem">
               <time class="event-time" datetime=${new Date(entry.occurredAtUnixMs).toISOString()}>
@@ -215,7 +242,7 @@ export function renderAudit(
               <span class="event-severity ${tone}">${auditOutcomeLabel(entry.outcome)}</span>
               <div class="audit-operation">
                 <strong>${auditOperationLabel(entry.operation)}</strong>
-                ${targets ? html`<small class=${pathMatch ? 'matching-paths' : ''} title=${targets}>${targets}</small>` : nothing}
+                ${renderAuditPaths(entry.targets, query)}
                 ${remainingTargets ? html`<small>${remainingTargets} ${remainingTargets === 1 ? 'path' : 'paths'} omitted</small>` : nothing}
                 ${entry.targetCount === 0 ? html`<small>No accepted target path</small>` : nothing}
                 <details class="audit-details"
