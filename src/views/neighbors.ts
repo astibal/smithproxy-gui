@@ -1,13 +1,15 @@
 import {html, nothing} from 'lit';
 import type {NeighborEntrySnapshot} from '../api/system-client';
+import {neighborTotals, orderNeighbors, type NeighborOrder} from '../monitoring/neighbor-order';
 
 interface NeighborFilters {
+  order: NeighborOrder;
   query: string;
   activity: 'all' | 'today' | 'week';
   page: number;
 }
 
-export const defaultNeighborFilters: NeighborFilters = {query: '', activity: 'all', page: 0};
+export const defaultNeighborFilters: NeighborFilters = {query: '', activity: 'all', order: 'reported', page: 0};
 const pageSize = 50;
 
 function matches(entry: NeighborEntrySnapshot, activity: NeighborFilters['activity'], query: string) {
@@ -28,14 +30,15 @@ export function renderNeighbors(
   const query = filters.query.trim().toLocaleLowerCase();
   const filtered = Boolean(query) || filters.activity !== 'all';
   const canClear = Boolean(filters.query) || filters.activity !== 'all';
-  const results = filtered ? entries.filter(entry => matches(entry, filters.activity, query)) : entries;
+  const matching = filtered ? entries.filter(entry => matches(entry, filters.activity, query)) : entries;
+  const results = orderNeighbors(matching, filters.order);
   const pages = Math.ceil(results.length / pageSize);
   const page = Math.max(0, Math.min(filters.page, pages - 1));
   const start = page * pageSize;
   const rows = results.slice(start, start + pageSize);
   function changePage(event: Event, page: number) {
     const button = event.currentTarget as HTMLButtonElement;
-    button.closest('section')?.scrollIntoView({block: 'start'});
+    button.closest('section')?.querySelector('.neighbor-filters')?.scrollIntoView({block: 'start'});
     update({...filters, page});
   }
 
@@ -58,10 +61,27 @@ export function renderNeighbors(
             <option value="week">Active in 7 days</option>
           </select>
         </label>
+        ${entries.length > 1 ? html`
+          <label class="list-filter">Order by
+            <select .value=${filters.order} @change=${(event: Event) => {
+              const order = (event.currentTarget as HTMLSelectElement).value as NeighborOrder;
+              update({...filters, order, page: 0});
+            }}>
+              <option value="reported">Reported order</option>
+              <option value="traffic">Most traffic</option>
+              <option value="observations">Most observations</option>
+              <option value="recent">Last seen</option>
+              <option value="endpoint">Endpoint A–Z</option>
+            </select>
+          </label>
+        ` : nothing}
         ${canClear ? html`
-          <button type="button" class="secondary" @click=${() => update(defaultNeighborFilters)}>Clear filter</button>
+          <button type="button" class="secondary" @click=${() => update({...defaultNeighborFilters, order: filters.order})}>Clear filter</button>
         ` : nothing}
       </div>
+    ` : nothing}
+    ${filters.activity !== 'all' && results.length ? html`
+      <span class="list-filter-summary">Traffic and observations include all available samples.</span>
     ` : nothing}
     ${pages > 1 || filtered ? html`
       <div class="neighbor-results">
@@ -81,14 +101,13 @@ export function renderNeighbors(
         <tbody>
           ${rows.map(entry => {
             const labels = [...new Set(entry.samples.flatMap(sample => sample.labels))];
-            const observations = entry.samples.reduce((total, sample) => total + sample.observations, 0);
-            const bytes = entry.samples.reduce((total, sample) => total + sample.bytesUp + sample.bytesDown, 0);
+            const {observations, traffic} = neighborTotals(entry);
             return html`<tr>
               <td><strong>${entry.hostname}</strong></td>
               <td data-label="Tags">${entry.tags || 'None'}</td>
               <td data-label="Last seen">${timeLabel(entry.lastSeenUnixSeconds * 1000)}</td>
               <td data-label="Observations">${observations.toLocaleString()}</td>
-              <td data-label="Traffic">${formatBytes(bytes)}</td>
+              <td data-label="Traffic">${formatBytes(traffic)}</td>
               <td data-label="Labels">${labels.length > 0 ? labels.join(' · ') : 'None'}</td>
             </tr>`;
           })}

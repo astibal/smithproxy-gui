@@ -11097,14 +11097,14 @@ test('pages neighborhood endpoints and searches all activity before slicing the 
       return {
         hostname: `client-${index}.example`, tags: 'office',
         last_seen_unix_seconds: Math.floor(now / 1000) - days * 86400,
-        samples: [{relative_days: days, observations: 3, bytes_up: 1000, bytes_down: 2000,
+        samples: [{relative_days: days, observations: 3, bytes_up: 1000 + index * 1000, bytes_down: 2000,
           labels: [index >= 101 ? 'video' : 'browser']}],
       };
     });
     return route.fulfill({json: {
       state: 'ready', detail: 'Current neighborhood aggregates', checked_at_unix_ms: now,
       last_success_at_unix_ms: now, hosts_total: 103, active_today: 51, active_week: 102,
-      tagged_hosts: 103, observations: 309, bytes_up: 103000, bytes_down: 206000, entries,
+      tagged_hosts: 103, observations: 309, bytes_up: 5356000, bytes_down: 206000, entries,
     }});
   });
   await page.goto('/');
@@ -11127,10 +11127,15 @@ test('pages neighborhood endpoints and searches all activity before slicing the 
   await expect(rows).toHaveCount(3);
   await expect(next).toBeDisabled();
   await previous.click();
+  const order = panel.getByLabel('Order by');
+  await order.selectOption('traffic');
+  await expect(previous).toBeDisabled();
+  await expect(rows.first()).toContainText('client-102.example');
   const activity = panel.getByLabel('Endpoint activity');
   await activity.selectOption('today');
   await expect(panel.getByRole('status')).toHaveText('1–50 of 51 matching endpoints');
   await expect(previous).toBeDisabled();
+  await expect(rows.first()).toContainText('client-100.example');
   await panel.getByRole('searchbox').fill('VIDEO');
   await expect(panel).toContainText('No matching endpoints');
   await activity.selectOption('week');
@@ -11140,6 +11145,8 @@ test('pages neighborhood endpoints and searches all activity before slicing the 
   await activity.selectOption('all');
   await expect(rows).toHaveCount(2);
   await panel.getByRole('button', {name: 'Clear filter'}).click();
+  await expect(rows.first()).toContainText('client-102.example');
+  await order.selectOption('reported');
   await expect(rows.first()).toContainText('client-0.example');
 });
 

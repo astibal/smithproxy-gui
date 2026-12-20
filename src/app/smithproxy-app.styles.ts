@@ -320,6 +320,7 @@ export const smithproxyAppStyles = css`
   }
   .neighbor-summary { color: var(--app-muted); line-height: 1.5; }
   .neighbor-filters { margin: 0; }
+  .neighbor-filters + .list-filter-summary { white-space: normal; }
   .neighbor-results { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .neighbor-results:has(button) {
     position: sticky;
