@@ -284,7 +284,7 @@ export const smithproxyAppStyles = css`
   .metric-value.warning { color: var(--app-warning); }
   .metric-value.danger { color: var(--app-danger); }
   .metric-note { display: block; margin-top: 5px; color: var(--app-muted); font-size: 12px; }
-  .interface-inventory, .role-rules { container-type: inline-size; }
+  .neighbor-table, .interface-inventory, .role-rules { container-type: inline-size; }
   .role-heading { flex-wrap: wrap; }
   .role-heading > div { flex: 1 1 280px; }
   .role-heading button { white-space: nowrap; }
@@ -316,6 +316,15 @@ export const smithproxyAppStyles = css`
       grid-column: 1 / -1;
       text-align: left;
     }
+  }
+  .neighbor-summary { color: var(--app-muted); line-height: 1.5; }
+  .neighbor-table td { overflow-wrap: anywhere; }
+  @container (max-width: 720px) {
+    .neighbor-table thead { position: absolute; clip-path: inset(50%); }
+    .neighbor-table tbody tr { display: grid; padding: 10px; gap: 5px; }
+    .neighbor-table tbody tr + tr { border-top: 1px solid var(--app-border); }
+    .neighbor-table tbody td { display: flex; justify-content: space-between; gap: 8px; border: 0; padding: 0; }
+    .neighbor-table td[data-label]::before { content: attr(data-label); color: var(--app-muted); flex: none; }
   }
   .interface-name { display: grid; gap: 2px; }
   .diagnostic-table td:last-child { text-align: right; font-variant-numeric: tabular-nums; }

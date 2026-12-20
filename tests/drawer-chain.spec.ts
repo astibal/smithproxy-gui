@@ -8071,7 +8071,7 @@ test('exposes network, object, and system vertical slices', async ({page}) => {
   await page.getByRole('button', {name: 'Network', exact: true}).click();
   await expect(page.getByRole('heading', {level: 2, name: 'Network activity'})).toBeVisible();
   const neighborhood = page.getByRole('region', {name: 'Neighborhood activity'});
-  await expect(neighborhood.getByText('8', {exact: true})).toBeVisible();
+  await expect(neighborhood).toContainText('8 known endpoints');
   const neighborTable = neighborhood.getByRole('table', {name: 'Observed network neighbors'});
   await expect(neighborTable).toContainText('workstation.example');
   await expect(neighborTable).toContainText('office');
@@ -9787,4 +9787,27 @@ test('filters by every assigned policy profile beyond the two visible labels', a
   await expect(policy).toHaveCount(0);
   await query.clear();
   await expect(policy).toContainText('TLS inspect · Content capture · +5');
+});
+
+test('filters neighborhood details independently of aggregate host counts', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Network', exact: true}).click();
+  await page.getByRole('button', {name: 'Neighborhood', exact: true}).click();
+  const neighbors = page.getByRole('region', {name: 'Neighborhood activity'});
+  await expect(neighbors).toContainText('workstation.example');
+  await page.setViewportSize({width: 390, height: 800});
+  const table = neighbors.getByRole('table');
+  await expect(table.getByText('workstation.example')).toBeInViewport();
+  expect(await table.evaluate(node => node.scrollWidth <= node.parentElement!.clientWidth)).toBe(true);
+  const filter = neighbors.getByRole('searchbox', {name: 'Endpoint, tag or label'});
+  for (const value of ['workstation', 'OFFICE', 'browser']) {
+    await filter.fill(value);
+    await expect(neighbors).toContainText('workstation.example');
+  }
+  await filter.fill('absent');
+  await expect(neighbors).toContainText('No matching endpoints');
+  await expect(neighbors).toContainText('8 known endpoints');
+  await neighbors.getByRole('button', {name: 'Clear filter'}).click();
+  await expect(neighbors).toContainText('workstation.example');
 });

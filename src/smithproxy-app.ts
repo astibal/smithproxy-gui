@@ -457,6 +457,7 @@ export class SmithproxyApp extends LitElement {
   @state() private sessionStateFilter: SessionStateFilter = 'all';
   @state() private inspectedSessionId: string | undefined;
   @state() private tlsCache: TlsCacheSnapshot = initialTlsCache;
+  @state() private neighborQuery = '';
   @state() private neighbors: NeighborSnapshot = initialNeighbors;
   @state() private interfaces: InterfaceSnapshot = initialInterfaces;
   @state() private operationalEvents: EventSnapshot = initialEvents;
@@ -11270,54 +11271,54 @@ export class SmithproxyApp extends LitElement {
     const presentation = this.collectorPresentation(
       neighbors.state, neighbors.lastSuccessAtUnixMs, 30_000,
     );
+    const query = this.neighborQuery.trim().toLocaleLowerCase();
+    const rows = neighbors.entries.flatMap(entry => {
+      const labels = [...new Set(entry.samples.flatMap(sample => sample.labels))];
+      const matches = !query || this.searchMatches([entry.hostname, entry.tags, ...labels], query);
+      return matches ? [{entry, labels}] : [];
+    });
+    const traffic = this.formatBytes(neighbors.bytesUp + neighbors.bytesDown);
     return html`
       <section class="runtime-summary" aria-label="Neighborhood activity">
         <div class="runtime-heading">
-          <div><h3>Neighborhood activity</h3><p>Recently observed endpoints and their traffic history</p></div>
+          <h3>Neighborhood activity</h3>
           <span class="runtime-state ${presentation.tone}">● ${presentation.label}</span>
         </div>
-        <div class="metric-grid">
-          <article class="metric">
-            <span class="metric-label">Known endpoints</span>
-            <strong class="metric-value">${neighbors.hostsTotal.toLocaleString()}</strong>
-            <span class="metric-note">Seen during the 30-day aggregation window</span>
-          </article>
-          <article class="metric">
-            <span class="metric-label">Active today</span>
-            <strong class="metric-value">${neighbors.activeToday.toLocaleString()}</strong>
-            <span class="metric-note">${neighbors.activeWeek.toLocaleString()} active this week</span>
-          </article>
-          <article class="metric">
-            <span class="metric-label">Observations</span>
-            <strong class="metric-value">${neighbors.observations.toLocaleString()}</strong>
-            <span class="metric-note">${neighbors.taggedHosts.toLocaleString()} endpoints carry tags</span>
-          </article>
-          <article class="metric">
-            <span class="metric-label">Observed traffic</span>
-            <strong class="metric-value">${this.formatBytes(neighbors.bytesUp + neighbors.bytesDown)}</strong>
-            <span class="metric-note">Last success: ${this.timeLabel(neighbors.lastSuccessAtUnixMs)}</span>
-          </article>
+        <div class="neighbor-summary">
+          <div>${neighbors.hostsTotal.toLocaleString()} known ${neighbors.hostsTotal === 1 ? 'endpoint' : 'endpoints'}
+            · ${neighbors.activeToday.toLocaleString()} active today · ${neighbors.activeWeek.toLocaleString()} in 7 days</div>
+          <div>30 days · ${neighbors.observations.toLocaleString()} observations · ${traffic}
+            · ${neighbors.taggedHosts.toLocaleString()} tagged</div>
         </div>
         ${this.renderCollectorNotice(presentation, neighbors.lastSuccessAtUnixMs)}
-        <div class="table network-config-table" tabindex="0">
+        ${neighbors.entries.length || this.neighborQuery ? html`
+          <div class="list-filters">
+            <label class="list-filter">Endpoint, tag or label
+              <input type="search" maxlength="128" .value=${this.neighborQuery}
+                @input=${(event: Event) => { this.neighborQuery = (event.currentTarget as HTMLInputElement).value; }} />
+            </label>
+            ${this.neighborQuery ? html`
+              <button type="button" class="secondary" @click=${() => { this.neighborQuery = ''; }}>Clear filter</button>
+            ` : nothing}
+          </div>` : nothing}
+        <div class="table network-config-table neighbor-table" tabindex="0">
           <table class="listener-table" aria-label="Observed network neighbors">
             <thead><tr><th>Endpoint</th><th>Tags</th><th>Last seen</th><th>Observations</th><th>Traffic</th><th>Labels</th></tr></thead>
             <tbody>
-              ${neighbors.entries.map(entry => {
+              ${rows.map(({entry, labels}) => {
                 const observations = entry.samples.reduce((total, sample) => total + sample.observations, 0);
                 const bytes = entry.samples.reduce((total, sample) => total + sample.bytesUp + sample.bytesDown, 0);
-                const labels = [...new Set(entry.samples.flatMap(sample => sample.labels))];
                 return html`<tr>
                   <td><strong>${entry.hostname}</strong></td>
-                  <td>${entry.tags || 'None'}</td>
-                  <td>${this.timeLabel(entry.lastSeenUnixSeconds * 1000)}</td>
-                  <td>${observations.toLocaleString()}</td>
-                  <td>${this.formatBytes(bytes)}</td>
-                  <td>${labels.length > 0 ? labels.join(' · ') : 'None'}</td>
+                  <td data-label="Tags">${entry.tags || 'None'}</td>
+                  <td data-label="Last seen">${this.timeLabel(entry.lastSeenUnixSeconds * 1000)}</td>
+                  <td data-label="Observations">${observations.toLocaleString()}</td>
+                  <td data-label="Traffic">${this.formatBytes(bytes)}</td>
+                  <td data-label="Labels">${labels.length > 0 ? labels.join(' · ') : 'None'}</td>
                 </tr>`;
               })}
-              ${neighbors.entries.length === 0 ? html`
-                <tr><td colspan="6">No neighborhood endpoints have been reported.</td></tr>` : nothing}
+              ${rows.length === 0 ? html`
+                <tr><td colspan="6">${neighbors.entries.length ? 'No matching endpoints' : 'No neighborhood endpoints have been reported.'}</td></tr>` : nothing}
             </tbody>
           </table>
         </div>
