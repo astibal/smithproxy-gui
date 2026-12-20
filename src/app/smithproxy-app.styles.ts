@@ -419,7 +419,16 @@ export const smithproxyAppStyles = css`
   .domain-card dl { display: grid; grid-template-columns: 1fr auto; gap: 8px 16px; margin: 18px 0 0; }
   .domain-card dt { color: var(--app-muted); }
   .domain-card dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; }
-  .object-row { grid-template-columns: minmax(150px, 1.2fr) 110px minmax(180px, 1fr) 90px; }
+  .row.object-row {
+    grid-template-columns: minmax(0, 1fr) 115px minmax(0, 1.5fr) 100px;
+    overflow-wrap: anywhere;
+  }
+  @container (max-width: 700px) {
+    .row.object-row { grid-template-columns: minmax(0, 1fr) minmax(0, 38%); gap: 6px 12px; }
+    .object-row > :nth-child(even) { justify-self: end; justify-content: end; text-align: right; }
+    .object-row > :nth-child(3) { color: var(--app-muted); }
+    .object-row .object-value { white-space: normal; }
+  }
   .object-value { overflow: hidden; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; text-overflow: ellipsis; white-space: nowrap; }
   .object-section { border: 1px solid var(--app-border); background: var(--app-surface); }
   .object-section + .object-section { margin-top: 12px; }
@@ -430,7 +439,7 @@ export const smithproxyAppStyles = css`
   .object-section[open] > summary { border-bottom: 1px solid var(--app-border); }
   .object-section > summary h3 { flex: 1; margin: 0; font-size: 15px; }
   .object-section > summary small { color: var(--app-muted); font-variant-numeric: tabular-nums; }
-  .object-section > .table { border: 0; }
+  .object-section > .table { container-type: inline-size; border: 0; }
   .object-section-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 10px 12px; }
   .system-grid { display: grid; grid-template-columns: repeat(2, minmax(260px, 1fr)); gap: 12px; }
   .system-grid .domain-card header { flex-wrap: wrap; }
@@ -695,7 +704,7 @@ export const smithproxyAppStyles = css`
     .drawer[data-depth='4'] { left: calc(8% + 72px); }
     .drawer[data-depth='5'] { left: calc(8% + 90px); }
     .row { grid-template-columns: minmax(110px, 1fr) minmax(110px, 1fr) 80px; }
-    .row > :nth-child(3), .row > :nth-child(5) { display: none; }
+    .row:where(:not(.object-row)) > :nth-child(3), .row > :nth-child(5) { display: none; }
     .policy-row-main { min-width: 0; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 72px; }
     .policy-row-main > :nth-child(2) { overflow-wrap: anywhere; }
     .policy-column-resizer { display: none; }
@@ -782,8 +791,6 @@ export const smithproxyAppStyles = css`
     .metric-grid { grid-template-columns: 1fr; }
     .interface-metric-grid { grid-template-columns: repeat(2, minmax(100px, 1fr)); }
     .session-detail { grid-template-columns: 1fr; }
-    .object-row { grid-template-columns: minmax(120px, 1fr) 90px; }
-    .object-row > :nth-child(3), .object-row > :nth-child(4) { display: none; }
     .event-row { grid-template-columns: minmax(110px, 1fr) 72px; }
     .event-row > strong { grid-column: 1 / -1; }
     .event-context { grid-column: 1 / -1; text-align: left; }

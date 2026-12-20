@@ -9558,3 +9558,20 @@ test('shows readable tablet navigation labels without overlapping counts', async
     await expect(nav.locator('.nav-count:visible, .nav-badge:visible')).toHaveCount(0);
   }
 });
+
+test('keeps object values and usage visible across compact and wide inventories', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Objects', exact: true}).click();
+  const address = page.getByRole('group', {name: 'Address objects'}).getByRole('button').first();
+  const port = page.getByRole('group', {name: 'Port objects'}).getByRole('button').first();
+  for (const width of [390, 621, 768, 901, 1280]) {
+    await page.setViewportSize({width, height: 900});
+    await expect(address.getByText('10.0.0.0/24', {exact: true})).toBeVisible();
+    await expect(address.getByText('1', {exact: true})).toBeVisible();
+    await expect(port.getByText('443', {exact: true})).toBeVisible();
+    for (const row of [address, port]) {
+      expect(await row.evaluate(node => node.scrollWidth - node.clientWidth), String(width)).toBe(0);
+    }
+  }
+});
