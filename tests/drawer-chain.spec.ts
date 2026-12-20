@@ -3362,9 +3362,7 @@ test('removes pending create operations only after their draft dependents', asyn
   const table = page.getByRole('table', {name: 'Pending draft changes'});
   const addressRow = table.getByRole('row').filter({hasText: 'address_objects · create'});
   const policyRow = table.getByRole('row').filter({hasText: 'policy · create'});
-  await expect(addressRow.locator('.draft-transition-value')).toHaveText([
-    /Persistent\s*Does not exist/u, /Pending\s*pending-office · 3 fields · Last/u,
-  ]);
+  await expect(addressRow.locator('.draft-value')).toHaveText('pending-office · CIDR 192.0.2.0/24 · Last');
   await expect(policyRow).toContainText('pending-policy · Last');
   await expect(policyRow.locator('.action-badge')).toHaveText('accept');
   await expect(policyRow.locator('.draft-transition-value')).toHaveText([
@@ -3569,8 +3567,8 @@ test('creates and reopens bounded port and protocol objects', async ({page}) => 
   const table = page.getByRole('table', {name: 'Pending draft changes'});
   const portRow = table.getByRole('row').filter({hasText: 'port_objects · create'});
   const protocolRow = table.getByRole('row').filter({hasText: 'proto_objects · create'});
-  await expect(portRow).toContainText('branch-tls');
-  await expect(protocolRow).toContainText('branch-tcp');
+  await expect(portRow).toContainText('branch-tls · Ports 8443–8444 · Last');
+  await expect(protocolRow).toContainText('branch-tcp · IP protocol 17 · Last');
   await portRow.getByRole('button', {name: 'Edit'}).click();
   editor = page.getByRole('dialog', {name: 'Create port object'});
   await expect(editor.getByLabel('First port')).toHaveValue('8443');

@@ -89,9 +89,22 @@ export function draftOperationSummary(operation: DraftStructuralOperation, polic
 
   const name = operation.fields['name'];
   const label = typeof name === 'string' && name ? name : operation.clientId;
-  if (operation.collection === 'policy') return {before: '', after: `${label} · ${placement}`};
-  const count = Object.keys(operation.fields).length;
-  return {before: 'Does not exist', after: `${label} · ${count} ${count === 1 ? 'field' : 'fields'} · ${placement}`};
+  const detail = creationDetail(operation);
+  return {before: null, after: [label, detail, placement].filter(Boolean).join(' · ')};
+}
+
+function creationDetail({collection, fields}: DraftCreateOperation): string {
+  if (collection === 'policy') return '';
+  if (collection === 'address_objects' && typeof fields.type === 'string' && typeof fields.value === 'string') {
+    return `${fields.type.toUpperCase()} ${fields.value}`;
+  }
+  if (collection === 'port_objects' && typeof fields.start === 'number' && typeof fields.end === 'number') {
+    return fields.start === fields.end ? `Port ${fields.start}` : `Ports ${fields.start}–${fields.end}`;
+  }
+  if (collection === 'proto_objects' && typeof fields.id === 'number') return `IP protocol ${fields.id}`;
+
+  const count = Object.keys(fields).length;
+  return `${count} ${count === 1 ? 'field' : 'fields'}`;
 }
 
 export function actionTone(action: string): string {
@@ -135,6 +148,7 @@ function renderNewPolicy({fields}: DraftCreateOperation, title: string) {
 export function renderDraftOperation(operation: DraftStructuralOperation, policyNames: ReadonlyMap<string, string>) {
   const {before, after} = draftOperationSummary(operation, policyNames);
   if (operation.op === 'create' && operation.collection === 'policy') return renderNewPolicy(operation, after);
+  if (operation.op === 'create') return html`<strong>${after}</strong>`;
   return html`<span class="draft-transition">
     <span class="draft-transition-value"><small>Persistent</small>${before}</span>
     <span class="draft-transition-arrow" aria-hidden="true">→</span>

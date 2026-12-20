@@ -27,6 +27,19 @@ describe('draft placement descriptions', () => {
     expect(create.after).toBe(`Guest · ${expected}`);
   });
 
+  it('describes a single port and preserves protocol zero', () => {
+    const port: DraftCreateOperation = {...anchor, collection: 'port_objects', fields: {name: 'web', start: 443, end: 443}};
+    const proto: DraftCreateOperation = {...anchor, collection: 'proto_objects', fields: {name: 'zero', id: 0}};
+    expect(draftOperationSummary(port, names).after).toBe('web · Port 443 · First');
+    expect(draftOperationSummary(proto, names).after).toBe('zero · IP protocol 0 · First');
+  });
+
+  it('does not expose arbitrary fields from other collections', () => {
+    const fields = {name: 'profile', type: 'private', value: 'hidden'};
+    const other: DraftCreateOperation = {...anchor, collection: 'tls_profiles', fields};
+    expect(draftOperationSummary(other, names).after).toBe('profile · 3 fields · First');
+  });
+
   it('keeps policy names out of unrelated collections using the same identifier', () => {
     const move = draftOperationSummary({
       op: 'move', localId: 'move', collection: 'content_profiles.content_rules', entityId: 'rule',
