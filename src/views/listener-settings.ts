@@ -18,7 +18,10 @@ export function listenerSettings(
     const port = setting(`${prefix}_port`, settings.ports[key]);
     const workers = setting(`${prefix}_workers`, settings.workers[key]);
     const pending = port !== settings.ports[key] || workers !== settings.workers[key];
-    return {name, port, workers: workerLabel(key, workers), pending};
+    return {
+      name, port, workers: workerLabel(key, workers), pending,
+      livePort: settings.ports[key], liveWorkers: workerLabel(key, settings.workers[key]),
+    };
   };
   return {
     plaintext: read('plaintext', 'Plaintext'),

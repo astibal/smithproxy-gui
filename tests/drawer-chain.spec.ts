@@ -10365,16 +10365,31 @@ test('projects pending listener settings into Network and opens their real edito
   const configured = page.getByRole('region', {name: 'Configured network listeners'});
   const tls = configured.getByRole('table', {name: 'Configured listener ports and workers'})
     .getByRole('row', {name: /^TLS /u});
-  await expect(tls.getByRole('cell').nth(1)).toHaveText('5443');
-  await expect(tls.getByRole('cell').nth(2)).toHaveText('8');
+  await expect(tls.getByRole('cell').nth(1)).toHaveText('5443 Was: 50443');
+  await expect(tls.getByRole('cell').nth(2)).toHaveText('8 Was: 4');
   const socks = configured.getByRole('table', {name: 'Configured ingress modes'})
     .getByRole('row').filter({hasText: 'SOCKS'});
   await expect(socks).toContainText('Enabled');
   await expect(socks).toContainText('Authentication required');
+  await expect(socks.locator('.listener-before')).toHaveText(['Was: Disabled', 'Was: Anonymous access']);
+  await expect(configured.locator('.listener-before')).toHaveCount(4);
   await expect(tls.getByText('Pending', {exact: true})).toBeVisible();
   await expect(socks.getByText('Pending', {exact: true})).toBeVisible();
   await expect(configured.getByText('Pending', {exact: true})).toHaveCount(2);
 
+  await page.setViewportSize({width: 320, height: 800});
+  for (const selector of ['.content', '.network-config-table']) {
+    const overflow = await page.locator(selector).evaluateAll(tables =>
+      tables.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.scrollWidth - el.clientWidth));
+    expect(overflow).toEqual([]);
+  }
+  const status = socks.locator('.status');
+  expect(await status.evaluate(el => {
+    const text = document.createRange();
+    text.selectNodeContents(el);
+    return text.getClientRects().length;
+  })).toBe(1);
+  await page.setViewportSize({width: 1280, height: 800});
   await configured.getByRole('button', {name: 'Edit listener configuration'}).click();
   let editor = page.getByRole('dialog', {name: 'Edit System settings'});
   await expect(editor.getByRole('group', {name: 'Listener endpoints'})).toBeInViewport();
@@ -10708,8 +10723,8 @@ test('shows identical listener ports and worker modes across System and Network'
   await page.getByRole('button', {name: 'Network', exact: true}).click();
   await page.getByRole('button', {name: 'Listeners', exact: true}).click();
   const table = page.getByRole('table', {name: 'Configured listener ports and workers'});
-  await expect(table.getByRole('row', {name: /^DTLS /u}).getByRole('cell').nth(1)).toHaveText('51443');
-  await expect(table.getByRole('row', {name: /^SOCKS /u}).getByRole('cell').nth(1)).toHaveText('1081');
+  await expect(table.getByRole('row', {name: /^DTLS /u}).getByRole('cell').nth(1)).toHaveText('51443 Was: 50443');
+  await expect(table.getByRole('row', {name: /^SOCKS /u}).getByRole('cell').nth(1)).toHaveText('1081 Was: 1080');
   await expect(table.getByRole('row', {name: /^SOCKS /u})).toContainText('Legacy (-1)');
   await expect(table.getByRole('row', {name: /^QUIC /u})).toContainText('Disabled');
 });

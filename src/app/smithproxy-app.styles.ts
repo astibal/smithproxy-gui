@@ -478,6 +478,7 @@ export const smithproxyAppStyles = css`
   @container (max-width: 480px) {
     .session-detail div { padding: 7px 8px; }
   }
+  .listener-before { display: block; margin-top: 3px; font-size: 12px; color: var(--app-muted); }
   .listener-name { font-weight: 650; }
   .dashboard:has(> .diagnostic-section) { grid-template-columns: minmax(0, 1fr); }
   :is(.collector-table, .health-table) { container-type: inline-size; margin-top: 14px; }
@@ -754,6 +755,7 @@ export const smithproxyAppStyles = css`
   .table { overflow: hidden; border: 1px solid var(--app-border); border-radius: 4px; background: var(--app-surface); }
   .interception-panel { min-width: 0; overflow-wrap: anywhere; }
   .interception-panel .listener-table :is(th, td) { white-space: normal; }
+  .network-listeners { min-width: 0; }
   .network-config-table { margin-top: 12px; overflow-x: auto; }
   .row { display: grid; grid-template-columns: minmax(130px, 1.2fr) minmax(130px, 1fr) minmax(110px, 1fr) 90px 80px; gap: 16px; align-items: center; width: 100%; padding: 12px 14px; border: 0; border-bottom: 1px solid var(--app-border); background: transparent; text-align: left; cursor: pointer; }
   .row:last-child { border-bottom: 0; }
@@ -1144,6 +1146,11 @@ export const smithproxyAppStyles = css`
   }
 
   @media (max-width: 520px) {
+    .network-listeners { padding: 10px; }
+    .network-listeners .runtime-heading { flex-wrap: wrap; gap: 8px; }
+    .network-config-table :is(th, td) { padding: 9px 5px; font-size: 13px; overflow-wrap: anywhere; }
+    .network-config-table .listener-name { overflow-wrap: normal; font-size: 12px; }
+    .network-config-table .status { white-space: nowrap; gap: 4px; }
     .drawer-head { flex-wrap: wrap; justify-content: flex-end; gap: 6px; padding: 8px 12px; }
     .drawer-title { display: flex; flex: 1 0 100%; align-items: baseline; gap: 8px; }
     .drawer-title small { flex: none; font-size: 11px; }

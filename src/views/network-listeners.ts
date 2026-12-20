@@ -9,12 +9,20 @@ interface ListenerView {
   edit(anchor: HTMLElement): void;
 }
 
+function previous(value: string | number, live: string | number) {
+  return value === live ? nothing : html`<small class="listener-before">Was: ${live}</small>`;
+}
+
+function enabledLabel(enabled: boolean) {
+  return enabled ? 'Enabled' : 'Disabled';
+}
+
 // Compare each effective value with its own live setting. Other changes in
 // the system drawer must not mark unrelated listener rows as pending.
 export function renderNetworkListeners({settings, scalar, pending, edit}: ListenerView) {
   if (!settings) {
     return html`
-      <section class="monitor-panel" aria-label="Configured network listeners">
+      <section class="monitor-panel network-listeners" aria-label="Configured network listeners">
         <div class="runtime-heading">
           <div><h3>Configured listeners</h3><p>Ports, workers, and ingress acceptance</p></div>
           <span class="runtime-state warning">● Unavailable</span>
@@ -25,32 +33,30 @@ export function renderNetworkListeners({settings, scalar, pending, edit}: Listen
       </section>`;
   }
   const listeners = Object.values(listenerSettings(settings, scalar));
-  const ingress = (name: string, path: string, live: boolean, security: string, changed = false) => {
+  const ingress = (name: string, path: string, live: boolean, security: string, liveSecurity = security) => {
     const enabled = scalar(path, live);
-    return {name, enabled, security, pending: enabled !== live || changed};
+    return {name, enabled, live, security, liveSecurity, pending: enabled !== live || security !== liveSecurity};
   };
-  const localProtection = scalar(
-    'extended_local_destination_protection', settings.extendedLocalDestinationProtection,
-  );
-  const socksAuth = scalar('socks.proxy_authorization', settings.auxiliary.socksProxyAuthorization);
-  const connectAuth = scalar('http_connect.proxy_authorization', settings.auxiliary.httpConnectProxyAuthorization);
-  const loopback = scalar('http_api.loopback_only', settings.httpApi.loopbackOnly);
+  const protection = (value: boolean) => value ? 'Local destinations protected' : 'Local destinations allowed';
+  const authentication = (value: boolean) => value ? 'Authentication required' : 'Anonymous access';
+  const scope = (value: boolean) => value ? 'Loopback only' : 'Remote access allowed';
+  const {socksProxyAuthorization, httpConnectProxyAuthorization} = settings.auxiliary;
+  const {extendedLocalDestinationProtection: localProtection} = settings;
+  const {loopbackOnly} = settings.httpApi;
   const modes = [
     ingress('TPROXY', 'accept_tproxy', settings.acceptTproxy,
-      localProtection ? 'Local destinations protected' : 'Local destinations allowed',
-      localProtection !== settings.extendedLocalDestinationProtection),
+      protection(scalar('extended_local_destination_protection', localProtection)), protection(localProtection)),
     ingress('REDIRECT', 'accept_redirect', settings.acceptRedirect, 'Transparent interception'),
     ingress('SOCKS', 'accept_socks', settings.acceptSocks,
-      socksAuth ? 'Authentication required' : 'Anonymous access',
-      socksAuth !== settings.auxiliary.socksProxyAuthorization),
+      authentication(scalar('socks.proxy_authorization', socksProxyAuthorization)), authentication(socksProxyAuthorization)),
     ingress('HTTP CONNECT', 'accept_http_connect', settings.acceptHttpConnect,
-      connectAuth ? 'Authentication required' : 'Anonymous access',
-      connectAuth !== settings.auxiliary.httpConnectProxyAuthorization),
+      authentication(scalar('http_connect.proxy_authorization', httpConnectProxyAuthorization)),
+      authentication(httpConnectProxyAuthorization)),
     ingress('Management API', 'accept_api', settings.acceptApi,
-      loopback ? 'Loopback only' : 'Remote access allowed', loopback !== settings.httpApi.loopbackOnly),
+      scope(scalar('http_api.loopback_only', loopbackOnly)), scope(loopbackOnly)),
   ];
   return html`
-    <section class="monitor-panel" aria-label="Configured network listeners">
+    <section class="monitor-panel network-listeners" aria-label="Configured network listeners">
       <div class="runtime-heading">
         <h3>Configured listeners</h3>
         <div class="preflight-actions">
@@ -63,7 +69,8 @@ export function renderNetworkListeners({settings, scalar, pending, edit}: Listen
           <thead><tr><th>Listener</th><th>Port</th><th>Workers</th></tr></thead>
           <tbody>${listeners.map(listener => html`<tr>
             <td class="listener-name">${listener.name} ${listener.pending ? pending : nothing}</td>
-            <td>${listener.port}</td><td>${listener.workers}</td>
+            <td>${listener.port} ${previous(listener.port, listener.livePort)}</td>
+            <td>${listener.workers} ${previous(listener.workers, listener.liveWorkers)}</td>
           </tr>`)}</tbody>
         </table>
       </div>
@@ -72,8 +79,11 @@ export function renderNetworkListeners({settings, scalar, pending, edit}: Listen
           <thead><tr><th>Ingress mode</th><th>State</th><th>Security posture</th></tr></thead>
           <tbody>${modes.map(mode => html`<tr>
             <td class="listener-name">${mode.name} ${mode.pending ? pending : nothing}</td>
-            <td><span class="status ${mode.enabled ? '' : 'disabled'}">${mode.enabled ? 'Enabled' : 'Disabled'}</span></td>
-            <td>${mode.security}</td>
+            <td>
+              <span class="status ${mode.enabled ? '' : 'disabled'}">${enabledLabel(mode.enabled)}</span>
+              ${previous(enabledLabel(mode.enabled), enabledLabel(mode.live))}
+            </td>
+            <td>${mode.security} ${previous(mode.security, mode.liveSecurity)}</td>
           </tr>`)}</tbody>
         </table>
       </div>
