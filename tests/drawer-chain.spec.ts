@@ -119,6 +119,7 @@ type MockState = {
   metricsDelayMs?: number;
   interfaceSnapshotValid?: boolean;
   interfaceRolesValid?: boolean;
+  secondInterfaceRole?: boolean;
   interfaceSynchronizationErrors?: number;
   now?: number;
   collectorLastSuccessAgeMs?: number;
@@ -1039,7 +1040,10 @@ async function mockSystemApi(
         interface_roles: [{
           id: 'interface-role-0', description: 'LAN', match_type: 'if_name',
           match: 'lan*', role: 'Inside',
-        }],
+        }, ...(state.secondInterfaceRole ? [{
+          id: 'interface-role-1', description: 'WAN', match_type: 'if_name',
+          match: 'wan0', role: 'Outside',
+        }] : [])],
         present_groups: [
           'cli', 'web_rating', 'admin', 'tuning', 'socks', 'http_connect', 'http_api', 'webhook',
         ].filter(group => !state.absentSettingsGroups?.includes(group)),
@@ -1811,6 +1815,12 @@ test('creates and reorders interface-role rules through structural drafts', asyn
     op: 'create', collection: 'settings.interfaces',
     position: {before: 'interface-role-0'},
   });
+  const roles = editor.getByLabel('Assigned role', {exact: true});
+  await expect(roles).toHaveCount(2);
+  await expect(roles.first()).toHaveValue('DMZ');
+  await expect(roles.first()).not.toBeEditable();
+  await expect(roles.last()).toHaveValue('Inside');
+  await expect(roles.last()).toBeEditable();
 });
 
 test('requires confirmation before deleting an interface-role rule', async ({page}) => {
@@ -9626,4 +9636,27 @@ test('shows why a policy matched and restores the result after editing', async (
   await page.keyboard.press('Escape');
   await expect(search).toHaveValue('inspect');
   await expect(policy).toBeFocused();
+});
+
+test('keeps interface role paths stable after removing the preceding rule', async ({page}) => {
+  const state: MockState = {
+    smithproxy: 'ready', commitReady: true, secondInterfaceRole: true,
+    structuralCollections: ['settings.interfaces'], draftMutationBatches: [],
+    initialStructuralOperations: [{
+      op: 'delete', local_id: 'remove-lan', collection: 'settings.interfaces', entity_id: 'interface-role-0',
+    }],
+  };
+  await mockSystemApi(page, state, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Network', exact: true}).click();
+  await page.getByRole('button', {name: 'Interfaces', exact: true}).click();
+  await page.getByRole('button', {name: 'Edit role rules'}).click();
+  const editor = page.getByRole('dialog', {name: 'Edit System settings'});
+  const role = editor.getByLabel('Assigned role', {exact: true});
+  await expect(role).toHaveValue('Outside');
+  await role.fill('External');
+  await editor.getByRole('button', {name: 'Save to draft'}).click();
+  await expect.poll(() => state.draftMutationBatches).toEqual([[
+    {path: 'settings.interfaces.[1].role', value: 'External'},
+  ]]);
 });

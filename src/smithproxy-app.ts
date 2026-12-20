@@ -8152,9 +8152,9 @@ export class SmithproxyApp extends LitElement {
         operation.collection === 'settings.interfaces' &&
         (operation.op === 'create' || operation.op === 'move'),
     );
-    const liveRoles = (this.snapshot?.settings?.interfaceRoles ?? [])
-      .filter(role => !deletedIds.has(role.id));
-    return this.draftOrderedRows(liveRoles, operations);
+    // Bind live rows to their configuration paths before applying draft visibility.
+    const liveRoles = this.snapshot?.settings?.interfaceRoles ?? [];
+    return this.draftOrderedRows(liveRoles, operations).filter(row => !deletedIds.has(row.id));
   }
 
   private async createInterfaceRole(): Promise<void> {
@@ -15042,27 +15042,28 @@ export class SmithproxyApp extends LitElement {
             };
             const base = `settings.interfaces.[${liveIndex}]`;
             const pending = row.kind === 'create';
+            const fieldId = pending ? `pending-interface-role-${rowIndex}` : `settings-interface-role-${liveIndex}`;
             return html`<div class="form-grid">
-              <label for="settings-interface-role-${rowIndex}-description">Description</label>
-              <input id=${pending ? nothing : `settings-interface-role-${liveIndex}-description`} maxlength="128"
+              <label for="${fieldId}-description">Description</label>
+              <input id="${fieldId}-description" maxlength="128"
                 .value=${pending ? rule.description : scalar(`${base}.description`, rule.description)}
                 .readOnly=${pending || locked(`${base}.description`)}
                 placeholder="Optional administrator note" />
-              <label for="settings-interface-role-${rowIndex}-match-type">Match type</label>
-              <select id=${pending ? nothing : `settings-interface-role-${liveIndex}-match-type`}
+              <label for="${fieldId}-match-type">Match type</label>
+              <select id="${fieldId}-match-type"
                 .value=${pending ? rule.matchType : scalar(`${base}.match_type`, rule.matchType)}
                 ?disabled=${pending || locked(`${base}.match_type`)}>
                 <option value="">Incomplete</option>
                 <option value="if_name">Interface name</option>
                 <option value="if_address">Interface address</option>
               </select>
-              <label for="settings-interface-role-${rowIndex}-match">Match</label>
-              <input id=${pending ? nothing : `settings-interface-role-${liveIndex}-match`} maxlength="128"
+              <label for="${fieldId}-match">Match</label>
+              <input id="${fieldId}-match" maxlength="128"
                 .value=${pending ? rule.match : scalar(`${base}.match`, rule.match)}
                 .readOnly=${pending || locked(`${base}.match`)}
                 placeholder=${rule.matchType === 'if_address' ? 'Address or CIDR' : 'Exact interface name'} />
-              <label for="settings-interface-role-${rowIndex}-role">Assigned role</label>
-              <input id=${pending ? nothing : `settings-interface-role-${liveIndex}-role`} maxlength="128" required
+              <label for="${fieldId}-role">Assigned role</label>
+              <input id="${fieldId}-role" maxlength="128" required
                 .value=${pending ? rule.role : scalar(`${base}.role`, rule.role)}
                 .readOnly=${pending || locked(`${base}.role`)} />
               <span></span><span class="inline-actions">
