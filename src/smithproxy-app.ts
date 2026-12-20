@@ -12637,16 +12637,24 @@ export class SmithproxyApp extends LitElement {
       </article>`;
     }
     if (this.systemView === 'administrators') return this.renderAdministratorCard(this.managementViews);
+    // Reading gui.cfg can succeed while the archive hash needed for publishing is missing.
+    const missingArchive = this.configSaveAvailable && !this.archiveInventory;
+    const archiveFailure = missingArchive && this.archiveError
+      ? 'Startup archive unavailable. Refresh to retry before editing GUI settings.'
+      : undefined;
     return this.managementViews.renderGuiConfigurationCard({
       value: this.guiConfiguration,
       draft: this.guiConfigurationDraft,
       busy: this.guiConfigurationBusy,
-      error: this.guiConfigurationError,
+      error: this.guiConfigurationError ?? archiveFailure,
       canPublish: this.configSaveAvailable && Boolean(this.archiveInventory && this.snapshot?.revision),
       updateDraft: draft => { this.guiConfigurationDraft = draft; },
       edit: () => this.editGuiConfiguration(),
       save: () => { void this.saveGuiConfiguration(); },
-      refresh: () => { void this.loadGuiConfiguration(); },
+      refresh: () => {
+        if (missingArchive) void this.loadArchiveInventory();
+        void this.loadGuiConfiguration();
+      },
     });
   }
 

@@ -8623,6 +8623,38 @@ test('keeps startup backups usable when management tools fail to load', async ({
   await expect(page.getByRole('heading', {name: 'Configuration backups'})).toBeVisible();
 });
 
+test('retries missing archive metadata from GUI service after a failed read', async ({page}) => {
+  const revision = 'sha256:' + '2'.repeat(64);
+  await mockSystemApi(page, {
+    smithproxy: 'ready', configSaveReady: true,
+    configRevision: revision, savedConfigRevision: revision,
+  }, true);
+  let available = false;
+  let reads = 0;
+  await page.route('**/api/v1/config/archive', route => {
+    reads += 1;
+    return route.fulfill(available
+      ? {json: {state: 'ready', content_hash: revision, resources: []}}
+      : {status: 503, json: {error: 'Unavailable'}});
+  });
+  await page.route('**/api/v1/config/gui', route => route.fulfill({json: {
+    state: 'absent', restart_required: false,
+  }}));
+  await page.goto('/');
+  await page.getByRole('button', {name: 'System', exact: true}).click();
+  await page.getByRole('button', {name: 'GUI service', exact: true}).click();
+  const gui = page.locator('[data-system-section="gui-service"]');
+  const configure = gui.getByRole('button', {name: 'Configure GUI service'});
+  await expect(configure).toBeDisabled();
+  await expect(gui.getByRole('alert')).toContainText('Startup archive unavailable');
+  const failedReads = reads;
+  available = true;
+  await gui.getByRole('button', {name: 'Refresh'}).click();
+  await expect(configure).toBeEnabled();
+  await expect(gui.getByRole('alert')).toHaveCount(0);
+  expect(reads).toBe(failedReads + 1);
+});
+
 test('distinguishes an unavailable GUI service configuration from an absent file', async ({page}) => {
   const revision = 'sha256:' + '2'.repeat(64);
   await mockSystemApi(page, {
