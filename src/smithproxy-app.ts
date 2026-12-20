@@ -635,6 +635,7 @@ export class SmithproxyApp extends LitElement {
   static styles = smithproxyAppStyles;
 
   private readonly compactNavigation = window.matchMedia('(max-width: 620px)');
+  private currentMobileCategory: HTMLElement | null = null;
   private readonly refreshNavigation = () => this.requestUpdate();
 
   connectedCallback(): void {
@@ -4740,7 +4741,18 @@ export class SmithproxyApp extends LitElement {
     if (this.activeSection !== 'Search' && this.searchQuery) this.searchQuery = '';
   }
 
+  private revealMobileCategory(): void {
+    const category = this.compactNavigation.matches
+      ? this.renderRoot.querySelector<HTMLElement>('.object-subnav:not([hidden]) button[aria-current="page"]')
+      : null;
+    // Preserve manual scrolling during background refreshes.
+    if (category === this.currentMobileCategory) return;
+    this.currentMobileCategory = category;
+    category?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+  }
+
   protected updated(): void {
+    this.revealMobileCategory();
     this.syncDrawerEditLocks();
     this.syncSensitiveConfigurationVisibility();
     // Resolve task-specific shortcuts only after the newly opened drawer is

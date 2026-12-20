@@ -9940,3 +9940,16 @@ for (const draft of [false, true]) {
     }
   });
 }
+
+test('reveals the active category when navigation moves above the workspace', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.goto('/');
+  const nav = page.getByRole('navigation', {name: 'Primary navigation'});
+  await nav.getByRole('button', {name: 'System', exact: true}).click();
+  const active = nav.getByRole('button', {name: 'Administrators', exact: true});
+  await active.click();
+  await page.setViewportSize({width: 390, height: 800});
+  await expect(active).toBeInViewport({ratio: 1});
+  await nav.getByRole('button', {name: 'System settings', exact: true}).click();
+  await expect(nav.getByRole('button', {name: 'System settings', exact: true})).toBeInViewport({ratio: 1});
+});
