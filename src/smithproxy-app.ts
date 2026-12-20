@@ -420,6 +420,7 @@ export class SmithproxyApp extends LitElement {
   @state() private gatewaySession: GatewaySession | undefined;
   @state() private gatewaySessionError: string | undefined;
   @state() private administratorInventory: AdministratorInventory | undefined;
+  @state() private administratorQuery = '';
   @state() private administratorInventoryBusy = false;
   @state() private administratorError: string | undefined;
   @state() private administratorSuccess: string | undefined;
@@ -1181,6 +1182,7 @@ export class SmithproxyApp extends LitElement {
   }
 
   private clearAdministratorState(): void {
+    this.administratorQuery = '';
     this.administratorInventory = undefined;
     this.administratorInventoryBusy = false;
     this.administratorEditor = undefined;
@@ -1774,6 +1776,7 @@ export class SmithproxyApp extends LitElement {
           editor.name, editor.password, inventory.revision, inventory.contentHash);
       if (!this.administratorAccessIsCurrent(accessEpoch)) return;
       this.administratorEditor = undefined;
+      if (editor.mode === 'create') this.administratorQuery = '';
       this.administratorSuccess = editor.mode === 'create'
         ? `${result.administrator} is available immediately.`
         : `${result.administrator} password changed; previous sessions were revoked.`;
@@ -12620,6 +12623,11 @@ export class SmithproxyApp extends LitElement {
   private renderAdministratorCard() {
     return renderAdministratorView({
       inventory: this.administratorInventory,
+      query: this.administratorQuery,
+      filter: query => {
+        this.administratorActionArmed = undefined;
+        this.administratorQuery = query;
+      },
       busy: this.administratorInventoryBusy,
       error: this.administratorError,
       success: this.administratorSuccess,

@@ -8364,6 +8364,54 @@ test('manages Core-owned administrators independently from GUI service settings'
     .toContainText('Password changed. Sign in again with the new password.');
 });
 
+test('finds administrators without changing account protections or keeping confirmations', async ({page}) => {
+  await mockSystemApi(page, {
+    smithproxy: 'ready', gatewayMode: 'standalone', gatewayAuthenticated: true,
+    gatewayAdministrator: 'admin-1',
+  }, true);
+  await page.route('**/api/v1/admin/administrators', async route => route.fulfill({json: {
+    state: 'ready', revision: `sha256:${'2'.repeat(64)}`, content_hash: `sha256:${'a'.repeat(64)}`,
+    restart_required: false,
+    authentication: {socket_enabled: true, socket_path: '/run/smithproxy/admin-auth.sock'},
+    administrators: Array.from({length: 8}, (_, i) => ({
+      name: `admin-${i + 1}`, enabled: true, password_authentication: true, authorized_keys: [],
+    })),
+  }}));
+  await page.setViewportSize({width: 390, height: 800});
+  await page.goto('/');
+  const button = (name: string) => page.getByRole('button', {name, exact: true});
+  await button('System').click();
+  await button('Administrators').click();
+  const accounts = page.getByRole('list', {name: 'Configured administrators'});
+  await expect(accounts.getByRole('listitem')).toHaveCount(8);
+  await expect(button('Add administrator')).toBeInViewport();
+  const search = page.getByRole('searchbox', {name: 'Filter by name', exact: true});
+  await search.fill('ADMIN-8');
+  await expect(page.getByText('1 of 8 accounts')).toBeVisible();
+  await expect(accounts.getByRole('listitem')).toHaveCount(1);
+  await expect(button('Disable admin-8')).toBeEnabled();
+  await button('Add administrator').click();
+  const name = page.getByLabel('Administrator name');
+  await name.fill('admin-2');
+  await expect(name).toHaveAccessibleDescription('An administrator with this name already exists.');
+  await button('Cancel').click();
+  await expect(search).toHaveValue('ADMIN-8');
+  await button('Remove admin-8').click();
+  await expect(button('Confirm remove admin-8')).toBeVisible();
+  await search.fill('admin-1');
+  await expect(button('Remove admin-1')).toBeDisabled();
+  await search.fill('admin-8');
+  await expect(button('Remove admin-8')).toBeVisible();
+  await button('Change password for admin-8').click();
+  await button('Cancel').click();
+  await expect(search).toHaveValue('admin-8');
+  await expect(button('Change password for admin-8')).toBeFocused();
+  await search.fill('absent');
+  await expect(page.getByText('No administrators match this name.')).toBeVisible();
+  await button('Clear filters').click();
+  await expect(accounts.getByRole('listitem')).toHaveCount(8);
+});
+
 test('protects the final enabled administrator in gateway mode', async ({page}) => {
   const revision = `sha256:${'2'.repeat(64)}`;
   const archiveHash = `sha256:${'a'.repeat(64)}`;

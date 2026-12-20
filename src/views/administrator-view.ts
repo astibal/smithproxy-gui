@@ -15,6 +15,8 @@ export interface AdministratorKeysEditor {
 
 export interface AdministratorViewModel {
   inventory: AdministratorInventory | undefined;
+  query: string;
+  filter(query: string): void;
   busy: boolean;
   error: string | undefined;
   success: string | undefined;
@@ -44,12 +46,17 @@ export interface AdministratorViewModel {
  */
 export function renderAdministratorView(model: AdministratorViewModel): TemplateResult {
   const {inventory, editor, keysEditor} = model;
-  const enabledCount = inventory?.administrators.filter(item => item.enabled).length ?? 0;
+  const accounts = inventory?.administrators ?? [];
+  const showFilter = accounts.length >= 5 || Boolean(model.query);
+  const query = model.query.trim().toLowerCase();
+  const visible = query ? accounts.filter(item => item.name.toLowerCase().includes(query)) : accounts;
+  // Only the rendered rows are filtered. Lockout and duplicate checks use the entire inventory.
+  const enabledCount = accounts.filter(item => item.enabled).length;
   const signedInName = model.authenticated ? model.currentAdministrator : undefined;
   const showSessionIdentity = inventory && signedInName &&
-    !inventory.administrators.some(item => item.name === signedInName);
+    !accounts.some(item => item.name === signedInName);
   const name = editor?.name.trim();
-  const duplicate = editor?.mode === 'create' && inventory?.administrators.some(item => item.name === name);
+  const duplicate = editor?.mode === 'create' && accounts.some(item => item.name === name);
   const editorNameValid = validAdministratorName(name) && !duplicate;
   const editorPasswordLengthInvalid = editor !== undefined && editor.password.length > 0 &&
     (editor.password.length < 14 || editor.password.length > 1024);
@@ -67,9 +74,13 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
   return html`<article class="domain-card job-card" data-system-section="administrators">
     <header>
       <h3>Administrators</h3>
-      <span class="runtime-state ${inventory && enabledCount > 0 ? 'success' : 'warning'}">
-        ● ${model.busy ? 'Loading' : inventory ? `${enabledCount} enabled` : 'Unavailable'}
-      </span>
+      ${query && inventory && !editor && !keysEditor && !model.busy ? html`
+        <span class="list-filter-summary" role="status">${visible.length} of ${accounts.length} accounts</span>
+      ` : html`
+        <span class="runtime-state ${inventory && enabledCount > 0 ? 'success' : 'warning'}">
+          ● ${model.busy ? 'Loading' : inventory ? `${enabledCount} enabled` : 'Unavailable'}
+        </span>
+      `}
     </header>
     ${showSessionIdentity ? html`
       <p>Signed in as <code>${signedInName}</code>. This identity is not in the configured account list.</p>
@@ -163,9 +174,27 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
         </div>
       </form>
     ` : html`
-      ${inventory && inventory.administrators.length > 0 ? html`
+      <div class="list-filters">
+        ${showFilter ? html`
+          <div class="administrator-filter">
+            <label class="list-filter">Filter by name
+              <input type="search" maxlength="64" .value=${model.query}
+                @input=${(event: Event) => model.filter((event.currentTarget as HTMLInputElement).value)} />
+            </label>
+            <button type="button" class="secondary" ?disabled=${!model.query}
+              @click=${() => model.filter('')}>Clear filters</button>
+          </div>
+        ` : nothing}
+        <button class="primary" type="button"
+          ?disabled=${model.busy || !inventory || !model.authenticated}
+          data-admin-editor="create" @click=${() => model.beginEditor('create')}>Add administrator</button>
+        <button class="secondary" type="button"
+          ?disabled=${model.busy || !model.authenticated}
+          @click=${() => model.refresh()}>Refresh</button>
+      </div>
+      ${visible.length > 0 ? html`
         <div class="administrator-list" role="list" aria-label="Configured administrators">
-        ${inventory.administrators.map(administrator => {
+        ${visible.map(administrator => {
           const current = administrator.name === model.currentAdministrator;
           const finalEnabled = administrator.enabled && enabledCount === 1;
           const stateChangeProtected = current || finalEnabled;
@@ -251,17 +280,11 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
           </span>`;
         })}
         </div>
+      ` : accounts.length ? html`
+        <p role="status">No administrators match this name.</p>
       ` : inventory ? html`
         <p>No administrator accounts are configured.</p>
       ` : html`<p>${inventoryUnavailableMessage}</p>`}
-      <div class="archive-actions">
-        <button class="primary" type="button"
-          ?disabled=${model.busy || !inventory || !model.authenticated}
-          data-admin-editor="create" @click=${() => model.beginEditor('create')}>Add administrator</button>
-        <button class="secondary" type="button"
-          ?disabled=${model.busy || !model.authenticated}
-          @click=${() => model.refresh()}>Refresh</button>
-      </div>
     `}
     ${editor || keysEditor ? errorNotice : nothing}
   </article>`;
