@@ -4690,7 +4690,7 @@ test('confirms policy deletion and blocks removal of referenced objects', async 
   const table = page.getByRole('table', {name: 'Pending draft changes'});
   await expect(table).toContainText('policy · delete');
   await expect(table).toContainText('policy-0');
-  await table.getByRole('button', {name: /Remove delete operation/u}).click();
+  await table.getByRole('button', {name: /Undo deletion of .*policy-0/u}).click();
   await expect(page.getByText('No pending changes')).toBeVisible();
   expect(state.structuralRemovalRequests).toHaveLength(1);
 });
@@ -7716,6 +7716,14 @@ test('marks visible unused primitive objects for deletion in one confirmed atomi
   expect(request.operations[2]).toMatchObject({
     op: 'delete', collection: 'proto_objects', entity_id: 'protocol-1',
   });
+
+  await page.getByRole('button', {name: 'Review draft · 3'}).click();
+  const changes = page.getByRole('table', {name: 'Pending draft changes'});
+  await expect(changes).toContainText('unused-branch (address-2)');
+  await expect(changes).toContainText('unused-admin (port-1)');
+  await expect(changes.getByRole('button', {name: 'Undo deletion of unused-admin (port-1)'}))
+    .toHaveText('Undo deletion');
+  await expect(changes).toContainText('unused-udp (protocol-1)');
 });
 
 test('excludes collapsed groups from cleanup with and without object filters', async ({page}) => {

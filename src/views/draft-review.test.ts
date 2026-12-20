@@ -1,12 +1,12 @@
 import {describe, expect, it} from 'vitest';
 import type {DraftCreateOperation, DraftPosition} from '../api/draft-client';
-import {draftOperationSummary, draftPolicyNames} from './draft-review';
+import {draftOperationSummary, draftEntityNames} from './draft-review';
 
 const anchor: DraftCreateOperation = {
   op: 'create', clientId: 'anchor', localId: 'create-anchor', collection: 'policy',
   fields: {name: 'Office'}, position: {kind: 'first', reference: null}, parentId: null,
 };
-const names = draftPolicyNames([], [anchor]);
+const names = draftEntityNames(undefined, [anchor], () => undefined);
 
 describe('draft placement descriptions', () => {
   const cases: Array<[DraftPosition, string]> = [
@@ -38,6 +38,14 @@ describe('draft placement descriptions', () => {
     const fields = {name: 'profile', type: 'private', value: 'hidden'};
     const other: DraftCreateOperation = {...anchor, collection: 'tls_profiles', fields};
     expect(draftOperationSummary(other, names).after).toBe('profile · 3 fields · First');
+  });
+
+  it('looks up deletions by collection and falls back to the original ID', () => {
+    const labels = new Map([['port_objects:one', 'web'], ['tls_profiles:one', 'inspection']]);
+    const remove = {op: 'delete', localId: 'remove', entityId: 'one'} as const;
+    expect(draftOperationSummary({...remove, collection: 'port_objects'}, labels).before).toBe('web (one)');
+    expect(draftOperationSummary({...remove, collection: 'tls_profiles'}, labels).before).toBe('inspection (one)');
+    expect(draftOperationSummary({...remove, collection: 'address_objects'}, labels).before).toBe('one');
   });
 
   it('keeps policy names out of unrelated collections using the same identifier', () => {

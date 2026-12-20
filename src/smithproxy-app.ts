@@ -132,7 +132,7 @@ import {systemWorkerFields} from './app/worker-fields';
 import {systemTuningFields} from './app/tuning-fields';
 import {renderSidebarNavigation, type ExpandableNavigationItem} from './views/sidebar-navigation';
 import {
-  actionTone, draftPolicyNames, draftValueSummary, renderDraftDependencies,
+  actionTone, draftEntityNames, draftOperationSummary, draftValueSummary, renderDraftDependencies,
   renderDraftOperation, renderDraftSections, renderDraftValue,
 } from './views/draft-review';
 import {parsePlacement, placementValue, renderPlacementOptions} from './views/draft-placement';
@@ -8752,7 +8752,10 @@ export class SmithproxyApp extends LitElement {
     const revealRow = (key: string) => this.revealDraftRow(key);
     const changes = this.workspaceDraft?.changes ?? [];
     const structuralOperations = this.workspaceDraft?.structuralOperations ?? [];
-    const policyNames = draftPolicyNames(this.snapshot?.policies ?? [], structuralOperations);
+    const entityNames = draftEntityNames(this.snapshot, structuralOperations, profile => {
+      const type = this.profileType(profile);
+      return type ? profileCreateCollections[type] : undefined;
+    });
     const persistentValues = this.snapshot
       ? persistentConfigurationValues(this.snapshot) : new Map<string, ConfigValue>();
     const pendingCount = changes.length + structuralOperations.length;
@@ -8896,13 +8899,18 @@ export class SmithproxyApp extends LitElement {
             })}
             ${repeat(structuralOperations, operation => operation.localId, operation => {
               const removalBlocker = pendingCreateRemovalBlocker(this.workspaceDraft, operation.localId);
+              const summary = draftOperationSummary(operation, entityNames);
+              const undoDeletion = operation.op === 'delete';
+              const removalLabel = undoDeletion
+                ? `Undo deletion of ${summary.before}`
+                : `Remove ${operation.op} operation ${operation.localId} from draft`;
               return html`
               <div class="draft-row" role="row" tabindex="-1" data-draft-row=${`operation:${operation.localId}`}>
                 <div class="draft-path" role="cell">
                   ${operation.collection} · ${operation.op}
                   ${renderDraftDependencies(removalBlocker, revealRow)}
                 </div>
-                <div class="draft-value" role="cell">${renderDraftOperation(operation, policyNames)}</div>
+                <div class="draft-value" role="cell">${renderDraftOperation(operation, summary)}</div>
                 <span class="draft-actions" role="cell">
                   ${(operation.op === 'create' && [
                     'address_objects', 'port_objects', 'proto_objects', 'policy',
@@ -8922,12 +8930,14 @@ export class SmithproxyApp extends LitElement {
                       )}>Edit</button>
                   ` : nothing}
                   <button class="secondary" type="button"
-                    aria-label=${`Remove ${operation.op} operation ${operation.localId} from draft`}
+                    aria-label=${removalLabel}
                     title=${removalBlocker?.message ?? nothing}
                     ?disabled=${removalBlocker !== undefined || this.draftSaving ||
                       this.draftValidating || this.draftCommitting}
                     @click=${(event: MouseEvent) =>
-                      this.removeReviewedRow(event, () => this.removeDraftOperation(operation.localId))}>Remove</button>
+                      this.removeReviewedRow(event, () => this.removeDraftOperation(operation.localId))}>
+                    ${undoDeletion ? 'Undo deletion' : 'Remove'}
+                  </button>
                 </span>
               </div>`;
             })}

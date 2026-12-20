@@ -1,5 +1,5 @@
 import {html, nothing} from 'lit';
-import type {PolicySummary} from '../api/models';
+import type {ConfigSnapshot, ProfileObject} from '../api/models';
 import type {DraftAuthIdentity, DraftCreateOperation, DraftPreflight, DraftScalar, DraftSnapshot, DraftStructuralOperation} from '../api/draft-client';
 import type {RemovalBlocker} from '../state/draft-dependencies';
 import {displayState} from '../state/system-status';
@@ -59,24 +59,43 @@ export function renderDraftValue(value: DraftScalar) {
   return summary;
 }
 
-// Keep the identifier alongside the name: policy names need not be unique.
-export function draftPolicyNames(
-  policies: ReadonlyArray<PolicySummary>, operations: ReadonlyArray<DraftStructuralOperation>,
+// IDs are local to a collection. Only index collections referenced by the draft.
+export function draftEntityNames(
+  snapshot: ConfigSnapshot | undefined, operations: ReadonlyArray<DraftStructuralOperation>,
+  profileCollection: (profile: ProfileObject) => DraftStructuralOperation['collection'] | undefined,
 ): ReadonlyMap<string, string> {
   const names = new Map<string, string>();
+  const deleted = new Set(operations.filter(item => item.op === 'delete').map(item => item.collection));
+  if (snapshot && deleted.size) {
+    if (deleted.has('address_objects')) {
+      for (const item of snapshot.addresses) names.set(`address_objects:${item.id}`, item.name);
+    }
+    if (deleted.has('port_objects')) {
+      for (const item of snapshot.ports) names.set(`port_objects:${item.id}`, item.name);
+    }
+    if (deleted.has('proto_objects')) {
+      for (const item of snapshot.protocols) names.set(`proto_objects:${item.id}`, item.name);
+    }
+    const deletingProfiles = [...deleted].some(key => key === 'routing' || key.endsWith('_profiles'));
+    for (const profile of deletingProfiles ? snapshot.profiles : []) {
+      const collection = profileCollection(profile);
+      if (collection && deleted.has(collection)) names.set(`${collection}:${profile.id}`, profile.name);
+    }
+  }
+
   if (!operations.some(item => item.collection === 'policy')) return names;
-  for (const policy of policies) names.set(policy.id, policy.name);
+  for (const policy of snapshot?.policies ?? []) names.set(`policy:${policy.id}`, policy.name);
   for (const item of operations) {
     if (item.collection !== 'policy' || item.op !== 'create') continue;
     const name = item.fields['name'];
-    if (typeof name === 'string') names.set(`client:${item.clientId}`, name);
+    if (typeof name === 'string') names.set(`policy:client:${item.clientId}`, name);
   }
   return names;
 }
 
-export function draftOperationSummary(operation: DraftStructuralOperation, policyNames: ReadonlyMap<string, string>) {
+export function draftOperationSummary(operation: DraftStructuralOperation, entityNames: ReadonlyMap<string, string>) {
   const describe = (id: string) => {
-    const name = operation.collection === 'policy' ? policyNames.get(id) : undefined;
+    const name = entityNames.get(`${operation.collection}:${id}`);
     return name && name !== id ? `${name} (${id})` : id;
   };
   if (operation.op === 'delete') return {before: describe(operation.entityId), after: 'Deleted'};
@@ -145,8 +164,9 @@ function renderNewPolicy({fields}: DraftCreateOperation, title: string) {
   `;
 }
 
-export function renderDraftOperation(operation: DraftStructuralOperation, policyNames: ReadonlyMap<string, string>) {
-  const {before, after} = draftOperationSummary(operation, policyNames);
+export function renderDraftOperation(
+  operation: DraftStructuralOperation, {before, after}: ReturnType<typeof draftOperationSummary>,
+) {
   if (operation.op === 'create' && operation.collection === 'policy') return renderNewPolicy(operation, after);
   if (operation.op === 'create') return html`<strong>${after}</strong>`;
   return html`<span class="draft-transition">
