@@ -8654,15 +8654,18 @@ export class SmithproxyApp extends LitElement {
   }
 
   private handleKeydown(event: KeyboardEvent): void {
+    // Let input methods and nested controls handle their own cancellation.
+    if (event.isComposing || event.defaultPrevented) return;
+
     if (event.key === 'Escape' && this.drawers.length > 0) {
       event.preventDefault();
       this.requestCloseDrawer(this.drawers.length - 1);
       return;
     }
-    if (this.activeSection === 'Search' && !this.drawers.length && !event.isComposing) {
+    if (this.activeSection === 'Search' && !this.drawers.length) {
       this.navigateSearchResults(event);
     }
-    if (event.key === 'Escape' && this.searchQuery && !event.isComposing) {
+    if (event.key === 'Escape' && this.searchQuery) {
       event.preventDefault();
       this.searchQuery = '';
       this.activeSection = this.searchReturnSection;

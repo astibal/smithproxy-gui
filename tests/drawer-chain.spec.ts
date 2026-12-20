@@ -1237,6 +1237,29 @@ test('offers the slide-out CLI only when a real broker capability is available',
   expect(cliInputs.at(-1)?.toString()).toBe('configure engine\redit policy\redit [0]\r');
 });
 
+test('keeps terminal Escape inside the CLI while reviewing search results', async ({page}) => {
+  const inputs: string[] = [];
+  await page.routeWebSocket('**/api/v1/console', socket => {
+    socket.onMessage(message => inputs.push(message.toString()));
+  });
+  await mockSystemApi(page, {smithproxy: 'ready', consoleReady: true}, true, false);
+  await page.goto('/');
+  const search = page.getByPlaceholder('Search configuration');
+  await search.fill('office');
+  const results = page.getByRole('group', {name: 'Search results'});
+  await expect(results).toBeVisible();
+  const cli = page.getByRole('region', {name: 'Smithproxy CLI console'});
+  await cli.getByRole('button', {name: /Console/}).click();
+  await expect(cli.getByText('Connected to Smithproxy CLI')).toBeVisible();
+  const input = cli.locator('textarea');
+  await input.press('Escape');
+  await expect.poll(() => inputs).toContain('\x1b');
+  await expect(results).toBeVisible();
+  await expect(input).toBeFocused();
+  await search.press('Escape');
+  await expect(results).toHaveCount(0);
+});
+
 test('reconnects the CLI after the broker closes a session', async ({page}) => {
   let cliConnections = 0;
   await page.routeWebSocket('**/api/v1/console', socket => {
@@ -1264,6 +1287,10 @@ test('keeps the collapsed console compact and toggles it with Backquote', async 
   const toggle = consoleRegion.getByRole('button', {name: /Console/u});
   await expect(consoleRegion).toHaveCSS('height', '31px');
 
+  await toggle.dispatchEvent('keydown', {
+    code: 'Backquote', isComposing: true, bubbles: true, composed: true,
+  });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await page.keyboard.press('`');
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await expect(consoleRegion.locator('.xterm')).toBeVisible();
@@ -5624,6 +5651,11 @@ test('wraps focus inside the nested editor and restores its opener', async ({pag
   const last = editor.getByRole('button', {name: 'Duplicate object'});
   await expect(first).toBeVisible();
   await expect(last).toBeEnabled();
+  // The input method owns Escape while composing text.
+  await editor.locator('input:visible').first().dispatchEvent('keydown', {
+    key: 'Escape', code: 'Escape', isComposing: true, bubbles: true, composed: true,
+  });
+  await expect(editor).toBeVisible();
   await last.focus();
   await page.keyboard.press('Tab');
   await expect(first).toBeFocused();

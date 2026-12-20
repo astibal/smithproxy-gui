@@ -109,7 +109,7 @@ export class SmithproxyConsole extends LitElement {
 
   /** Toggles the console globally without stealing Backquote from form fields. */
   private readonly handleShortcut = (event: KeyboardEvent): void => {
-    if (event.code !== 'Backquote' || event.repeat ||
+    if (event.code !== 'Backquote' || event.isComposing || event.repeat ||
         event.altKey || event.ctrlKey || event.metaKey) return;
 
     const path = event.composedPath();
@@ -153,7 +153,7 @@ export class SmithproxyConsole extends LitElement {
       // local drawer shortcut at its capture boundary before xterm can turn
       // it into remote CLI input.
       this.terminalHost.addEventListener('keydown', event => {
-        if (event.code !== 'Backquote' ||
+        if (event.code !== 'Backquote' || event.isComposing ||
             event.altKey || event.ctrlKey || event.metaKey) return;
         event.preventDefault();
         event.stopImmediatePropagation();
