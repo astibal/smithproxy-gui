@@ -9549,22 +9549,34 @@ export class SmithproxyApp extends LitElement {
     return values.some(value => String(value).toLocaleLowerCase().includes(query));
   }
 
-  private profileSearchValues(item: ProfileObject, prefix: string | undefined): ReadonlyArray<string | number> {
-    const scalar = <T extends ConfigScalar>(field: string, fallback: T): T =>
+  private profileMatchDetail(item: ProfileObject, prefix: string | undefined, query: string): string | undefined {
+    const value = <T extends ConfigScalar>(field: string, fallback: T): T =>
       prefix ? this.presentedValue(`${prefix}${field}`, fallback) : fallback;
-    const strings = (field: string, fallback: ReadonlyArray<string>): ReadonlyArray<string> =>
-      prefix ? this.presentedListValue(`${prefix}${field}`, fallback, 'string') : fallback;
-    const numbers = (field: string, fallback: ReadonlyArray<number>): ReadonlyArray<number> =>
-      prefix ? this.presentedListValue(`${prefix}${field}`, fallback, 'number') : fallback;
-    const booleanNumber = (field: string, fallback: boolean): number => Number(scalar(field, fallback));
-    const values: Array<string | number> = [scalar('name', item.name), item.type];
+    if (this.searchMatches([value('name', item.name), item.type], query)) return item.type;
+
+    // Keep the field alongside the displayed value. Only search the existing
+    // allowlist, including its aliases, never the serialized profile.
+    type Field = {label: string; value: string | number};
+    const scalar = (field: string, fallback: string | number, label = field): Field =>
+      ({label, value: value(field, fallback)});
+    const booleanNumber = (field: string, fallback: boolean): Field =>
+      ({label: field, value: Number(value(field, fallback))});
+    const strings = (field: string, fallback: ReadonlyArray<string>, label: string): Field[] => {
+      const items = prefix ? this.presentedListValue(`${prefix}${field}`, fallback, 'string') : fallback;
+      return items.map(value => ({label, value}));
+    };
+    const numbers = (field: string, fallback: ReadonlyArray<number>): Field[] => {
+      const items = prefix ? this.presentedListValue(`${prefix}${field}`, fallback, 'number') : fallback;
+      return items.map(value => ({label: field, value}));
+    };
+    const values: Array<Field | string> = [];
 
     if (item.routing) values.push(
-      ...strings('dnat_address', item.routing.destinationAddresses),
-      ...strings('dnat_port', item.routing.destinationPorts),
-      scalar('dnat_lb_method', item.routing.loadBalancingMethod),
-      scalar('rewrite_sni', item.routing.rewriteSni),
-      scalar('rewrite_sni_to', item.routing.rewriteSniTo),
+      ...strings('dnat_address', item.routing.destinationAddresses, 'Destination address'),
+      ...strings('dnat_port', item.routing.destinationPorts, 'Destination port'),
+      scalar('dnat_lb_method', item.routing.loadBalancingMethod, 'Load balancing'),
+      scalar('rewrite_sni', item.routing.rewriteSni, 'Rewrite SNI match'),
+      scalar('rewrite_sni_to', item.routing.rewriteSniTo, 'Rewrite SNI target'),
       'destination address', 'destination port', 'load balancing', 'rewrite sni',
     );
     if (item.tls) values.push(
@@ -9595,7 +9607,8 @@ export class SmithproxyApp extends LitElement {
       booleanNumber('sslkeylog', item.tls.sslKeyLog),
       scalar('client_hello_timeout', item.tls.clientHelloTimeoutMs),
       scalar('handshake_timeout', item.tls.handshakeTimeoutMs),
-      item.tls.sniBypass.length, scalar('client_cert_action', item.tls.clientCertificateAction),
+      {label: 'SNI bypass rules', value: item.tls.sniBypass.length},
+      scalar('client_cert_action', item.tls.clientCertificateAction, 'Client certificate action'),
       scalar('alerts', item.tls.alerts),
       'inspection', 'pfs', 'certificate', 'ocsp', 'alpn', 'sni', 'alerts',
     );
@@ -9607,18 +9620,20 @@ export class SmithproxyApp extends LitElement {
     );
     if (item.content) values.push(
       booleanNumber('write_payload', item.content.writePayload),
-      scalar('write_format', item.content.writeFormat),
+      scalar('write_format', item.content.writeFormat, 'Capture format'),
       booleanNumber('webhook_enable', item.content.webhookEnabled),
       booleanNumber('webhook_lock_traffic', item.content.webhookLocksTraffic),
       booleanNumber('ja4_tls_ch', item.content.ja4TlsClientHello),
       booleanNumber('ja4_tls_ch_ignore_sni', item.content.ja4TlsClientHelloIgnoresSni),
       booleanNumber('ja4_tls_sh', item.content.ja4TlsServerHello),
       booleanNumber('ja4_http', item.content.ja4Http),
-      item.content.ruleCount, Number(item.content.sessionFilterConfigured),
+      {label: 'Content rules', value: item.content.ruleCount},
+      {label: 'Session filter configured', value: Number(item.content.sessionFilterConfigured)},
       'payload capture', 'capture format', 'webhook', 'ja4', 'content rules',
     );
     if (item.ssh) values.push(
-      scalar('hostkey_policy', item.ssh.hostKeyPolicy), Number(item.ssh.hostKeyConfigured),
+      scalar('hostkey_policy', item.ssh.hostKeyPolicy, 'Upstream host-key policy'),
+      {label: 'Host key configured', value: Number(item.ssh.hostKeyConfigured)},
       booleanNumber('shell', item.ssh.shell), booleanNumber('exec', item.ssh.exec),
       booleanNumber('subsystem', item.ssh.subsystem), booleanNumber('pty', item.ssh.pty),
       booleanNumber('environment', item.ssh.environment),
@@ -9634,16 +9649,26 @@ export class SmithproxyApp extends LitElement {
       'request id', 'randomize', 'cached responses',
     );
     if (item.script) {
-      const type = scalar('type', item.script.runtime === 'python' ? 0 : item.script.runtime === 'go' ? 1 : -1);
-      values.push(type === 0 ? 'python' : type === 1 ? 'go' : 'unknown',
-        Number(item.script.modulePathConfigured), 'runtime', 'module path');
+      const type = value('type', item.script.runtime === 'python' ? 0 : item.script.runtime === 'go' ? 1 : -1);
+      values.push(
+        {label: 'Runtime', value: type === 0 ? 'python' : type === 1 ? 'go' : 'unknown'},
+        {label: 'Module path configured', value: Number(item.script.modulePathConfigured)},
+        'runtime', 'module path',
+      );
     }
     if (item.authentication) values.push(
       booleanNumber('authenticate', item.authentication.authenticate),
       booleanNumber('resolve', item.authentication.resolve),
-      item.authentication.identityCount, 'authenticate', 'resolve identities', 'identity mappings',
+      {label: 'Identity mappings', value: item.authentication.identityCount},
+      'authenticate', 'resolve identities', 'identity mappings',
     );
-    return values;
+    for (const candidate of values) {
+      const text = typeof candidate === 'string' ? candidate : String(candidate.value);
+      if (!text.toLocaleLowerCase().includes(query)) continue;
+      const detail = typeof candidate === 'string' ? text : `${candidate.label}: ${text}`;
+      return `${item.type} · ${detail}`;
+    }
+    return undefined;
   }
 
   private profileInventorySummary(item: ProfileObject, prefix: string | undefined): string {
@@ -10308,12 +10333,13 @@ export class SmithproxyApp extends LitElement {
       return {item, name, number, matches: this.searchMatches([name, number], query)};
     }).filter(item => item.matches);
     const profilePrefixes = this.profileOriginPrefixes();
-    const profiles = this.snapshot.profiles.map(item => {
+    const profiles = this.snapshot.profiles.flatMap(item => {
       const prefix = profilePrefixes.get(item.id);
+      const detail = this.profileMatchDetail(item, prefix, query);
+      if (detail === undefined) return [];
       const name = prefix ? this.presentedValue(`${prefix}name`, item.name) : item.name;
-      const details = this.profileSearchValues(item, prefix);
-      return {item, name, matches: this.searchMatches(details, query)};
-    }).filter(item => item.matches);
+      return [{item, name, detail}];
+    });
     const authorities = (this.snapshot.securityAssets?.certificateAuthorities ?? []).map((item, index) => {
       const name = this.presentedValue(`tls_ca.[${index}].name`, item.name);
       const detail = item.path || 'Path not configured';
@@ -10413,7 +10439,7 @@ export class SmithproxyApp extends LitElement {
             ))}
             ${ports.map(result => row('Port', result.name, result.start === result.end ? String(result.start) : `${result.start}–${result.end}`, origin => this.openPort(result.item.id, origin)))}
             ${protocols.map(result => row('Protocol', result.name, String(result.number), origin => this.openProtocol(result.item.id, origin)))}
-            ${profiles.map(result => row('Profile', result.name, result.item.type, origin => this.openProfile(result.item.id, origin)))}
+            ${profiles.map(result => row('Profile', result.name, result.detail, origin => this.openProfile(result.item.id, origin)))}
             ${contentRules.map(result => row('Content rule', result.name, result.detail, origin => this.openContentRule(result.item.id, origin)))}
             ${authorities.map(result => row('Certificate authority', result.name, result.detail, origin => this.openAuthority(result.item.id, origin)))}
             ${signatures.map(result => row('Signature', result.name, result.detail, origin => this.openSignature(result.item.id, origin)))}

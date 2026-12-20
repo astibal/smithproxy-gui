@@ -9359,17 +9359,19 @@ test('searches the complete readable configuration without unsafe markup', async
   await expect(page.getByRole('dialog', {name: 'Edit office'})).toBeVisible();
   await page.keyboard.press('Escape');
 
-  for (const [query, profileName] of [
-    ['pending-sni.example', 'main'],
-    ['empty_client_cert', 'inspect'],
-    ['smcap', 'capture'],
-    ['accept-new', 'default-ssh'],
-    ['go', 'audit'],
+  for (const [query, profileName, field] of [
+    ['pending-sni.example', 'main', 'Rewrite SNI match'],
+    ['target-sni.example', 'main', 'Rewrite SNI target'],
+    ['empty_client_cert', 'inspect', 'Client certificate action'],
+    ['smcap', 'capture', 'Capture format'],
+    ['accept-new', 'default-ssh', 'Upstream host-key policy'],
+    ['go', 'audit', 'Runtime'],
   ] as const) {
     await search.fill(query);
     const profileResult = results.getByRole('button').filter({hasText: 'Profile'});
     await expect(profileResult).toHaveCount(1);
     await expect(profileResult).toContainText(profileName);
+    await expect(profileResult).toContainText(`${field}: ${query}`);
   }
 
   await search.fill('default-ssh');
@@ -9393,7 +9395,10 @@ test('searches the complete readable configuration without unsafe markup', async
   await page.keyboard.press('Escape');
 
   await search.fill('content rule');
-  const contentRuleResults = results.getByRole('button').filter({hasText: 'Content rule'});
+  const contentRuleResults = results.getByRole('button').filter({
+    has: page.getByText('Content rule', {exact: true}),
+  });
+  await expect(results.getByRole('button').filter({hasText: 'Profile'})).toContainText('content rules');
   await expect(contentRuleResults).toHaveCount(2);
   await contentRuleResults.first().click();
   await expect(page.getByRole('dialog', {name: 'Edit Content rule 1'})).toBeVisible();
