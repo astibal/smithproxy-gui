@@ -1,0 +1,190 @@
+import {html, nothing} from 'lit';
+import {repeat} from 'lit/directives/repeat.js';
+import type {AuditEntry, AuditSnapshot, EventSnapshot, OperationalEvent} from '../api/system-client';
+import {displayState} from '../state/system-status';
+
+export interface EventFilters {
+  category: 'all' | OperationalEvent['category'];
+  query: string;
+}
+
+export interface AuditFilters {
+  outcome: 'all' | AuditEntry['outcome'];
+  query: string;
+}
+
+function resultCount(visible: number, total: number, unit: 'event' | 'record') {
+  const count = visible === total ? String(total) : `${visible} of ${total}`;
+  return `${count} ${unit}${total === 1 ? '' : 's'}`;
+}
+
+function searchField(label: string, value: string, update: (value: string) => void) {
+  return html`<label class="list-filter">${label}
+    <input type="search" maxlength="128" .value=${value}
+      @input=${(event: Event) => update((event.currentTarget as HTMLInputElement).value)} />
+  </label>`;
+}
+
+// Search only the fields already available to the operator in this snapshot.
+export function renderEvents(
+  snapshot: EventSnapshot, error: string | undefined,
+  filters: EventFilters, update: (filters: EventFilters) => void,
+) {
+  const allEvents = [...snapshot.events].reverse();
+  const query = filters.query.trim().toLowerCase();
+  const events = allEvents.filter(event => {
+    if (filters.category !== 'all' && filters.category !== event.category) return false;
+    return !query || [event.message, event.code, event.source, event.severity]
+      .some(value => value.toLowerCase().includes(query));
+  });
+  const controlPlaneCount = allEvents.filter(event => event.category === 'control-plane').length;
+  const jobEventCount = allEvents.length - controlPlaneCount;
+  return html`
+    <div class="section-head">
+      <div>
+        <h2>Operational events</h2>
+        <p>Recent connectivity and background-operation events.</p>
+        <small class="log-safety-note">Sensitive configuration values are omitted.</small>
+      </div>
+      <span role="status" class=${error ? 'runtime-state danger' : 'list-filter-summary'}>
+        ${error ? 'Unavailable' : resultCount(events.length, allEvents.length, 'event')}
+      </span>
+    </div>
+    <div class="list-filters">
+      ${searchField('Message, code, source or severity', filters.query, query => update({...filters, query}))}
+      ${filters.query || filters.category !== 'all' ? html`
+        <button class="secondary" type="button" @click=${() => update({category: 'all', query: ''})}>
+          Clear filters
+        </button>` : nothing}
+    </div>
+    <div class="event-filters" role="group" aria-label="Operational event category">
+      ${([
+        ['all', `All · ${allEvents.length}`],
+        ['control-plane', `Connectivity · ${controlPlaneCount}`],
+        ['backend-job', `Background work · ${jobEventCount}`],
+      ] as const).map(([category, label]) => html`
+        <button class="secondary" type="button"
+          aria-pressed=${filters.category === category}
+          @click=${() => { update({...filters, category}); }}>${label}</button>
+      `)}
+    </div>
+    ${error ? html`<div class="metrics-message">${error}</div>` : nothing}
+    ${events.length === 0 ? html`
+      <div class="metrics-message">${allEvents.length
+        ? 'No events match the current filters.'
+        : 'No operational events have been observed yet.'}</div>
+    ` : html`
+      <div class="event-list" role="list" aria-label="Operational events">
+        ${repeat(events, event => event.id, event => html`
+          <article class="event-row" role="listitem">
+            <time class="event-time" datetime=${new Date(event.occurredAtUnixMs).toISOString()}>
+              ${new Date(event.occurredAtUnixMs).toLocaleString()}
+            </time>
+            <span class="event-severity ${event.severity}">${event.severity}</span>
+            <strong>${event.message}</strong>
+            <div class="event-context">
+              <span class="event-source">${event.category === 'backend-job' ? 'Background work' : 'Connectivity'}</span>
+              <details class="audit-details">
+                <summary>Technical details</summary>
+                <dl>
+                  <dt>Code</dt><dd><code>${event.code}</code></dd>
+                  <dt>Source</dt><dd><code>${event.source}</code></dd>
+                </dl>
+              </details>
+            </div>
+          </article>
+        `)}
+      </div>
+    `}
+  `;
+}
+
+export function renderAudit(
+  snapshot: AuditSnapshot, error: string | undefined,
+  filters: AuditFilters, update: (filters: AuditFilters) => void,
+) {
+  const auditOperationLabel = (operation: AuditEntry['operation']): string => ({
+    'config.draft.upsert': 'Draft change recorded',
+    'config.draft.clear': 'Draft discarded',
+    'config.draft.validate': 'Draft validated',
+    'config.draft.commit': 'Configuration committed',
+    'api.mutation': 'Management request',
+  })[operation];
+  const auditOutcomeLabel = (outcome: AuditEntry['outcome']): string => ({
+    succeeded: 'Succeeded', conflict: 'Conflict', rejected: 'Rejected',
+  })[outcome];
+  const query = filters.query.trim().toLowerCase();
+  const auditEntries = snapshot.entries.filter(entry => {
+    if (filters.outcome !== 'all' && filters.outcome !== entry.outcome) return false;
+    return !query || [entry.requestId, entry.operation, auditOperationLabel(entry.operation), ...entry.targets]
+      .some(value => value.toLowerCase().includes(query));
+  }).reverse();
+  return html`
+    <div class="section-head">
+      <div>
+        <h2>Management audit</h2>
+        <p>Recent management changes and their outcomes.</p>
+        <small class="log-safety-note">
+          <strong>User identity unavailable.</strong> Request IDs, operations, and affected paths are retained;
+          values and secrets are omitted.
+        </small>
+      </div>
+      <span role="status" class=${error ? 'runtime-state danger' : 'list-filter-summary'}>
+        ${error ? 'Unavailable' : resultCount(auditEntries.length, snapshot.entries.length, 'record')}
+      </span>
+    </div>
+    <div class="list-filters">
+      ${searchField('Request ID, operation or path', filters.query, query => update({...filters, query}))}
+      <label class="list-filter">Outcome
+        <select .value=${filters.outcome} @change=${(event: Event) => {
+          const outcome = (event.currentTarget as HTMLSelectElement).value as AuditFilters['outcome'];
+          update({...filters, outcome});
+        }}>
+          <option value="all">All outcomes</option>
+          <option value="succeeded">Succeeded</option>
+          <option value="conflict">Conflict</option>
+          <option value="rejected">Rejected</option>
+        </select>
+      </label>
+      ${filters.query || filters.outcome !== 'all' ? html`
+        <button class="secondary" type="button" @click=${() => update({outcome: 'all', query: ''})}>
+          Clear filters
+        </button>` : nothing}
+    </div>
+    ${error ? html`<div class="metrics-message">${error}</div>` : nothing}
+    ${auditEntries.length === 0 ? html`
+      <div class="metrics-message">${snapshot.entries.length
+        ? 'No audit records match the current filters.'
+        : 'No management mutation has been observed since the management service started.'}</div>
+    ` : html`
+      <div class="event-list" role="list" aria-label="Management audit">
+        ${repeat(auditEntries, entry => entry.id, entry => {
+          const tone = entry.outcome === 'succeeded' ? 'info' : entry.outcome === 'conflict' ? 'warning' : 'error';
+          const remainingTargets = Math.max(0, entry.targetCount - entry.targets.length);
+          const targets = entry.targets.length === 0
+            ? 'No accepted target path'
+            : `${entry.targets.join(', ')}${remainingTargets > 0 ? ` · +${remainingTargets} omitted` : ''}`;
+          return html`
+            <article class="audit-row" role="listitem">
+              <time class="event-time" datetime=${new Date(entry.occurredAtUnixMs).toISOString()}>
+                ${new Date(entry.occurredAtUnixMs).toLocaleString()}
+              </time>
+              <span class="event-severity ${tone}">${auditOutcomeLabel(entry.outcome)}</span>
+              <div class="audit-operation">
+                <strong>${auditOperationLabel(entry.operation)}</strong><small title=${targets}>${targets}</small>
+                <details class="audit-details">
+                  <summary>Technical details</summary>
+                  <dl>
+                    <dt>Request ID</dt><dd><code>${entry.requestId}</code></dd>
+                    <dt>Operation</dt><dd><code>${entry.operation}</code></dd>
+                    <dt>Authentication</dt><dd>${displayState(entry.authentication)}</dd>
+                  </dl>
+                </details>
+              </div>
+            </article>
+          `;
+        })}
+      </div>
+    `}
+  `;
+}

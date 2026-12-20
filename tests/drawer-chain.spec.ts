@@ -7170,6 +7170,40 @@ test('filters structured job failures without exposing job identifiers', async (
   await expect(page.getByText('sha256:', {exact: false})).toHaveCount(0);
 });
 
+test('filters logs by technical code, request ID, path and outcome independently', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready', jobFailure: true}, true);
+  await page.goto('/');
+  const click = (name: string) => page.getByRole('button', {name, exact: true}).click();
+  await click('Logs');
+  const search = page.getByRole('searchbox', {name: /Message, code/});
+  await search.fill('CONTROL-PLANE.READY');
+  const events = page.getByRole('list', {name: 'Operational events'});
+  await expect(events.getByRole('listitem')).toHaveCount(1);
+  await expect(events).toContainText('management connection is available');
+  await click('Background work · 1');
+  await expect(page.getByText('No events match the current filters.')).toBeVisible();
+  await click('Clear filters');
+  await expect(events.getByRole('listitem')).toHaveCount(2);
+  await search.fill('warning');
+  await click('Management audit');
+  const audit = page.getByRole('list', {name: 'Management audit'});
+  const request = page.getByRole('searchbox', {name: /Request ID/});
+  await expect(request).toHaveValue('');
+  for (const value of ['ABC123-7', 'policy.[0]', 'draft.upsert', 'Draft change recorded']) {
+    await request.fill(value);
+    await expect(audit).toContainText('Draft change recorded');
+  }
+  await request.fill('unknown-request');
+  await expect(audit).toHaveCount(0);
+  await request.fill('abc123-7');
+  await page.getByRole('combobox', {name: 'Outcome', exact: true}).selectOption('conflict');
+  await expect(page.getByText('No audit records match the current filters.')).toBeVisible();
+  await click('Clear filters');
+  await expect(audit).toBeVisible();
+  await click('Operational events');
+  await expect(search).toHaveValue('warning');
+});
+
 test('keeps a dated timestamp visible on every mobile log row', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'});
   await page.goto('/');

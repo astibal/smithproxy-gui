@@ -45,7 +45,6 @@ import {
   type ArchiveRestore,
   type ArchiveValidation,
   type AlertSnapshot,
-  type AuditEntry,
   type AuditSnapshot,
   type DnsLookup,
   type EventSnapshot,
@@ -97,6 +96,7 @@ import {
   statusTone,
   type SystemStatus,
 } from './state/system-status';
+import {renderAudit, renderEvents, type AuditFilters, type EventFilters} from './views/logs-view';
 import {smithproxyAppStyles} from './app/smithproxy-app.styles';
 import {
   navigation,
@@ -139,7 +139,6 @@ type FqdnEvaluation = Pick<DnsLookup, 'name' | 'state' | 'addresses'> & {
   pending: boolean;
   error?: string;
 };
-type EventCategoryFilter = 'all' | 'control-plane' | 'backend-job';
 type PolicyStatusFilter = 'all' | 'enabled' | 'disabled';
 type SessionMetric = 'rate' | 'transferred';
 type SessionStateFilter = 'all' | 'active' | 'closed';
@@ -469,7 +468,8 @@ export class SmithproxyApp extends LitElement {
   @state() private eventStreamLastMessageAtUnixMs: number | null = null;
   @state() private eventStreamLastDisconnectAtUnixMs: number | null = null;
   @state() private eventStreamReconnectCount = 0;
-  @state() private eventCategoryFilter: EventCategoryFilter = 'all';
+  @state() private eventFilters: EventFilters = {category: 'all', query: ''};
+  @state() private auditFilters: AuditFilters = {outcome: 'all', query: ''};
   @state() private policyListQuery = '';
   @state() private policyStatusFilter: PolicyStatusFilter = 'all';
   @state() private policyActionFilter = 'all';
@@ -12712,125 +12712,13 @@ export class SmithproxyApp extends LitElement {
   }
 
   private renderLogs() {
-    const allEvents = [...this.operationalEvents.events].reverse();
-    const events = this.eventCategoryFilter === 'all'
-      ? allEvents
-      : allEvents.filter(event => event.category === this.eventCategoryFilter);
-    const controlPlaneCount = allEvents.filter(event => event.category === 'control-plane').length;
-    const jobEventCount = allEvents.length - controlPlaneCount;
-    const auditEntries = [...this.managementAudit.entries].reverse();
-    const auditOperationLabel = (operation: AuditEntry['operation']): string => ({
-      'config.draft.upsert': 'Draft change recorded',
-      'config.draft.clear': 'Draft discarded',
-      'config.draft.validate': 'Draft validated',
-      'config.draft.commit': 'Configuration committed',
-      'api.mutation': 'Management request',
-    })[operation];
-    const auditOutcomeLabel = (outcome: AuditEntry['outcome']): string => ({
-      succeeded: 'Succeeded', conflict: 'Conflict', rejected: 'Rejected',
-    })[outcome];
-    return html`
-      <div class="content dashboard logs-content" tabindex="0">
-        ${this.logsView === 'events' ? html`
-        <div class="section-head">
-          <div>
-            <h2>Operational events</h2>
-            <p>Recent connectivity and background-operation events.</p>
-            <small class="log-safety-note">Sensitive configuration values are omitted.</small>
-          </div>
-          <span class="runtime-state ${this.eventsError ? 'danger' : 'success'}">
-            ${this.eventsError ? 'Unavailable' : this.eventCategoryFilter === 'all'
-              ? `${events.length} events`
-              : `${events.length} of ${allEvents.length} events`}
-          </span>
-        </div>
-        <div class="event-filters" role="group" aria-label="Operational event category">
-          ${([
-            ['all', `All · ${allEvents.length}`],
-            ['control-plane', `Connectivity · ${controlPlaneCount}`],
-            ['backend-job', `Background work · ${jobEventCount}`],
-          ] as const).map(([category, label]) => html`
-            <button class="secondary" type="button"
-              aria-pressed=${this.eventCategoryFilter === category}
-              @click=${() => { this.eventCategoryFilter = category; }}>${label}</button>
-          `)}
-        </div>
-        ${this.eventsError ? html`<div class="metrics-message">${this.eventsError}</div>` : nothing}
-        ${events.length === 0 ? html`
-          <div class="metrics-message">No matching operational event has been observed yet.</div>
-        ` : html`
-          <div class="event-list" role="list" aria-label="Operational events">
-            ${events.map(event => html`
-              <article class="event-row" role="listitem">
-                <time class="event-time" datetime=${new Date(event.occurredAtUnixMs).toISOString()}>
-                  ${new Date(event.occurredAtUnixMs).toLocaleString()}
-                </time>
-                <span class="event-severity ${event.severity}">${event.severity}</span>
-                <strong>${event.message}</strong>
-                <div class="event-context">
-                  <span class="event-source">${event.category === 'backend-job' ? 'Background work' : 'Connectivity'}</span>
-                  <details class="audit-details">
-                    <summary>Technical details</summary>
-                    <dl>
-                      <dt>Code</dt><dd><code>${event.code}</code></dd>
-                      <dt>Source</dt><dd><code>${event.source}</code></dd>
-                    </dl>
-                  </details>
-                </div>
-              </article>
-            `)}
-          </div>
-        `}
-        ` : html`
-        <div class="section-head section">
-          <div>
-            <h2>Management audit</h2>
-            <p>Recent management changes and their outcomes.</p>
-            <small class="log-safety-note">
-              <strong>User identity unavailable.</strong> Request IDs, operations, and affected paths are retained;
-              values and secrets are omitted.
-            </small>
-          </div>
-          <span class="runtime-state ${this.auditError ? 'danger' : 'success'}">
-            ${this.auditError ? 'Unavailable' : `${auditEntries.length} records`}
-          </span>
-        </div>
-        ${this.auditError ? html`<div class="metrics-message">${this.auditError}</div>` : nothing}
-        ${auditEntries.length === 0 ? html`
-          <div class="metrics-message">No management mutation has been observed since the management service started.</div>
-        ` : html`
-          <div class="event-list" role="list" aria-label="Management audit">
-            ${auditEntries.map(entry => {
-              const tone = entry.outcome === 'succeeded' ? 'info' : entry.outcome === 'conflict' ? 'warning' : 'error';
-              const remainingTargets = Math.max(0, entry.targetCount - entry.targets.length);
-              const targets = entry.targets.length === 0
-                ? 'No accepted target path'
-                : `${entry.targets.join(', ')}${remainingTargets > 0 ? ` · +${remainingTargets} omitted` : ''}`;
-              return html`
-                <article class="audit-row" role="listitem">
-                  <time class="event-time" datetime=${new Date(entry.occurredAtUnixMs).toISOString()}>
-                    ${new Date(entry.occurredAtUnixMs).toLocaleString()}
-                  </time>
-                  <span class="event-severity ${tone}">${auditOutcomeLabel(entry.outcome)}</span>
-                  <div class="audit-operation">
-                    <strong>${auditOperationLabel(entry.operation)}</strong><small title=${targets}>${targets}</small>
-                    <details class="audit-details">
-                      <summary>Technical details</summary>
-                      <dl>
-                        <dt>Request ID</dt><dd><code>${entry.requestId}</code></dd>
-                        <dt>Operation</dt><dd><code>${entry.operation}</code></dd>
-                        <dt>Authentication</dt><dd>${displayState(entry.authentication)}</dd>
-                      </dl>
-                    </details>
-                  </div>
-                </article>
-              `;
-            })}
-          </div>
-        `}
-        `}
-      </div>
-    `;
+    return html`<div class="content dashboard logs-content" tabindex="0">
+      ${this.logsView === 'events'
+        ? renderEvents(this.operationalEvents, this.eventsError, this.eventFilters,
+          filters => { this.eventFilters = filters; })
+        : renderAudit(this.managementAudit, this.auditError, this.auditFilters,
+          filters => { this.auditFilters = filters; })}
+    </div>`;
   }
 
   private renderContent() {
