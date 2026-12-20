@@ -91,6 +91,27 @@ function fieldHint(issue: GuiBootstrapConfigurationIssue | undefined, field: Gui
     : nothing;
 }
 
+function renderChanges(changes: ReturnType<typeof guiStartupChanges>, expanded: boolean) {
+  if (!changes.length) return html`<p class="metric-note" role="status">No changes to publish.</p>`;
+  return html`
+    <details class="gui-changes" ?open=${expanded}>
+      <summary><span role="status">Changed sections: ${changes.map(change => change.label).join(', ')}</span></summary>
+      ${changes.map(section => html`
+        <section aria-label=${section.label}>
+          ${changes.length > 1 ? html`<h4>${section.label}</h4>` : nothing}
+          ${section.rows.map(row => html`
+            <div class="gui-change">
+              <strong>${row.label}</strong>
+              <span>Saved</span><code>${row.saved}</code>
+              <span>Draft</span><code>${row.draft}</code>
+            </div>
+          `)}
+        </section>
+      `)}
+    </details>
+  `;
+}
+
 function renderEditor(
   model: GuiConfigurationViewModel,
   draft: EditableGuiConfiguration,
@@ -257,10 +278,7 @@ function renderEditor(
       </fieldset>
     </div>
     <p class="metric-note">Only credential paths are saved. Credential values stay on the server.</p>
-    ${model.value?.state === 'ready' ? html`
-      <p class="metric-note" role="status">${changes.length
-        ? `Changed sections: ${changes.join(', ')}` : 'No changes to publish.'}</p>
-    ` : nothing}
+    ${model.value?.state === 'ready' ? renderChanges(changes, Boolean(model.error)) : nothing}
     ${validationIssue ? html`
       <div class="gui-validation">
         <span id="gui-configuration-error" role="alert">${validationIssue.message}</span>

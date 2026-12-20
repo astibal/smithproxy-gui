@@ -680,6 +680,16 @@ export const smithproxyAppStyles = css`
   .gui-config-editor > .archive-actions { grid-column: 1 / -1; }
   .gui-config-section { grid-column: 1 / -1; min-width: 0; margin: 0; padding: 14px; border: 1px solid var(--app-border); }
   .gui-config-section input[aria-invalid='true'] { outline: 2px solid var(--app-danger); outline-offset: 1px; }
+  .gui-changes { margin-top: 12px; }
+  .gui-changes summary { cursor: pointer; }
+  .gui-changes h4 { margin: 14px 0 4px; }
+  .gui-change {
+    display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px;
+    padding: 8px 0; border-top: 1px solid var(--app-border);
+  }
+  .gui-change strong { grid-column: 1 / -1; font-weight: 500; }
+  .gui-change span { color: var(--app-muted); }
+  .gui-change code { overflow-wrap: anywhere; user-select: all; }
   .gui-validation {
     display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px;
     color: var(--app-danger);

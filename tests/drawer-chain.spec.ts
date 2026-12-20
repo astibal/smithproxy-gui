@@ -8946,6 +8946,11 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
   await gui.getByLabel('Backend port').fill('18083');
   await expect(publish).toBeEnabled();
   await expect(gui.getByRole('status')).toHaveText('Changed sections: Listener');
+  const review = gui.locator('.gui-changes');
+  await expect(review).not.toHaveAttribute('open', '');
+  await review.locator('summary').click();
+  await expect(review.locator('code')).toHaveText(['18082', '18083']);
+  await expect(review).not.toContainText('/run/credentials');
   await gui.getByLabel('Backend port').fill('18082');
   await expect(publish).toBeDisabled();
   await assets.check();
@@ -9117,9 +9122,14 @@ for (const requestedPort of ['20000', '19083']) {
     if (matchesSaved) {
       await expect(publish).toBeDisabled();
       await expect(gui.getByRole('alert')).toContainText('already match');
+      await expect(gui.locator('.gui-changes')).toHaveCount(0);
     } else {
       await expect(publish).toBeEnabled();
       await expect(gui.getByRole('alert')).toContainText('review your pending values');
+      const comparison = gui.locator('.gui-changes');
+      await expect(comparison.locator('code').first()).toBeVisible();
+      await expect(comparison.locator('code')).toHaveText(['19083', requestedPort]);
+      await expect(comparison).not.toContainText('18082');
     }
     await expect(gui.getByRole('status')).toHaveText(matchesSaved ? 'No changes to publish.' : 'Changed sections: Listener');
     await expect.poll(() => archiveReads).toBeGreaterThanOrEqual(2);
