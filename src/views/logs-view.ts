@@ -35,6 +35,11 @@ function emptyHistory(title: string, error: string | undefined, emptyMessage: st
   `;
 }
 
+// Reveal hidden matches without forcing the disclosure open on every refresh.
+function matchesTechnicalField(query: string, ...fields: string[]): boolean {
+  return query.length > 0 && fields.some(field => field.toLowerCase().includes(query));
+}
+
 // Search only the fields already available to the operator in this snapshot.
 export function renderEvents(
   snapshot: EventSnapshot | undefined, error: string | undefined,
@@ -95,7 +100,8 @@ export function renderEvents(
             <strong>${event.message}</strong>
             <div class="event-context">
               <span class="event-source">${event.category === 'backend-job' ? 'Background work' : 'Connectivity'}</span>
-              <details class="audit-details">
+              <details class="audit-details"
+                ?open=${matchesTechnicalField(query, event.code, event.source)}>
                 <summary>Technical details</summary>
                 <dl>
                   <dt>Code</dt><dd><code>${event.code}</code></dd>
@@ -173,9 +179,8 @@ export function renderAudit(
         ${repeat(auditEntries, entry => entry.id, entry => {
           const tone = entry.outcome === 'succeeded' ? 'info' : entry.outcome === 'conflict' ? 'warning' : 'error';
           const remainingTargets = Math.max(0, entry.targetCount - entry.targets.length);
-          const targets = entry.targets.length === 0
-            ? 'No accepted target path'
-            : `${entry.targets.join(', ')}${remainingTargets > 0 ? ` · +${remainingTargets} omitted` : ''}`;
+          const targets = entry.targets.join(', ');
+          const pathMatch = matchesTechnicalField(query, ...entry.targets);
           return html`
             <article class="audit-row" role="listitem">
               <time class="event-time" datetime=${new Date(entry.occurredAtUnixMs).toISOString()}>
@@ -183,8 +188,12 @@ export function renderAudit(
               </time>
               <span class="event-severity ${tone}">${auditOutcomeLabel(entry.outcome)}</span>
               <div class="audit-operation">
-                <strong>${auditOperationLabel(entry.operation)}</strong><small title=${targets}>${targets}</small>
-                <details class="audit-details">
+                <strong>${auditOperationLabel(entry.operation)}</strong>
+                ${targets ? html`<small class=${pathMatch ? 'matching-paths' : ''} title=${targets}>${targets}</small>` : nothing}
+                ${remainingTargets ? html`<small>${remainingTargets} ${remainingTargets === 1 ? 'path' : 'paths'} omitted</small>` : nothing}
+                ${entry.targetCount === 0 ? html`<small>No accepted target path</small>` : nothing}
+                <details class="audit-details"
+                  ?open=${matchesTechnicalField(query, entry.requestId, entry.operation)}>
                   <summary>Technical details</summary>
                   <dl>
                     <dt>Request ID</dt><dd><code>${entry.requestId}</code></dd>

@@ -458,6 +458,9 @@ export const smithproxyAppStyles = css`
   .audit-row:last-child { border-bottom: 0; }
   .audit-operation { min-width: 0; }
   .audit-operation small { display: block; overflow: hidden; color: var(--app-muted); text-overflow: ellipsis; white-space: nowrap; }
+  .audit-operation:has(details[open]) small, .audit-operation small.matching-paths {
+    white-space: normal; overflow-wrap: anywhere;
+  }
   .audit-details { margin-top: 7px; color: var(--app-muted); font-size: 12px; }
   .audit-details summary { width: fit-content; cursor: pointer; }
   .audit-details dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 10px; margin: 8px 0 0; }
@@ -908,7 +911,6 @@ export const smithproxyAppStyles = css`
     .alert-action { grid-column: 2; justify-self: start; }
     .audit-row { grid-template-columns: minmax(110px, 1fr) 82px; }
     .audit-operation { grid-column: 1 / -1; }
-    .audit-request { display: none; }
     .job-row { grid-template-columns: 1fr; gap: 7px; }
     .preflight-grid { grid-template-columns: 1fr; }
     .preflight-heading { align-items: stretch; flex-direction: column; }

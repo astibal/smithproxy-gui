@@ -7321,6 +7321,9 @@ test('filters logs by technical code, request ID, path and outcome independently
   const events = page.getByRole('list', {name: 'Operational events'});
   await expect(events.getByRole('listitem')).toHaveCount(1);
   await expect(events).toContainText('management connection is available');
+  await expect(events.getByText('control-plane.ready')).toBeVisible();
+  await events.getByText('Technical details').click();
+  await expect(events.getByText('control-plane.ready')).toBeHidden();
   await click('Background work · 1');
   await expect(page.getByText('No events match the current filters.')).toBeVisible();
   await click('Clear filters');
@@ -7334,6 +7337,11 @@ test('filters logs by technical code, request ID, path and outcome independently
     await request.fill(value);
     await expect(audit).toContainText('Draft change recorded');
   }
+  await expect(audit.getByText('abc123-7')).toBeHidden();
+  await request.fill('ABC123-7');
+  await expect(audit.getByText('abc123-7')).toBeVisible();
+  await request.fill('draft.upsert');
+  await expect(audit.getByText('config.draft.upsert')).toBeVisible();
   await request.fill('unknown-request');
   await expect(audit).toHaveCount(0);
   await request.fill('abc123-7');
@@ -10020,4 +10028,30 @@ test('reports an audit read failure separately from an empty result', async ({pa
   await openAudit();
   await expect(logs).toContainText('No recent audit records.');
   await expect(logs).not.toContainText('Unavailable');
+});
+
+test('reveals matching audit paths and distinguishes omitted targets on mobile', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 800});
+  await mockSystemApi(page, {smithproxy: 'ready'});
+  const paths = ['policy.[0].' + 'source'.repeat(20), 'policy.[42].action'];
+  await page.route('**/api/v1/audit/recent', route => route.fulfill({json: {
+    source: 'gui-core', actor_available: false,
+    entries: [{
+      id: 'audit-2', occurred_at_unix_ms: Date.now(), request_id: 'ac12-8',
+      operation: 'config.draft.commit', outcome: 'succeeded', authentication: 'gateway', actor: null,
+      target_count: 5, targets: paths, targets_truncated: true,
+    }],
+  }}));
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Logs', exact: true}).click();
+  await page.getByRole('button', {name: 'Management audit'}).click();
+  const audit = page.getByRole('list', {name: 'Management audit'});
+  await expect(audit.getByText('3 paths omitted')).toBeVisible();
+  const targets = audit.getByText(paths.join(', '));
+  await audit.getByText('Technical details').click();
+  await expect.poll(() => targets.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await audit.getByText('Technical details').click();
+  await page.getByRole('searchbox', {name: /Request ID/}).fill('policy.[42]');
+  await expect.poll(() => targets.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await expect(audit.getByText('3 paths omitted')).toBeVisible();
 });
