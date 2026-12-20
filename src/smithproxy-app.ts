@@ -8447,6 +8447,9 @@ export class SmithproxyApp extends LitElement {
       this.requestCloseDrawer(this.drawers.length - 1);
       return;
     }
+    if (this.activeSection === 'Search' && !this.drawers.length && !event.isComposing) {
+      this.navigateSearchResults(event);
+    }
     if (event.key === 'Escape' && this.searchQuery) {
       event.preventDefault();
       this.searchQuery = '';
@@ -9507,6 +9510,24 @@ export class SmithproxyApp extends LitElement {
   ): string {
     const summary = (ports: ReadonlyArray<string>) => ports.length === 0 ? 'any' : ports.join(', ');
     return `${protocol || 'any'} · ${summary(sourcePorts)} → ${summary(destinationPorts)}`;
+  }
+
+  private navigateSearchResults(event: KeyboardEvent): void {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+
+    const search = this.renderRoot.querySelector<HTMLInputElement>('.header-tools .search');
+    const target = event.target;
+    if (!search || !(target instanceof HTMLElement)) return;
+    const stops = [search, ...this.renderRoot.querySelectorAll<HTMLElement>('.search-results button')];
+    const index = stops.indexOf(target);
+    if (index < 0) return;
+
+    const step = event.key === 'ArrowDown' ? 1 : -1;
+    const next = stops[index + step];
+    if (!next) return;
+    event.preventDefault();
+    next.focus();
   }
 
   private updateSearch(value: string): void {

@@ -500,6 +500,8 @@ export const smithproxyAppStyles = css`
     .object-row > :nth-child(even) { justify-self: end; justify-content: end; text-align: right; }
     .object-row > :nth-child(3) { color: var(--app-muted); }
     .object-row .object-value { white-space: normal; }
+    .search-results .row.heading, .search-results .object-row > :last-child { display: none; }
+    .search-results .object-value { grid-column: 1 / -1; overflow-wrap: anywhere; }
   }
   .object-value { overflow: hidden; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; text-overflow: ellipsis; white-space: nowrap; }
   .object-section { border: 1px solid var(--app-border); background: var(--app-surface); }

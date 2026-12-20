@@ -9756,6 +9756,34 @@ test('meets automated WCAG rules across primary and nested views', async ({page}
   await expectNoWcagViolations(page);
 });
 
+test('navigates configuration matches by keyboard and resumes at the opened result', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.goto('/');
+  const search = page.getByRole('searchbox', {name: 'Search', exact: true});
+  const rows = page.getByRole('group', {name: 'Search results'}).getByRole('button');
+  await search.fill('office');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText('Source: office');
+  await expect(rows.last()).toContainText('10.0.0.0/24');
+  await search.press('ArrowDown');
+  await expect(rows.first()).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(rows.last()).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog', {name: 'Edit office'})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(rows.last()).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(rows.first()).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(search).toBeFocused();
+  await search.fill('no-matching-object-xyz');
+  await expect(page.getByRole('heading', {name: 'No matches'})).toBeVisible();
+  await search.press('ArrowDown');
+  await expect(search).toBeFocused();
+});
+
 test('leaves configuration search when navigating and returns to the latest section', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
   await page.goto('/');
