@@ -11889,7 +11889,7 @@ export class SmithproxyApp extends LitElement {
         @click=${() => this.openRuntimeMetricDetails(target)}>${content}</button>
     ` : html`<article class="metric">${content}</article>`;
     return html`
-      <section class="runtime-summary ${interactive ? '' : 'traffic-summary'}" aria-label="Runtime metrics summary">
+      <section class="runtime-summary traffic-summary" aria-label="Runtime metrics summary">
         <div class="runtime-heading">
           <div><h3>Runtime traffic</h3></div>
           <span class="runtime-state ${presentation.tone}">

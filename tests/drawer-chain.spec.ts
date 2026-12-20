@@ -6651,6 +6651,24 @@ test('keeps the healthy dashboard focused on live runtime information', async ({
   await expectNoWcagViolations(page);
 });
 
+test('keeps the first traffic chart in reach below the mobile dashboard counters', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.setViewportSize({width: 390, height: 800});
+  await page.goto('/');
+  const summary = page.getByRole('region', {name: 'Runtime metrics summary'});
+  const metrics = summary.getByRole('button');
+  await expect(metrics).toHaveCount(4);
+  for (const width of [320, 390, 720]) {
+    await page.setViewportSize({width, height: 800});
+    await expect.poll(() => metrics.evaluateAll(cards => cards.every((card, index) =>
+      card.scrollWidth <= card.clientWidth && card.offsetTop === cards[index - index % 2]!.offsetTop,
+    ))).toBe(true);
+    await expect(page.getByRole('img', {name: /Active session trend/})).toBeInViewport({ratio: 1});
+  }
+  await metrics.filter({hasText: 'Active sessions'}).click();
+  await expect(page.getByRole('table', {name: 'Observed proxy sessions'})).toBeVisible();
+});
+
 test('opens real operational views from dashboard runtime metrics', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
   await page.goto('/');
