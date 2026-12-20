@@ -8161,6 +8161,12 @@ export class SmithproxyApp extends LitElement {
     return changes;
   }
 
+  // Visible priority changes after draft moves and deletes. Anchor to the original
+  // config path or the pending rule's identity instead of the displayed position.
+  private interfaceRoleDestination(row: DraftOrderedRow<InterfaceRoleRule>): string {
+    return row.kind === 'live' ? `settings.interfaces.[${row.configIndex}].role` : `pending-role:${row.id}`;
+  }
+
   /** Share the draft values between the rule preview and editor, keeping observed roles separate. */
   private interfaceRoleValues(row: DraftOrderedRow<InterfaceRoleRule>) {
     if (row.kind === 'create') {
@@ -11336,7 +11342,7 @@ export class SmithproxyApp extends LitElement {
       );
     }
     const settingsAvailable = Boolean(this.snapshot?.settings);
-    const rules = settingsAvailable ? this.interfaceRoleRows().map(row => this.interfaceRoleValues(row)) : [];
+    const rules = settingsAvailable ? this.interfaceRoleRows() : [];
     const preview = settingsAvailable && (this.workspaceDraft?.changes.some(change =>
       change.path.startsWith('settings.interfaces.')) || this.workspaceDraft?.structuralOperations.some(
       operation => operation.collection === 'settings.interfaces'));
@@ -11390,11 +11396,19 @@ export class SmithproxyApp extends LitElement {
           <table class="listener-table" aria-label="Configured interface roles">
             <thead><tr><th>Priority</th><th>Description</th><th>Match type</th><th>Match</th><th>Role</th></tr></thead>
             <tbody>
-              ${rules.map((rule, index) => html`<tr>
-                <td>${index + 1}</td><td>${rule.description || '—'}</td>
-                <td><code>${rule.matchType || 'Incomplete'}</code></td>
-                <td><code>${rule.match || '—'}</code></td><td><strong>${rule.role || '—'}</strong></td>
-              </tr>`)}
+              ${rules.map((row, index) => {
+                const rule = this.interfaceRoleValues(row);
+                return html`<tr>
+                  <td>${index + 1}</td><td>${rule.description || '—'}</td>
+                  <td><code>${rule.matchType || 'Incomplete'}</code></td>
+                  <td><code>${rule.match || '—'}</code></td>
+                  <td><button class="transport-link" type="button"
+                    aria-label=${`View rule ${index + 1} for ${rule.role || 'unassigned role'}`}
+                    @click=${(event: MouseEvent) => this.openSystemDrawer(
+                      'settings', event.currentTarget as HTMLElement, 'interfaces', this.interfaceRoleDestination(row),
+                    )}>${rule.role || '—'}</button></td>
+                </tr>`;
+              })}
               ${rules.length === 0 ? html`
                 <tr><td colspan="5">${!settingsAvailable ? 'Interface role configuration is unavailable.'
                   : preview ? 'No rules remain in the draft.' : 'No interface role rules are configured.'}</td></tr>
@@ -15001,6 +15015,7 @@ export class SmithproxyApp extends LitElement {
             const pending = row.kind === 'create';
             const fieldId = pending ? `pending-interface-role-${rowIndex}` : `settings-interface-role-${liveIndex}`;
             return html`<div class="form-grid">
+              <strong class="role-priority">Rule ${rowIndex + 1}</strong>
               <label for="${fieldId}-description">Description</label>
               <input id="${fieldId}-description" maxlength="128"
                 .value=${rule.description}
@@ -15019,7 +15034,7 @@ export class SmithproxyApp extends LitElement {
                 .value=${rule.match}
                 .readOnly=${pending || locked(`${base}.match`)}
                 placeholder=${rule.matchType === 'if_address' ? 'Address or CIDR' : 'Exact interface name'} />
-              <label for="${fieldId}-role">Assigned role</label>
+              <label data-setting=${this.interfaceRoleDestination(row)} for="${fieldId}-role">Assigned role</label>
               <input id="${fieldId}-role" maxlength="128" required
                 .value=${rule.role}
                 .readOnly=${pending || locked(`${base}.role`)} />

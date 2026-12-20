@@ -10952,7 +10952,7 @@ test('keeps interface role paths stable after removing the preceding rule', asyn
   await page.goto('/');
   await page.getByRole('button', {name: 'Network', exact: true}).click();
   await page.getByRole('button', {name: 'Interfaces', exact: true}).click();
-  await page.getByRole('button', {name: 'Edit role rules'}).click();
+  await page.getByRole('button', {name: 'View rule 1 for Outside'}).click();
   const editor = page.getByRole('dialog', {name: 'Edit System settings'});
   const role = editor.getByLabel('Assigned role', {exact: true});
   await expect(role).toHaveValue('Outside');
@@ -11021,8 +11021,16 @@ test('previews ordered draft interface roles separately from observed assignment
   expect(await rules.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0);
   await expect(rules.getByText('External')).toBeVisible();
   await expect(page.getByText('Draft preview', {exact: true})).toBeVisible();
-  await page.getByRole('button', {name: 'Edit role rules'}).click();
+  const pending = rules.getByRole('button', {name: 'View rule 1 for DMZ'});
+  await pending.click();
   const editor = page.getByRole('dialog', {name: 'Edit System settings'});
+  const roles = editor.getByLabel('Assigned role', {exact: true});
+  await expect(roles.first()).toHaveValue('DMZ');
+  await expect(roles.first()).toBeInViewport({ratio: 0.99});
+  await page.keyboard.press('Escape');
+  await expect(pending).toBeFocused();
+  await rules.getByRole('button', {name: 'View rule 2 for External'}).click();
+  await expect(roles.last()).toBeInViewport({ratio: 0.99});
   await expect(editor.getByLabel('Assigned role', {exact: true}).last()).toHaveValue('External');
   await expect(editor.getByRole('button', {name: 'Move External role up'})).toBeVisible();
 });

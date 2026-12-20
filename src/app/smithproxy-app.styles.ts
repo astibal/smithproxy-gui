@@ -289,6 +289,8 @@ export const smithproxyAppStyles = css`
   .role-heading { flex-wrap: wrap; }
   .role-heading > div { flex: 1 1 280px; }
   .role-heading button { white-space: nowrap; }
+  .role-priority { grid-column: 1 / -1; overflow-wrap: anywhere; }
+  .role-rules button.transport-link { max-width: 100%; overflow-wrap: anywhere; text-align: right; }
   .role-rules td { overflow-wrap: anywhere; }
   @container (max-width: 560px) {
     .role-rules thead { position: absolute; clip-path: inset(50%); }
