@@ -680,7 +680,7 @@ export const smithproxyAppStyles = css`
   .drawer-title h2 { overflow: hidden; margin: 1px 0 0; font-size: 18px; text-overflow: ellipsis; white-space: nowrap; }
   .icon-button { display: grid; width: 34px; height: 34px; place-items: center; border: 1px solid var(--app-border); border-radius: 3px; background: transparent; cursor: pointer; }
   .cli-button { color: var(--app-brand); font: 700 13px ui-monospace, monospace; }
-  .drawer-body { overflow: auto; padding: 22px 24px 32px; }
+  .drawer-body { --body-inset: 22px; overflow: auto; padding: var(--body-inset) 24px 32px; }
   .edit-lock-note { margin: 0 0 18px; padding: 10px 12px; border-left: 3px solid var(--app-brand); background: var(--app-canvas); color: var(--app-muted); }
   .drawer-foot { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px 18px; border-top: 1px solid var(--app-border); background: var(--app-raised); }
   .drawer-foot .validation { flex: 1 1 150px; color: var(--app-success); }
@@ -693,11 +693,18 @@ export const smithproxyAppStyles = css`
   .editor-group > summary { margin: -4px 0 12px; color: var(--app-text); font-weight: 700; }
   .editor-group > p { margin: 0 0 16px; color: var(--app-muted); }
   .editor-group .form-grid { max-width: none; }
-  .settings-section-nav { display: flex; flex-wrap: wrap; gap: 6px;
-    margin: 0 0 16px; padding: 10px 0; border-bottom: 1px solid var(--app-border); background: var(--app-surface); }
+  .drawer-body:has(.settings-section-nav) {
+    --section-bar-height: 56px;
+    scroll-padding-top: var(--section-bar-height);
+  }
+  .settings-section-nav {
+    position: sticky; top: calc(-1 * var(--body-inset)); z-index: 2;
+    display: flex; flex-wrap: nowrap; gap: 6px; align-items: center; overflow-x: auto; scrollbar-width: thin;
+    height: var(--section-bar-height); box-sizing: border-box; white-space: nowrap;
+    margin: 0 0 16px; padding: 4px; border-bottom: 1px solid var(--app-border); background: var(--app-surface); }
   .settings-section-nav > span { align-self: center; margin-right: 3px; color: var(--app-muted); font-size: 11px;
     font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
-  .settings-section-nav button { display: block; width: auto; padding: 5px 8px; border: 1px solid var(--app-border);
+  .settings-section-nav button { flex: none; min-height: 32px; display: block; width: auto; padding: 5px 8px; border: 1px solid var(--app-border);
     border-radius: 3px; background: var(--app-canvas); color: var(--app-muted); font: inherit; font-size: 11px;
     text-align: center; cursor: pointer; }
   .settings-section-nav button:hover, .settings-section-nav button:focus-visible {

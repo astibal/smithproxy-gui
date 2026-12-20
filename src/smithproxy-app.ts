@@ -4519,7 +4519,8 @@ export class SmithproxyApp extends LitElement {
     if (!body || !target) return;
     this.focusedSettingsGroup = group;
     if (target instanceof HTMLDetailsElement) target.open = true;
-    const bodyTop = body.getBoundingClientRect().top;
+    const navigation = body.querySelector<HTMLElement>('.settings-section-nav');
+    const bodyTop = body.getBoundingClientRect().top + (navigation?.offsetHeight ?? 0);
     body.scrollTo({
       top: body.scrollTop + target.getBoundingClientRect().top - bodyTop - 12,
       behavior,

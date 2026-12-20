@@ -1358,6 +1358,29 @@ test('opens management settings at the selected protected configuration group', 
   await expect(editor.getByLabel('Webhook', {exact: true})).toBeDisabled();
 });
 
+test('keeps system section shortcuts accessible while editing on a phone', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'System', exact: true}).click();
+  await page.getByRole('button', {name: 'System settings', exact: true}).click();
+  await page.setViewportSize({width: 390, height: 780});
+  await page.getByRole('button', {name: 'Open traffic settings'}).click();
+  const editor = page.getByRole('dialog', {name: 'Edit System settings'});
+  const nav = editor.getByRole('navigation', {name: 'System settings sections'});
+  expect(await nav.evaluate(bar => bar.scrollHeight <= bar.clientHeight)).toBe(true);
+  await expect(nav).toBeInViewport({ratio: 1});
+  await nav.getByRole('button', {name: 'Listeners'}).click();
+  const port = editor.getByLabel('Plaintext port');
+  await expect(port).toBeInViewport();
+  await port.fill('8123');
+  await nav.getByRole('button', {name: 'Diagnostics'}).click();
+  await expect(editor.getByLabel('Payload CRC logging')).toBeInViewport();
+  await expect(nav).toBeInViewport({ratio: 1});
+  await nav.getByRole('button', {name: 'Listeners'}).click();
+  await expect(port).toBeInViewport();
+  await expect(port).toHaveValue('8123');
+});
+
 test('cycles keyboard focus through expanded and collapsed diagnostics', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
   await page.goto('/');
