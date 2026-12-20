@@ -2772,10 +2772,10 @@ test('shows pending policy and object values in their configuration lists', asyn
   const search = page.getByRole('searchbox', {name: 'Search'});
   await search.fill('Pending policy');
   await expect(page.getByRole('group', {name: 'Search results'})
-    .getByRole('button', {name: /Pending policy Policy reject/i})).toBeVisible();
+    .getByRole('button', {name: /Pending policy Policy Pending reject/i})).toBeVisible();
   await search.fill('pending.example');
   await expect(page.getByRole('group', {name: 'Search results'})
-    .getByRole('button', {name: /pending-office Address @ FQDN · pending.example/i})).toBeVisible();
+    .getByRole('button', {name: /pending-office Address Pending @ FQDN · pending.example/i})).toBeVisible();
 });
 
 test('shows and reopens structural creates from primary policy and object lists', async ({page}) => {
