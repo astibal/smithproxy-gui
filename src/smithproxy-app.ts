@@ -15069,7 +15069,7 @@ export class SmithproxyApp extends LitElement {
         <fieldset class="editor-group" data-settings-group="interfaces">
           <legend>Interface roles</legend>
           <p>Ordered selectors assign semantic roles used by policy ingress and egress matching.</p>
-          ${interfaceRoleRows.length > 0 ? interfaceRoleRows.map((row, rowIndex) => {
+          ${interfaceRoleRows.length > 0 ? repeat(interfaceRoleRows, row => row.id, (row, rowIndex) => {
             const liveIndex = row.kind === 'live' ? row.configIndex : -1;
             const rule = this.interfaceRoleValues(row);
             const base = `settings.interfaces.[${liveIndex}]`;

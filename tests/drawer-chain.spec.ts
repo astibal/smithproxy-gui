@@ -1882,6 +1882,34 @@ test('creates and reorders interface-role rules through structural drafts', asyn
   await expect(roles.last()).toBeEditable();
 });
 
+test('keeps interface-role edits with the same rule across priority changes', async ({page}) => {
+  const state: MockState = {
+    smithproxy: 'ready', commitReady: true, secondInterfaceRole: true,
+    structuralCollections: ['settings.interfaces'], draftMutationBatches: [],
+  };
+  await mockSystemApi(page, state, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Network', exact: true}).click();
+  await page.getByRole('button', {name: 'Interfaces', exact: true}).click();
+  await page.getByRole('button', {name: 'Edit role rules'}).click();
+  const editor = page.getByRole('dialog', {name: 'Edit System settings'});
+  const descriptions = editor.getByLabel('Description', {exact: true});
+  const matches = editor.getByLabel('Match', {exact: true});
+  await descriptions.first().fill('Edited LAN');
+  await matches.nth(1).fill('wan1');
+  await editor.getByRole('button', {name: 'Move Outside role up'}).click();
+  await expect(editor.getByLabel('Assigned role', {exact: true}).first()).toHaveValue('Outside');
+  await expect(descriptions.first()).toHaveValue('WAN');
+  await expect(descriptions.nth(1)).toHaveValue('Edited LAN');
+  await expect(matches.first()).toHaveValue('wan1');
+  await expect(matches.nth(1)).toHaveValue('lan*');
+  await editor.getByRole('button', {name: 'Save to draft'}).click();
+  await expect.poll(() => state.draftMutationBatches).toEqual([[
+    {path: 'settings.interfaces.[0].description', value: 'Edited LAN'},
+    {path: 'settings.interfaces.[1].match', value: 'wan1'},
+  ]]);
+});
+
 test('protects unfinished interface-role fields from the general settings save', async ({page}) => {
   const state: MockState = {
     smithproxy: 'ready', commitReady: true, structuralCollections: ['settings.interfaces'],
@@ -1940,7 +1968,7 @@ test('keeps unsaved settings protected when adding an interface-role rule', asyn
 
 test('requires confirmation before deleting an interface-role rule', async ({page}) => {
   const state: MockState = {
-    smithproxy: 'ready', commitReady: true, structuralCollections: ['settings.interfaces'],
+    smithproxy: 'ready', commitReady: true, secondInterfaceRole: true, structuralCollections: ['settings.interfaces'],
     structuralMutationRequests: [], draftMutationBatches: [],
     configRevision: `sha256:${'1'.repeat(64)}`,
   };
@@ -1954,6 +1982,7 @@ test('requires confirmation before deleting an interface-role rule', async ({pag
   await trafficCard.getByRole('button', {name: 'Open traffic settings'}).click();
 
   const editor = page.getByRole('dialog', {name: 'Edit System settings'});
+  await editor.getByLabel('Description', {exact: true}).nth(1).fill('Edited WAN');
   await editor.getByRole('button', {name: 'Delete Inside interface role'}).click();
   await expect(editor.getByRole('button', {name: 'Delete Inside interface role'}))
     .toHaveText('Confirm delete');
@@ -1966,11 +1995,15 @@ test('requires confirmation before deleting an interface-role rule', async ({pag
   });
   await expect(editor.getByRole('button', {name: 'Delete Inside interface role'})).toHaveCount(0);
 
+  await expect(editor.getByLabel('Description', {exact: true}).first()).toHaveValue('Edited WAN');
   await editor.getByLabel('Plaintext port').fill('51081');
   await editor.getByRole('button', {name: 'Save to draft'}).click();
   await expect.poll(() => state.draftMutationBatches?.length).toBe(1);
   expect(state.draftMutationBatches![0]).toContainEqual({
     path: 'settings.plaintext_port', value: 51081,
+  });
+  expect(state.draftMutationBatches![0]).toContainEqual({
+    path: 'settings.interfaces.[1].description', value: 'Edited WAN',
   });
   expect(state.draftMutationBatches![0]!.some(change =>
     change.path.startsWith('settings.interfaces.[0].'))).toBe(false);
