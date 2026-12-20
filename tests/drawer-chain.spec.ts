@@ -6769,6 +6769,35 @@ test('marks visible unused primitive objects for deletion in one confirmed atomi
   });
 });
 
+test('excludes collapsed groups from cleanup with and without object filters', async ({page}) => {
+  const state: MockState = {
+    smithproxy: 'ready', unusedPrimitives: true, commitReady: true, structuralDraftsReady: true,
+    structuralBatchMutationRequests: [],
+  };
+  await mockSystemApi(page, state, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Objects', exact: true}).click();
+  const cleanup = page.getByRole('group', {name: 'Object cleanup actions'});
+  const addresses = page.locator('details.object-section > summary').filter({hasText: 'Address objects'});
+  const remove = cleanup.getByRole('button', {name: 'Delete visible unused'});
+  await remove.click();
+  await addresses.click();
+  await expect(cleanup).toContainText('2 visible unused configuration objects deletable');
+  await expect(cleanup.getByRole('list')).toHaveCount(0);
+  await addresses.click();
+  await expect(remove).toBeEnabled();
+  await page.getByRole('searchbox', {name: 'Filter object list'}).fill('unused');
+  await addresses.click();
+  await expect(cleanup).toContainText('2 visible unused configuration objects deletable');
+  await remove.click();
+  await expect(cleanup.getByRole('listitem')).toHaveText(['Port unused-admin', 'Protocol unused-udp']);
+  await cleanup.getByRole('button', {name: 'Confirm delete 2'}).click();
+  await expect.poll(() => state.structuralBatchMutationRequests?.length).toBe(1);
+  expect(state.structuralBatchMutationRequests![0]!.operations).toMatchObject([
+    {entity_id: 'port-1'}, {entity_id: 'protocol-1'},
+  ]);
+});
+
 test('requires fresh object cleanup confirmation after the visible scope changes', async ({page}) => {
   const state: MockState = {
     smithproxy: 'ready', unusedPrimitives: true, commitReady: true, structuralDraftsReady: true,

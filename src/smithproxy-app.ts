@@ -497,9 +497,8 @@ export class SmithproxyApp extends LitElement {
   @state() private logsView: LogsView = 'events';
   @state() private systemNavigationExpanded = false;
   @state() private systemView: SystemView = 'configuration';
-  @state() private expandedObjectSections = new Set<ObjectSectionKind>([
-    'address', 'port', 'protocol', 'profile', 'security',
-  ]);
+  @state() private collapsedObjectSections = new Set<ObjectSectionKind>();
+  @state() private collapsedFilteredSections = new Set<ObjectSectionKind>();
   @state() private objectUsageFilter: ObjectUsageFilter = 'all';
   @state() private objectBulkMessage: string | undefined;
   @state() private objectBulkDeleteConfirmation: string | undefined;
@@ -3733,14 +3732,20 @@ export class SmithproxyApp extends LitElement {
     return objectNavigation.find(item => item.kind === this.objectKindFilter)?.label ?? 'Objects';
   }
 
+  private resetObjectFilterScope(): void {
+    // Each new search reveals its matches without changing the unfiltered layout.
+    this.collapsedFilteredSections = new Set();
+    this.objectBulkMessage = undefined;
+    this.objectBulkDeleteConfirmation = undefined;
+  }
+
   private selectObjectView(kind: ObjectKindFilter, securityFilter: SecurityObjectFilter = 'all'): void {
     this.activeSection = 'Objects';
     this.objectKindFilter = kind;
     if (kind !== 'profile') this.profileObjectFilter = 'all';
     this.securityObjectFilter = kind === 'security' ? securityFilter : 'all';
     this.objectNavigationExpanded = true;
-    this.objectBulkMessage = undefined;
-    this.objectBulkDeleteConfirmation = undefined;
+    this.resetObjectFilterScope();
   }
 
   private portDisplayName(port: PortObject): string {
@@ -10514,14 +10519,34 @@ export class SmithproxyApp extends LitElement {
       pendingPortRows.length + protocolRows.length + pendingProtocolRows.length +
       profileRows.length + pendingProfileRows.length + authorityRows.length + pendingAuthorityRows.length +
       signatureRows.length + pendingSignatureRows.length;
+    const filtersActive = query.length > 0 || this.objectKindFilter !== 'all' ||
+      this.profileObjectFilter !== 'all' || this.securityObjectFilter !== 'all' ||
+      this.objectUsageFilter !== 'all';
+    const collapsed = filtersActive ? this.collapsedFilteredSections : this.collapsedObjectSections;
+    const sectionOpen = (kind: ObjectSectionKind) => !collapsed.has(kind);
+    const rememberSectionState = (kind: ObjectSectionKind, event: Event) => {
+      const open = (event.currentTarget as HTMLDetailsElement).open;
+      if (open === sectionOpen(kind)) return;
+
+      const next = new Set(collapsed);
+      if (open) next.delete(kind);
+      else next.add(kind);
+      if (filtersActive) this.collapsedFilteredSections = next;
+      else this.collapsedObjectSections = next;
+
+      if (this.objectBulkDeleteConfirmation !== undefined) {
+        this.objectBulkDeleteConfirmation = undefined;
+        this.objectBulkMessage = undefined;
+      }
+    };
     const visibleUnusedObjectEntries: DrawerEntry[] = [
-      ...addressRows.filter(row => !row.usage.used)
+      ...addressRows.filter(row => sectionOpen('address') && !row.usage.used)
         .map(row => ({kind: 'address' as const, id: row.item.id, title: row.name})),
-      ...portRows.filter(row => !row.usage.used)
+      ...portRows.filter(row => sectionOpen('port') && !row.usage.used)
         .map(row => ({kind: 'port' as const, id: row.item.id, title: row.name})),
-      ...protocolRows.filter(row => !row.usage.used)
+      ...protocolRows.filter(row => sectionOpen('protocol') && !row.usage.used)
         .map(row => ({kind: 'protocol' as const, id: row.item.id, title: row.name})),
-      ...profileRows.filter(row => !row.usage.used)
+      ...profileRows.filter(row => sectionOpen('profile') && !row.usage.used)
         .map(row => ({kind: 'profile' as const, id: row.item.id, title: row.name})),
     ];
     const bulkDeleteEntries = visibleUnusedObjectEntries.filter(entry => {
@@ -10537,18 +10562,6 @@ export class SmithproxyApp extends LitElement {
         ? 'At most 256 objects can be deleted at once.'
       : bulkDeleteEntries.length === 0
         ? 'No visible unused configuration object is available for deletion.' : undefined;
-    const filtersActive = query.length > 0 || this.objectKindFilter !== 'all' ||
-      this.profileObjectFilter !== 'all' || this.securityObjectFilter !== 'all' ||
-      this.objectUsageFilter !== 'all';
-    const sectionOpen = (kind: ObjectSectionKind) =>
-      filtersActive || this.objectKindFilter !== 'all' || this.expandedObjectSections.has(kind);
-    const rememberSectionState = (kind: ObjectSectionKind, event: Event) => {
-      if (filtersActive || this.objectKindFilter !== 'all') return;
-      const expanded = new Set(this.expandedObjectSections);
-      if ((event.currentTarget as HTMLDetailsElement).open) expanded.add(kind);
-      else expanded.delete(kind);
-      this.expandedObjectSections = expanded;
-    };
     return html`
       <div class="content" tabindex="0">
         <div class="section-head">
@@ -10571,8 +10584,7 @@ export class SmithproxyApp extends LitElement {
                 this.objectKindFilter = kind;
                 if (kind !== 'profile') this.profileObjectFilter = 'all';
                 if (kind !== 'security') this.securityObjectFilter = 'all';
-                this.objectBulkMessage = undefined;
-                this.objectBulkDeleteConfirmation = undefined;
+                this.resetObjectFilterScope();
               }}>${label} <small>${count.toLocaleString()}</small></button>
           `)}
         </div>
@@ -10582,8 +10594,7 @@ export class SmithproxyApp extends LitElement {
               <button type="button" aria-pressed=${this.profileObjectFilter === profile.kind}
                 @click=${() => {
                   this.profileObjectFilter = profile.kind;
-                  this.objectBulkMessage = undefined;
-                  this.objectBulkDeleteConfirmation = undefined;
+                  this.resetObjectFilterScope();
                 }}>${profile.label}</button>
             `)}
           </div>
@@ -10594,8 +10605,7 @@ export class SmithproxyApp extends LitElement {
               <button type="button" aria-pressed=${this.securityObjectFilter === security.kind}
                 @click=${() => {
                   this.securityObjectFilter = security.kind;
-                  this.objectBulkMessage = undefined;
-                  this.objectBulkDeleteConfirmation = undefined;
+                  this.resetObjectFilterScope();
                 }}>${security.label}</button>
             `)}
           </div>
@@ -10640,8 +10650,7 @@ export class SmithproxyApp extends LitElement {
             <input type="search" aria-label="Filter object list" .value=${this.objectListQuery}
               @input=${(event: Event) => {
                 this.objectListQuery = (event.currentTarget as HTMLInputElement).value.slice(0, 128);
-                this.objectBulkMessage = undefined;
-                this.objectBulkDeleteConfirmation = undefined;
+                this.resetObjectFilterScope();
               }} />
           </label>
           <label class="list-filter">Kind
@@ -10650,8 +10659,7 @@ export class SmithproxyApp extends LitElement {
                 this.objectKindFilter = (event.currentTarget as HTMLSelectElement).value as ObjectKindFilter;
                 if (this.objectKindFilter !== 'profile') this.profileObjectFilter = 'all';
                 if (this.objectKindFilter !== 'security') this.securityObjectFilter = 'all';
-                this.objectBulkMessage = undefined;
-                this.objectBulkDeleteConfirmation = undefined;
+                this.resetObjectFilterScope();
               }}>
               <option value="all">All kinds</option><option value="address">Addresses</option>
               <option value="port">Ports</option><option value="protocol">Protocols</option>
@@ -10662,8 +10670,7 @@ export class SmithproxyApp extends LitElement {
             <select aria-label="Filter objects by usage" .value=${this.objectUsageFilter}
               @change=${(event: Event) => {
                 this.objectUsageFilter = (event.currentTarget as HTMLSelectElement).value as ObjectUsageFilter;
-                this.objectBulkMessage = undefined;
-                this.objectBulkDeleteConfirmation = undefined;
+                this.resetObjectFilterScope();
               }}>
               <option value="all">All usage</option><option value="used">Used</option>
               <option value="unused">Unused</option>
@@ -10673,8 +10680,7 @@ export class SmithproxyApp extends LitElement {
             <button type="button" class="secondary" @click=${() => {
               this.objectListQuery = '';
               this.objectUsageFilter = 'all';
-              this.objectBulkMessage = undefined;
-              this.objectBulkDeleteConfirmation = undefined;
+              this.resetObjectFilterScope();
             }}>Clear filters</button>
           ` : nothing}
           <span class="list-filter-summary" role="status">
