@@ -12862,6 +12862,10 @@ export class SmithproxyApp extends LitElement {
             settings,
             setting,
             settingStrings,
+            managementPending: this.workspaceDraft?.changes.some(({path}) =>
+              path === 'settings.accept_api' || path.startsWith('settings.http_api.')) ?? false,
+            webhookPending: this.workspaceDraft?.changes.some(({path}) =>
+              path.startsWith('settings.webhook.')) ?? false,
             apiKeyCount: Array.isArray(pendingKeys) ? pendingKeys.length : settings.httpApi.keyCount,
             certificatePasswordConfigured: configured(
               'settings.certs_ca_key_password', settings.auxiliary.certificatePasswordConfigured,

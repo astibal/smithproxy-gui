@@ -8362,7 +8362,7 @@ test('exposes network, object, and system vertical slices', async ({page}) => {
   await expect(page.getByRole('heading', {name: 'Management access'})).toBeVisible();
   await page.getByRole('button', {name: 'Integrations', exact: true}).click();
   await expect(page.getByText('Configure external management and enrichment services')).toBeVisible();
-  await expect(page.getByRole('heading', {name: 'Webhook posture'})).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'Webhook integration'})).toBeVisible();
   await page.getByRole('button', {name: 'Startup & backups', exact: true}).click();
   await expect(page.getByText('Save, download, validate, and restore the startup configuration')).toBeVisible();
   await expect(page.getByText('Selected file', {exact: true})).toHaveCount(0);
@@ -8755,6 +8755,10 @@ test('preserves legacy worker values while enforcing pinned worker semantics', a
   ]]);
 
   await expect(editor).not.toBeVisible();
+  await page.getByRole('button', {name: 'Integrations', exact: true}).click();
+  await expect(page.getByRole('heading', {name: 'Webhook integration'})).toBeVisible();
+  await expect(page.getByText('Draft values · not applied yet')).not.toBeVisible();
+  await page.getByRole('button', {name: 'System settings', exact: true}).click();
   await trafficCard.getByRole('button', {name: 'Open traffic settings'}).click();
   editor = page.getByRole('dialog', {name: 'Edit System settings'});
 
@@ -8973,14 +8977,16 @@ test('shows and saves the complete typed system and capture configuration', asyn
     has: page.getByRole('heading', {name: 'Management access'}),
   });
   await expect(apiPosture).toContainText('EndpointPort 55580');
+  await expect(apiPosture.getByRole('status')).toContainText('Draft values');
   await expect(apiPosture).toContainText('Bind address192.0.2.77');
   await expect(apiPosture).toContainText('Bind interfaceprivate-api0');
   await expect(apiPosture).toContainText('API keys2 configured');
   await expect(apiPosture).not.toContainText('overlap-api-key');
   await page.getByRole('button', {name: 'Integrations', exact: true}).click();
   const webhookPosture = page.getByRole('article').filter({
-    has: page.getByRole('heading', {name: 'Webhook posture'}),
+    has: page.getByRole('heading', {name: 'Webhook integration'}),
   });
+  await expect(webhookPosture.getByRole('status')).toContainText('Draft values');
   for (const value of [
     'https://hooks.example.test/smithproxy', 'http://private-sift.test/webhook',
     'private-tenant', 'private-instance', 'private-host', 'private-webhook0',

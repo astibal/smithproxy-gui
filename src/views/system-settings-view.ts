@@ -1,4 +1,4 @@
-import {html, type TemplateResult} from 'lit';
+import {html, nothing, type TemplateResult} from 'lit';
 import type {ConfigScalar, SystemSettings} from '../api/models';
 import type {SettingsGroup} from '../app/navigation';
 
@@ -6,6 +6,8 @@ interface SystemSettingsViewModel {
   settings: SystemSettings;
   setting: <T extends ConfigScalar>(path: string, fallback: T) => T;
   settingStrings: (path: string, fallback: ReadonlyArray<string>) => ReadonlyArray<string>;
+  managementPending: boolean;
+  webhookPending: boolean;
   apiKeyCount: number;
   certificatePasswordConfigured: boolean;
   webRatingKeyConfigured: boolean;
@@ -19,6 +21,7 @@ interface SystemSettingsViewModel {
  */
 export function renderSystemSettingsView(model: SystemSettingsViewModel): TemplateResult {
   const {settings, setting, settingStrings, pendingBadge, openSection} = model;
+  const draftNotice = html`<p class="scope-note" role="status">Draft values · not applied yet</p>`;
   const syslogServer = setting('syslog_server', settings.logging.syslogServer);
   const workers = (value: number) => value === -1 ? 'Disabled' : String(value);
   const proxyRow = (name: string, enabled: boolean, requiresAuth: boolean) => {
@@ -128,6 +131,7 @@ export function renderSystemSettingsView(model: SystemSettingsViewModel): Templa
       <header><div><h3>Management access</h3><p>Listener exposure and authentication posture</p></div>
         <button class="secondary" type="button" @click=${open('management-api')}>Open access settings</button>
       </header>
+      ${model.managementPending ? draftNotice : nothing}
       <dl>
         <dt>Admission</dt><dd>${setting('accept_api', settings.acceptApi) ? 'Enabled' : 'Disabled'}</dd>
         <dt>API keys</dt><dd>${model.apiKeyCount} configured</dd>
@@ -140,21 +144,33 @@ export function renderSystemSettingsView(model: SystemSettingsViewModel): Templa
         <dt>PAM login</dt><dd>${setting('http_api.pam_login', settings.httpApi.pamLogin) ? 'Enabled' : 'Disabled'}</dd>
       </dl>
     </article>
-    <article class="domain-card" data-system-section="integrations">
-      <header><div><h3>Webhook posture</h3><p>Destinations, identity, and delivery behavior</p></div>
+    <article class="domain-card integration-settings" data-system-section="integrations">
+      <header><h3>Webhook integration</h3>
         <button class="secondary" type="button" @click=${open('webhook')}>Open webhook settings</button>
       </header>
-      <dl>
-        <dt>Webhook</dt><dd>${setting('webhook.enabled', settings.webhook.enabled) ? 'Enabled' : 'Disabled'}</dd>
-        <dt>URL</dt><dd><code>${setting('webhook.url', settings.webhook.url) || 'Not configured'}</code></dd>
-        <dt>Bind interface</dt><dd><code>${setting('webhook.bind_interface', settings.webhook.bindInterface) || 'Default'}</code></dd>
-        <dt>TLS verification</dt><dd>${setting('webhook.tls_verify', settings.webhook.tlsVerify) ? 'Required' : 'Disabled'}</dd>
-        <dt>Delivery mode</dt><dd>${setting('webhook.synchronous_mode', settings.webhook.synchronousMode) ? 'Synchronous' : 'Asynchronous'}</dd>
-        <dt>Sift</dt><dd>${setting('webhook.sift', settings.webhook.siftEnabled) ? 'Enabled' : 'Disabled'}</dd>
-        <dt>Sift endpoint</dt><dd><code>${setting('webhook.sift_url', settings.webhook.siftUrl) || 'Not configured'}</code></dd>
-        <dt>Sift tenant / instance</dt><dd><code>${setting('webhook.sift_tenant_id', settings.webhook.siftTenant) || 'Not configured'}</code> / <code>${setting('webhook.sift_instance_id', settings.webhook.siftInstance) || 'Not configured'}</code></dd>
-        <dt>Host identity</dt><dd><code>${setting('webhook.hostid', settings.webhook.hostId) || 'Not configured'}</code></dd>
-      </dl>
+      ${model.webhookPending ? draftNotice : nothing}
+      <div class="summary-groups">
+        <section>
+          <h4>Delivery</h4>
+          <dl>
+            <dt>Webhook</dt><dd>${setting('webhook.enabled', settings.webhook.enabled) ? 'Enabled' : 'Disabled'}</dd>
+            <dt>URL</dt><dd><code>${setting('webhook.url', settings.webhook.url) || 'Not configured'}</code></dd>
+            <dt>Bind interface</dt><dd><code>${setting('webhook.bind_interface', settings.webhook.bindInterface) || 'Default'}</code></dd>
+            <dt>Host identity</dt><dd><code>${setting('webhook.hostid', settings.webhook.hostId) || 'Not configured'}</code></dd>
+            <dt>TLS verification</dt><dd>${setting('webhook.tls_verify', settings.webhook.tlsVerify) ? 'Required' : 'Disabled'}</dd>
+            <dt>Delivery mode</dt><dd>${setting('webhook.synchronous_mode', settings.webhook.synchronousMode) ? 'Synchronous' : 'Asynchronous'}</dd>
+          </dl>
+        </section>
+        <section>
+          <h4>Sift</h4>
+          <dl>
+            <dt>Integration</dt><dd>${setting('webhook.sift', settings.webhook.siftEnabled) ? 'Enabled' : 'Disabled'}</dd>
+            <dt>Endpoint</dt><dd><code>${setting('webhook.sift_url', settings.webhook.siftUrl) || 'Not configured'}</code></dd>
+            <dt>Tenant</dt><dd><code>${setting('webhook.sift_tenant_id', settings.webhook.siftTenant) || 'Not configured'}</code></dd>
+            <dt>Instance</dt><dd><code>${setting('webhook.sift_instance_id', settings.webhook.siftInstance) || 'Not configured'}</code></dd>
+          </dl>
+        </section>
+      </div>
     </article>
   `;
 }

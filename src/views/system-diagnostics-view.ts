@@ -55,7 +55,7 @@ export function renderCapturePostureView(model: CapturePostureViewModel): Templa
             @click=${(event: Event) => edit(event.currentTarget as HTMLElement)}>Edit</button>
         </div>
       </header>
-      <div class="capture-groups">
+      <div class="summary-groups">
         <section>
           <h4>Local storage</h4>
           <dl>
