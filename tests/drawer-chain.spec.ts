@@ -5763,6 +5763,29 @@ test('restores drawer routes and manages focus across the chain', async ({page})
   await expect(page.getByRole('dialog', {name: 'Edit Policy 1'})).toBeVisible();
 });
 
+test('keeps the inspected system field in view after scrolling away from a shortcut', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await mockSystemApi(page, {smithproxy: 'ready'}, true, false);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'System', exact: true}).click();
+  await page.getByRole('button', {name: 'System settings', exact: true}).click();
+  const editor = page.getByRole('dialog', {name: 'Edit System settings'});
+  for (const field of ['Webhook URL', 'Payload CRC logging']) {
+    await page.getByRole('button', {name: 'Open traffic settings'}).click();
+    await expect(editor.getByLabel('TPROXY listener')).toBeInViewport();
+    const diagnostics = editor.locator('details[data-settings-group="debug"]');
+    await diagnostics.locator('summary').click();
+    const control = editor.getByLabel(field, {exact: true});
+    await control.evaluate(node => node.scrollIntoView({block: 'center'}));
+    await expect(control).toBeInViewport({ratio: 1});
+    await editor.getByRole('button', {name: 'Edit', exact: true}).click();
+    await expect(editor.getByRole('button', {name: 'Close System settings'})).toBeFocused();
+    await expect(control).toBeInViewport({ratio: 1});
+    await expect(diagnostics).toHaveAttribute('open', '');
+    await page.keyboard.press('Escape');
+  }
+});
+
 test('preserves the drawer position when protected configuration enters edit mode', async ({page}) => {
   await page.setViewportSize({width: 1100, height: 620});
   await mockSystemApi(page, {smithproxy: 'ready'}, true, false);

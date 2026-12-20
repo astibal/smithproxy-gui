@@ -550,7 +550,6 @@ export class SmithproxyApp extends LitElement {
   private readonly touchedSettingsWorkers = new Set<string>();
   private readonly settingsResolutionDrafts = new Map<SettingsResolutionList, string[]>();
   private pendingSettingsDestination: SettingsDestination | undefined;
-  private focusedSettingsDestination: SettingsDestination | undefined;
   private readonly networkingListDrafts = new Map<NetworkingList, string[]>();
   private readonly tlsSniBypassDrafts = new Map<string, string[]>();
   private readonly tlsWarningPortDrafts = new Map<string, string[]>();
@@ -4508,9 +4507,8 @@ export class SmithproxyApp extends LitElement {
         (kind === 'captures' && !this.snapshot?.captures)) return;
     const title = kind === 'settings' ? 'System settings' :
       kind === 'networking' ? 'Network interception' : 'Capture settings';
-    this.focusedSettingsDestination = kind === 'settings' && settingsGroup
+    this.pendingSettingsDestination = kind === 'settings' && settingsGroup
       ? {group: settingsGroup, path} : undefined;
-    this.pendingSettingsDestination = this.focusedSettingsDestination;
     this.openObjectDrawer({kind, id: kind, title}, origin);
     if (this.pendingSettingsDestination !== undefined) this.requestUpdate();
   }
@@ -4519,7 +4517,6 @@ export class SmithproxyApp extends LitElement {
     const body = this.renderRoot.querySelector<HTMLElement>('.drawer:not([inert]) .drawer-body');
     const target = body?.querySelector<HTMLElement>(`[data-settings-group="${destination.group}"]`);
     if (!body || !target) return;
-    this.focusedSettingsDestination = destination;
     if (target instanceof HTMLDetailsElement) target.open = true;
     const navigation = body.querySelector<HTMLElement>('.settings-section-nav');
     const bodyTop = body.getBoundingClientRect().top + (navigation?.offsetHeight ?? 0);
@@ -4603,12 +4600,30 @@ export class SmithproxyApp extends LitElement {
     this.drawerConsoleKey = this.drawerConsoleKey === key ? undefined : key;
   }
 
+  // Switching modes rebuilds the form. Anchor the visible section, since the
+  // protected-view notice and the controls above it can change height.
+  private settingsScrollAnchor(body: HTMLElement) {
+    const {top, bottom} = body.getBoundingClientRect();
+    const inset = body.querySelector<HTMLElement>('.settings-section-nav')?.offsetHeight ?? 0;
+    const groups = body.querySelectorAll<HTMLElement>('[data-settings-group]');
+    for (const group of groups) {
+      const bounds = group.getBoundingClientRect();
+      if (bounds.top >= bottom) break;
+      if (bounds.bottom <= top + inset) continue;
+      return {group: group.dataset.settingsGroup, offset: bounds.top - top};
+    }
+    return undefined;
+  }
+
   private enableDrawerEditing(entry: DrawerEntry): void {
     const key = this.drawerKey(entry);
     if (this.drawerStartsEditable(entry) || this.editingDrawerKeys.has(key)) return;
     const body = this.renderRoot.querySelector<HTMLElement>('.drawer:not([inert]) .drawer-body');
     const scrollTop = body?.scrollTop ?? 0;
-    const focusedSettingsDestination = entry.kind === 'settings' ? this.focusedSettingsDestination : undefined;
+    const settingsBody = entry.kind === 'settings' ? body : null;
+    const anchor = settingsBody && this.settingsScrollAnchor(settingsBody);
+    const diagnosticsSelector = 'details[data-settings-group="debug"]';
+    const diagnosticsOpen = settingsBody?.querySelector<HTMLDetailsElement>(diagnosticsSelector)?.open;
     if (entry.kind === 'settings' && this.snapshot?.settings) {
       this.settingsApiKeyDraft = [...this.persistentListValue(
         'settings.http_api.keys', this.snapshot.settings.httpApi.keys, 'string',
@@ -4659,11 +4674,18 @@ export class SmithproxyApp extends LitElement {
     this.editingDrawerKeys = new Set(this.editingDrawerKeys).add(key);
     void this.updateComplete.then(() => {
       const nextBody = this.renderRoot.querySelector<HTMLElement>('.drawer:not([inert]) .drawer-body');
-      if (focusedSettingsDestination !== undefined) {
-        this.scrollToSettingsGroup(focusedSettingsDestination, 'auto');
-        this.focusedSettingsDestination = undefined;
-      } else if (nextBody) {
-        nextBody.scrollTop = scrollTop;
+      if (nextBody) {
+        if (diagnosticsOpen) {
+          const diagnostics = nextBody.querySelector<HTMLDetailsElement>(diagnosticsSelector);
+          if (diagnostics) diagnostics.open = true;
+        }
+        const group = anchor && nextBody.querySelector<HTMLElement>(`[data-settings-group="${anchor.group}"]`);
+        if (group && anchor) {
+          const offset = group.getBoundingClientRect().top - nextBody.getBoundingClientRect().top;
+          nextBody.scrollTop += offset - anchor.offset;
+        } else {
+          nextBody.scrollTop = scrollTop;
+        }
       }
       // Editing must never drop focus into a live configuration field. Keep
       // keyboard users on a harmless drawer control after the view rerenders.
