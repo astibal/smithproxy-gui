@@ -8671,6 +8671,24 @@ export class SmithproxyApp extends LitElement {
     return rows;
   }
 
+  private renderDeletionReview(
+    items: ReadonlyArray<{kind: string; title: string}>,
+    cancel: () => void,
+    confirm: () => void,
+    blocked: boolean,
+  ) {
+    const busy = this.draftSaving || this.draftCommitting;
+    return html`
+      <div class="deletion-review">
+        <ul aria-label="Items to delete" tabindex="0">
+          ${items.map(item => html`<li><span>${displayState(item.kind)}</span> ${item.title}</li>`)}
+        </ul>
+        <button type="button" class="secondary" ?disabled=${busy} @click=${cancel}>Cancel deletion</button>
+        <button type="button" class="secondary danger-button" ?disabled=${busy || blocked}
+          @click=${confirm}>Confirm delete ${items.length}</button>
+      </div>`;
+  }
+
   private cancelPolicyConfirmation(): void {
     if (this.policyBulkDeleteConfirmation !== undefined) this.policyBulkMessage = undefined;
     this.policyBulkDeleteConfirmation = undefined;
@@ -9209,15 +9227,15 @@ export class SmithproxyApp extends LitElement {
               @click=${() => { void this.moveSelectedPolicies('last'); }}>Move to bottom</button>
             <button class="secondary danger-button" type="button"
               title=${bulkDeleteBlocker ?? 'Delete the selection when the draft is committed'}
-              ?disabled=${bulkDeleteBlocker !== undefined || this.draftSaving || this.draftCommitting}
+              ?disabled=${deleteArmed || bulkDeleteBlocker !== undefined || this.draftSaving || this.draftCommitting}
               @click=${() => { void this.deleteSelectedPolicies(); }}>
-              ${deleteArmed ? `Confirm delete ${selectedCount}` : 'Delete selected'}
+              Delete selected
             </button>
             <button class="secondary" type="button"
               @click=${() => this.selectPolicies([])}>Clear selection</button>
           ` : nothing}
           </div>
-          ${showBulkEdits ? html`
+          ${showBulkEdits && !deleteArmed ? html`
           <div class="policy-bulk-fields" role="group" aria-label="Change selected policy fields">
             <div class="policy-bulk-field" role="group" aria-label="Action">
               <select aria-label="Set selected policy action" .value=${this.policyBulkAction}
@@ -9298,6 +9316,13 @@ export class SmithproxyApp extends LitElement {
           </div>
           ` : nothing}
           ${this.policyBulkMessage ? html`<span class="validation" role="status">${this.policyBulkMessage}</span>` : nothing}
+          ${showBulkEdits && deleteArmed ? this.renderDeletionReview(
+            policyRows.flatMap((row, index) => row.kind === 'live' && this.selectedPolicyIds.has(row.item.id)
+              ? [{kind: `#${index + 1}`, title: rowValues(row).name}] : []),
+            () => this.cancelPolicyConfirmation(),
+            () => void this.deleteSelectedPolicies(),
+            bulkDeleteBlocker !== undefined,
+          ) : nothing}
         </div>
         <div class=${`table policy-density-${this.policyDensity}`} role="group" aria-label="Policies">
           <div class="policy-table-row heading">
@@ -10661,9 +10686,9 @@ export class SmithproxyApp extends LitElement {
             bulkDeleteEntries.length === 1 ? 'object' : 'objects'} deletable</strong>
           <button class="secondary danger-button" type="button"
             title=${bulkDeleteBlocker ?? 'Delete the objects when the draft is committed'}
-            ?disabled=${bulkDeleteBlocker !== undefined || this.draftSaving || this.draftCommitting}
+            ?disabled=${bulkDeleteArmed || bulkDeleteBlocker !== undefined || this.draftSaving || this.draftCommitting}
             @click=${() => { void this.deleteObjectEntries(bulkDeleteEntries); }}>
-            ${bulkDeleteArmed ? `Confirm delete ${bulkDeleteEntries.length}` : 'Delete visible unused'}
+            Delete visible unused
           </button>
           ${visibleUnusedObjectEntries.length > bulkDeleteEntries.length ? html`
             <span class="metric-note">${visibleUnusedObjectEntries.length - bulkDeleteEntries.length}
@@ -10671,6 +10696,15 @@ export class SmithproxyApp extends LitElement {
                 ? 'object is' : 'objects are'} blocked by pending work.</span>
           ` : nothing}
           ${this.objectBulkMessage ? html`<span class="validation" role="status">${this.objectBulkMessage}</span>` : nothing}
+          ${bulkDeleteArmed ? this.renderDeletionReview(
+            bulkDeleteEntries,
+            () => {
+              this.objectBulkDeleteConfirmation = undefined;
+              this.objectBulkMessage = undefined;
+            },
+            () => void this.deleteObjectEntries(bulkDeleteEntries),
+            bulkDeleteBlocker !== undefined,
+          ) : nothing}
         </div>
         ${visibleCount === 0 ? html`
           <div class="metrics-message" role="status">No configuration objects match the current filters.</div>

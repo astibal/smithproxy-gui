@@ -209,6 +209,10 @@ export const smithproxyAppStyles = css`
   .policy-bulk-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--app-border); background: var(--app-raised); }
   .policy-bulk-actions strong { margin-right: auto; }
   .policy-bulk-actions select { min-height: 34px; padding: 6px 9px; border: 1px solid var(--app-border); border-radius: 3px; background: var(--app-input); color: var(--app-text); }
+  .deletion-review { flex-basis: 100%; min-width: 0; }
+  .deletion-review ul { max-height: 12rem; overflow: auto; margin: 0 0 10px; padding: 0; list-style: none; }
+  .deletion-review li { padding: 5px 8px; overflow-wrap: anywhere; border-bottom: 1px solid var(--app-border); }
+  .deletion-review li span { display: inline-block; min-width: 90px; color: var(--app-muted); }
   .policy-bulk-actions .validation { flex-basis: 100%; }
   .policy-view-options { display: flex; gap: 8px; align-items: end; }
   .policy-view-options label { display: grid; gap: 3px; color: var(--app-muted); font-size: 11px; }

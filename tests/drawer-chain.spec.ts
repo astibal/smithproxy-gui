@@ -6458,6 +6458,12 @@ test('marks selected live policies for deletion in one confirmed atomic batch', 
 
   expect(state.structuralBatchMutationRequests).toEqual([]);
   await expect(actions.getByText('Confirm deletion of 2 policies from the workspace draft.')).toBeVisible();
+  const preview = actions.getByRole('list', {name: 'Items to delete'});
+  await expect(preview.getByRole('listitem')).toHaveText(['#1 Policy 1', '#2 Policy 2']);
+  await actions.getByRole('button', {name: 'Cancel deletion'}).click();
+  await expect(preview).toHaveCount(0);
+  expect(state.structuralBatchMutationRequests).toEqual([]);
+  await actions.getByRole('button', {name: 'Delete selected'}).click();
   await actions.getByRole('button', {name: 'Confirm delete 2'}).click();
 
   await expect(actions.getByText('2 policies marked for deletion in the workspace draft.')).toBeVisible();
@@ -6736,6 +6742,14 @@ test('marks visible unused primitive objects for deletion in one confirmed atomi
   await expect(cleanup.getByText(
     'Confirm deletion of 3 visible unused objects from the workspace draft.',
   )).toBeVisible();
+  const preview = cleanup.getByRole('list', {name: 'Items to delete'});
+  await expect(preview.getByRole('listitem')).toHaveText([
+    'Address unused-branch', 'Port unused-admin', 'Protocol unused-udp',
+  ]);
+  await cleanup.getByRole('button', {name: 'Cancel deletion'}).click();
+  await expect(preview).toHaveCount(0);
+  expect(state.structuralBatchMutationRequests).toEqual([]);
+  await cleanup.getByRole('button', {name: 'Delete visible unused'}).click();
   await cleanup.getByRole('button', {name: 'Confirm delete 3'}).click();
 
   await expect(cleanup.getByText('3 objects marked for deletion in the workspace draft.')).toBeVisible();
