@@ -1,0 +1,126 @@
+import {html, nothing} from 'lit';
+import type {RuntimeMetricsSample} from '../api/system-client';
+import {displayState} from '../state/system-status';
+
+type Samples = readonly RuntimeMetricsSample[];
+type Rates = readonly (number | null)[];
+type Format = (value: number) => string;
+
+export function renderTrafficHistory(
+  history: Samples, showSamples: boolean, toggle: () => void, formatBytes: Format, timeLabel: Format,
+) {
+  const ready = history.filter(sample => sample.state === 'ready');
+  if (ready.length < 2) return nothing;
+  const rates = history.map((sample, index) => {
+    const previous = index > 0 ? history[index - 1] : undefined;
+    if (!previous || sample.state !== 'ready' || previous.state !== 'ready') return null;
+    const elapsed = (sample.checkedAtUnixMs - previous.checkedAtUnixMs) / 1000;
+    const up = sample.bytesUp - previous.bytesUp;
+    const down = sample.bytesDown - previous.bytesDown;
+    // A reset in one direction can be hidden by traffic in the other.
+    if (elapsed <= 0 || up < 0 || down < 0) return null;
+    return (up + down) / elapsed;
+  });
+  const missing = history.length - ready.length;
+  return html`
+    <section class="monitor-panel" aria-label="Runtime history">
+      <div class="runtime-heading history-heading">
+        <h3>Recent traffic</h3>
+        ${missing ? html`<span class="runtime-state warning">
+          ${missing} missing ${missing === 1 ? 'sample' : 'samples'}
+        </span>` : nothing}
+        <button type="button" class="history-switch" @click=${toggle}>
+          ${showSamples ? 'Charts' : 'Samples'}
+        </button>
+      </div>
+      ${showSamples
+        ? renderSamples(history, rates, timeLabel)
+        : renderCharts(history, rates, ready, formatBytes, timeLabel)}
+    </section>
+  `;
+}
+
+function renderSamples(history: Samples, rates: Rates, timeLabel: Format) {
+  // History is chronological. Keep the date per row only across a local midnight.
+  const first = new Date(history[0]!.checkedAtUnixMs);
+  const last = new Date(history.at(-1)!.checkedAtUnixMs);
+  const sameDay = first.toDateString() === last.toDateString();
+  return html`
+    <div class="sample-scroll" tabindex="0" role="region" aria-label="Recent traffic samples">
+      <table aria-label="Traffic samples, newest first">
+        <thead><tr>
+          <th>Time${sameDay ? html` <small>${first.toLocaleDateString()}</small>` : nothing}</th>
+          <th>Active sessions</th><th>Throughput (B/s)</th>
+        </tr></thead>
+        <tbody>
+          ${history.map((sample, index) => {
+            const rate = rates[index];
+            const time = sample.checkedAtUnixMs;
+            return html`<tr>
+              <th scope="row">
+                <time datetime=${new Date(time).toISOString()} title=${timeLabel(time)}>
+                  ${sameDay ? new Date(time).toLocaleTimeString(undefined, {hourCycle: 'h23'}) : timeLabel(time)}
+                </time>
+              </th>
+              ${sample.state === 'ready' ? html`
+                <td>${sample.sessionsActive.toLocaleString()}</td>
+                <td>${rate == null ? '—' : rate.toLocaleString()}</td>
+              ` : html`<td class="runtime-state warning" colspan="2">${displayState(sample.state)}</td>`}
+            </tr>`;
+          }).reverse()}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function renderCharts(history: Samples, rates: Rates, ready: Samples, formatBytes: Format, timeLabel: Format) {
+  const validRates = rates.filter((rate): rate is number => rate !== null);
+  const throughputPeak = Math.max(0, ...validRates);
+  const sessionPeak = Math.max(...ready.map(sample => sample.sessionsActive));
+  const latestRate = rates.at(-1);
+  const axis = html`<div class="trend-axis-x" aria-hidden="true">
+    <span>${new Date(history[0]!.checkedAtUnixMs).toLocaleTimeString()}</span>
+    <span>${new Date(history.at(-1)!.checkedAtUnixMs).toLocaleTimeString()}</span>
+  </div>`;
+  const sessionHeight = (value: number) => sessionPeak === 0 ? 0 : value / sessionPeak * 100;
+  const trafficHeight = (value: number) => throughputPeak === 0 ? 0 : value / throughputPeak * 100;
+  return html`
+    <div class="trend-grid" style=${`--sample-count:${history.length}`}>
+      <div class="trend-chart" role="img"
+        aria-label="Active session trend. Peak ${sessionPeak} sessions across ${ready.length} valid samples.">
+        <header><strong>Active sessions</strong><span>peak ${sessionPeak.toLocaleString()}</span></header>
+        <div class="trend-plot"><div class="trend-axis-y" aria-hidden="true"><span>${sessionPeak}</span><span>0</span></div>
+          <div class="trend-bars">
+            ${history.map(sample => {
+              const measured = sample.state === 'ready';
+              const label = measured ? `${sample.sessionsActive} sessions` : displayState(sample.state);
+              return html`<span class="trend-bar ${measured ? '' : 'unavailable'}"
+                style=${measured ? `--bar-height:${sessionHeight(sample.sessionsActive).toFixed(2)}%` : nothing}
+                title="${label} · ${timeLabel(sample.checkedAtUnixMs)}"
+                aria-hidden="true"></span>`;
+            })}
+          </div>
+        </div>${axis}
+      </div>
+      ${validRates.length ? html`<div class="trend-chart" role="img"
+        aria-label="Aggregate throughput trend. Peak ${formatBytes(throughputPeak)} per second.">
+        <header><strong>Processed throughput</strong>
+          ${latestRate != null ? html`<span>Last interval · ${formatBytes(latestRate)}/s</span>` : nothing}
+        </header>
+        <div class="trend-plot"><div class="trend-axis-y" aria-hidden="true"><span>${formatBytes(throughputPeak)}/s</span><span>0</span></div>
+          <div class="trend-bars">
+            ${history.map((sample, index) => {
+              const rate = rates[index] ?? null;
+              const unavailable = sample.state !== 'ready';
+              return html`<span class="trend-bar traffic ${unavailable ? 'unavailable' : rate === null ? 'empty' : ''}"
+                style=${`--bar-height:${trafficHeight(rate ?? 0).toFixed(2)}%`}
+                title="${rate === null ? 'No rate' : `${formatBytes(rate)}/s`} · ${displayState(sample.state)} · ${timeLabel(sample.checkedAtUnixMs)}"
+                aria-hidden="true"></span>`;
+            })}
+          </div>
+        </div>${axis}
+      </div>` : nothing}
+    </div>
+  `;
+}

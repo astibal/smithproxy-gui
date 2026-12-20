@@ -337,6 +337,25 @@ export const smithproxyAppStyles = css`
   .probe.ready { background: var(--app-success); }
   .probe.starting, .probe.unreachable, .probe.unconfigured { background: var(--app-warning); }
   .probe.unauthorized, .probe.error { background: var(--app-danger); }
+  .runtime-heading.history-heading { align-items: center; flex-wrap: wrap; gap: 8px; }
+  .history-switch {
+    margin: -4px 0 -4px auto;
+    min-height: 26px;
+    padding: 2px 8px;
+    border: 1px solid var(--app-border);
+    border-radius: 3px;
+    background: var(--app-raised);
+    color: var(--app-text);
+    cursor: pointer;
+  }
+  .history-switch:hover { border-color: var(--app-brand); }
+  .sample-scroll { max-height: 260px; overflow: auto; margin-top: 16px; }
+  .sample-scroll table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .sample-scroll :is(th, td) { padding: 7px; text-align: right; border-bottom: 1px solid var(--app-border); }
+  .sample-scroll th:first-child { text-align: left; }
+  .sample-scroll small { font-weight: normal; color: var(--app-muted); }
+  .sample-scroll tbody th { font-weight: normal; color: var(--app-muted); }
+  .sample-scroll thead th { position: sticky; top: 0; background: var(--app-raised); }
   .trend-grid { display: grid; grid-template-columns: repeat(2, minmax(260px, 1fr)); gap: 14px; margin-top: 16px; }
   .trend-chart { min-width: 0; padding: 13px; border: 1px solid var(--app-border); background: var(--app-canvas); }
   .trend-chart header { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }

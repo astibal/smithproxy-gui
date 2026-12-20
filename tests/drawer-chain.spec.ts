@@ -6692,9 +6692,10 @@ test('opens real operational views from dashboard runtime metrics', async ({page
 });
 
 test('keeps all sixty traffic samples readable and distinguishes gaps from zero', async ({page}) => {
-  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  const now = Date.UTC(2026, 11, 20, 12);
+  await page.addInitScript(timestamp => { Date.now = () => timestamp; }, now);
+  await mockSystemApi(page, {smithproxy: 'ready', now}, true);
   await page.route('**/api/v1/metrics/summary', route => {
-    const now = Date.now();
     const history = Array.from({length: 60}, (_, index) => ({
       checked_at_unix_ms: now - (59 - index) * 5000,
       state: index === 23 ? 'unavailable' : 'ready',
@@ -6721,6 +6722,39 @@ test('keeps all sixty traffic samples readable and distinguishes gaps from zero'
   await expect(bars).toHaveCount(120);
   await expect.poll(() => bars.evaluateAll(nodes => Math.min(...nodes.map(node =>
     node.getBoundingClientRect().width)))).toBeGreaterThanOrEqual(1);
+  const historyView = page.getByRole('region', {name: 'Runtime history'});
+  const toggle = historyView.getByRole('button', {name: 'Samples'});
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  const table = historyView.getByRole('table');
+  await expect(table).toBeVisible();
+  const rows = table.locator('tbody tr');
+  await expect(rows).toHaveCount(60);
+  await expect(table.getByRole('columnheader').first()).toContainText('12/20/2026');
+  await expect(rows.first().getByRole('rowheader')).toHaveText('12:00:00');
+  await expect(rows.first().getByRole('cell')).toHaveText(['19', '300,000,000']);
+  await expect(rows.nth(36)).toContainText('Unavailable');
+  await expect(rows.nth(35).getByRole('cell')).toHaveText(['4', '—']);
+  await expect(rows.last().getByRole('cell')).toHaveText(['0', '—']);
+  const scroll = historyView.getByRole('region', {name: 'Recent traffic samples'});
+  await expect.poll(() => scroll.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await expect(historyView.getByRole('button', {name: 'Charts'})).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(chart).toBeVisible();
+});
+
+test('dates each traffic sample when the time window crosses midnight', async ({page}) => {
+  const now = Date.UTC(2026, 11, 20, 0, 0, 5);
+  await page.addInitScript(timestamp => { Date.now = () => timestamp; }, now);
+  await mockSystemApi(page, {smithproxy: 'ready', now}, true);
+  await page.goto('/');
+  const historyView = page.getByRole('region', {name: 'Runtime history'});
+  await historyView.getByRole('button', {name: 'Samples'}).click();
+  const times = historyView.getByRole('rowheader');
+  await expect(times.first()).toContainText('12/20/2026');
+  await expect(times.last()).toContainText('12/19/2026');
+  await expect(historyView.getByRole('cell', {name: '168', exact: true})).toBeVisible();
+  await expectNoWcagViolations(page);
 });
 
 test('hides empty history and never substitutes an older rate for the latest sample', async ({page}) => {

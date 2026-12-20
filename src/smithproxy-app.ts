@@ -138,6 +138,7 @@ import {
   renderGuiConfigurationCard as renderGuiConfigurationCardView,
   type EditableGuiConfiguration,
 } from './views/gui-configuration-view';
+import {renderTrafficHistory} from './views/traffic-history';
 import {renderListenerMetrics} from './views/listener-metrics';
 import {listenerSettings} from './views/listener-settings';
 import {renderSystemSettingsView} from './views/system-settings-view';
@@ -448,6 +449,7 @@ export class SmithproxyApp extends LitElement {
   @state() private loginError: string | undefined;
   @state() private loginNotice: string | undefined;
   @state() private loginBusy = false;
+  @state() private showTrafficSamples = false;
   @state() private runtimeMetrics: RuntimeMetricsSnapshot = initialRuntimeMetrics;
   @state() private sessionActivity: SessionActivitySnapshot = initialSessionActivity;
   @state() private liveSessions: LiveSessionSnapshot = initialLiveSessions;
@@ -4700,6 +4702,10 @@ export class SmithproxyApp extends LitElement {
     if (this.activeSection !== 'System' || this.systemView !== 'administrators') {
       this.administratorActionArmed = undefined;
     }
+
+    const viewingTraffic = this.activeSection === 'Dashboard' ||
+      (this.activeSection === 'Monitoring' && this.monitoringView === 'traffic');
+    if (!viewingTraffic) this.showTrafficSamples = false;
 
     // A draft lookup temporarily overlays the operator's own audit filters.
     if (this.activeSection !== 'Logs' || this.logsView !== 'audit') this.draftAuditLookup = undefined;
@@ -11941,76 +11947,8 @@ export class SmithproxyApp extends LitElement {
 
   private renderRuntimeHistory() {
     if (!this.metricsAvailable || this.runtimeMetrics.lastSuccessAtUnixMs === null) return nothing;
-    const history = this.runtimeMetrics.history;
-    const ready = history.filter(sample => sample.state === 'ready');
-    if (ready.length < 2) return nothing;
-    const sessionPeak = Math.max(...ready.map(sample => sample.sessionsActive));
-    const axis = html`<div class="trend-axis-x" aria-hidden="true">
-      <span>${new Date(history[0]!.checkedAtUnixMs).toLocaleTimeString()}</span>
-      <span>${new Date(history.at(-1)!.checkedAtUnixMs).toLocaleTimeString()}</span>
-    </div>`;
-    const rates = history.map((sample, index) => {
-      const previous = index > 0 ? history[index - 1] : undefined;
-      if (!previous || sample.state !== 'ready' || previous.state !== 'ready') return null;
-      const elapsed = (sample.checkedAtUnixMs - previous.checkedAtUnixMs) / 1000;
-      const up = sample.bytesUp - previous.bytesUp;
-      const down = sample.bytesDown - previous.bytesDown;
-      // A reset in one direction can be hidden by traffic in the other.
-      if (elapsed <= 0 || up < 0 || down < 0) return null;
-      return (up + down) / elapsed;
-    });
-    const validRates = rates.flatMap(rate => rate === null ? [] : [rate]);
-    const throughputPeak = Math.max(0, ...validRates);
-    const latestRate = rates.at(-1);
-    const missing = history.length - ready.length;
-    const sessionHeight = (value: number) => sessionPeak === 0 ? 0 : value / sessionPeak * 100;
-    const trafficHeight = (value: number) => throughputPeak === 0 ? 0 : value / throughputPeak * 100;
-    return html`
-      <section class="monitor-panel" aria-label="Runtime history">
-        <div class="runtime-heading">
-          <h3>Recent traffic</h3>
-          ${missing ? html`<span class="runtime-state warning">
-            ${missing} missing ${missing === 1 ? 'sample' : 'samples'}
-          </span>` : nothing}
-        </div>
-        <div class="trend-grid" style=${`--sample-count:${history.length}`}>
-          <div class="trend-chart" role="img"
-            aria-label="Active session trend. Peak ${sessionPeak} sessions across ${ready.length} valid samples.">
-            <header><strong>Active sessions</strong><span>peak ${sessionPeak.toLocaleString()}</span></header>
-            <div class="trend-plot"><div class="trend-axis-y" aria-hidden="true"><span>${sessionPeak}</span><span>0</span></div>
-              <div class="trend-bars">
-                ${history.map(sample => {
-                  const measured = sample.state === 'ready';
-                  const label = measured ? `${sample.sessionsActive} sessions` : displayState(sample.state);
-                  return html`<span class="trend-bar ${measured ? '' : 'unavailable'}"
-                    style=${measured ? `--bar-height:${sessionHeight(sample.sessionsActive).toFixed(2)}%` : nothing}
-                    title="${label} · ${this.timeLabel(sample.checkedAtUnixMs)}"
-                    aria-hidden="true"></span>`;
-                })}
-              </div>
-            </div>${axis}
-          </div>
-          ${validRates.length ? html`<div class="trend-chart" role="img"
-            aria-label="Aggregate throughput trend. Peak ${this.formatBytes(throughputPeak)} per second.">
-            <header><strong>Processed throughput</strong>
-              ${latestRate != null ? html`<span>Last interval · ${this.formatBytes(latestRate)}/s</span>` : nothing}
-            </header>
-            <div class="trend-plot"><div class="trend-axis-y" aria-hidden="true"><span>${this.formatBytes(throughputPeak)}/s</span><span>0</span></div>
-              <div class="trend-bars">
-                ${history.map((sample, index) => {
-                const rate = rates[index] ?? null;
-                const unavailable = sample.state !== 'ready';
-                return html`<span class="trend-bar traffic ${unavailable ? 'unavailable' : rate === null ? 'empty' : ''}"
-                  style=${`--bar-height:${trafficHeight(rate ?? 0).toFixed(2)}%`}
-                  title="${rate === null ? 'No rate' : `${this.formatBytes(rate)}/s`} · ${displayState(sample.state)} · ${this.timeLabel(sample.checkedAtUnixMs)}"
-                  aria-hidden="true"></span>`;
-                })}
-              </div>
-            </div>${axis}
-          </div>` : nothing}
-        </div>
-      </section>
-    `;
+    return renderTrafficHistory(this.runtimeMetrics.history, this.showTrafficSamples,
+      () => { this.showTrafficSamples = !this.showTrafficSamples; }, this.formatBytes, this.timeLabel);
   }
 
   private renderTlsCache() {
