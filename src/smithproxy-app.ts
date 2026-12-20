@@ -128,6 +128,7 @@ import {
   type SystemView,
 } from './app/navigation';
 import {logNumbers, logText} from './app/logging-fields';
+import {captureBooleanFields, captureOptions, captureTextFields} from './app/capture-fields';
 import {listenerFields, maximumListenerPort, trafficFields} from './app/listener-fields';
 import {systemWorkerFields} from './app/worker-fields';
 import {systemTuningFields} from './app/tuning-fields';
@@ -191,7 +192,7 @@ function unfinishedRuleMessage(kind: RuleEditor): string {
 }
 
 type SettingsDestination = {group: SettingsGroup; path?: string | undefined};
-type FieldDestination = SettingsDestination | {group: 'networking'; path: string};
+type FieldDestination = SettingsDestination | {group: 'networking' | 'captures'; path: string};
 type SettingsSearchGroup = SettingsDestination & {
   pending?: boolean | undefined;
   name: string;
@@ -245,13 +246,6 @@ const debugFields = [
   ['log_data_crc', 'data-crc'], ['log_sockets', 'sockets'],
   ['log_online_cx_name', 'online-name'], ['log_srclines', 'source-lines'],
   ['log_srclines_always', 'source-lines-always'],
-] as const;
-
-const captureBooleanFields = [
-  ['local.enabled', 'local-enabled'], ['remote.enabled', 'remote-enabled'],
-  ['options.calculate_checksums', 'checksums'],
-  ['options.metadata', 'metadata'], ['options.statistics', 'statistics'],
-  ['options.transport', 'transport'], ['options.protocol_events', 'protocol-events'],
 ] as const;
 
 type PolicyReferenceKind = 'protocol' | ProfileCreateType;
@@ -4485,8 +4479,9 @@ export class SmithproxyApp extends LitElement {
         (kind === 'captures' && !this.snapshot?.captures)) return;
     const title = kind === 'settings' ? 'System settings' :
       kind === 'networking' ? 'Network interception' : 'Capture settings';
-    this.pendingSettingsDestination = kind === 'settings' && settingsGroup
-      ? {group: settingsGroup, path} : undefined;
+    this.pendingSettingsDestination = undefined;
+    if (kind === 'settings' && settingsGroup) this.pendingSettingsDestination = {group: settingsGroup, path};
+    if (kind === 'captures' && path) this.pendingSettingsDestination = {group: kind, path};
     this.openObjectDrawer({kind, id: kind, title}, origin);
     if (this.pendingSettingsDestination !== undefined) this.requestUpdate();
   }
@@ -8221,7 +8216,7 @@ export class SmithproxyApp extends LitElement {
   private captureSettingsDraftChanges(): ReadonlyArray<DraftChange> | undefined {
     if (!this.captureSettingsEditable()) return undefined;
     const changes: DraftChange[] = [];
-    for (const [path, id] of captureBooleanFields) {
+    for (const [id, {path}] of Object.entries(captureBooleanFields)) {
       const select = this.renderRoot.querySelector<HTMLSelectElement>(`#captures-${id}`);
       if (!select || (select.value !== 'true' && select.value !== 'false')) return undefined;
       changes.push({path: `captures.${path}`, value: select.value === 'true'});
@@ -8258,14 +8253,7 @@ export class SmithproxyApp extends LitElement {
       {path: 'captures.remote.gre_format', value: greFormat.value},
       {path: 'captures.remote.tun_ttl', value: ttlValue},
     );
-    const captureTextFields = [
-      ['local.dir', 'local-directory', 'path'],
-      ['local.file_prefix', 'local-prefix', 'filename'],
-      ['local.file_suffix', 'local-suffix', 'filename'],
-      ['remote.tun_dst', 'remote-destination', 'host'],
-      ['remote.bind_interface', 'bind-interface', 'interface'],
-    ] as const;
-    for (const [path, id, kind] of captureTextFields) {
+    for (const [id, {path, kind}] of Object.entries(captureTextFields)) {
       const input = this.renderRoot.querySelector<HTMLInputElement>(`#captures-write-${id}-value`);
       if (!input) return undefined;
       const replacement = input.value;
@@ -8691,8 +8679,8 @@ export class SmithproxyApp extends LitElement {
   }
 
   private editDraftChange(target: DrawerEntry, path: string, origin: HTMLElement): void {
-    if (target.kind === 'networking') {
-      this.pendingSettingsDestination = {group: 'networking', path};
+    if (target.kind === 'networking' || target.kind === 'captures') {
+      this.pendingSettingsDestination = {group: target.kind, path};
       this.openObjectDrawer(target, origin);
       return;
     }
@@ -10385,27 +10373,17 @@ export class SmithproxyApp extends LitElement {
     return groups;
   }
 
-  private captureSearchValues(captures: CaptureSettings): ReadonlyArray<string | number> {
-    return [
-      'capture', 'captures', 'local capture', 'remote capture', 'gre',
-      Number(this.presentedValue('captures.local.enabled', captures.local.enabled)),
-      this.presentedValue('captures.local.format', captures.local.format),
-      this.presentedValue('captures.local.pcap_quota', captures.local.quotaMiB),
-      Number(captures.local.directoryConfigured), Number(captures.local.filePrefixConfigured),
-      Number(captures.local.fileSuffixConfigured),
-      this.presentedValue('captures.local.dir', captures.local.directory),
-      this.presentedValue('captures.local.file_prefix', captures.local.filePrefix),
-      this.presentedValue('captures.local.file_suffix', captures.local.fileSuffix),
-      Number(this.presentedValue('captures.remote.enabled', captures.remote.enabled)),
-      this.presentedValue('captures.remote.tun_type', captures.remote.tunnelType),
-      this.presentedValue('captures.remote.gre_format', captures.remote.greFormat),
-      this.presentedValue('captures.remote.tun_ttl', captures.remote.ttl),
-      Number(captures.remote.destinationConfigured), Number(captures.remote.bindInterfaceConfigured),
-      this.presentedValue('captures.remote.tun_dst', captures.remote.destination),
-      this.presentedValue('captures.remote.bind_interface', captures.remote.bindInterface),
-      Number(this.presentedValue('captures.options.calculate_checksums', captures.calculateChecksums)),
-      'format', 'quota', 'tunnel', 'ttl', 'checksums',
-    ];
+  private captureSearchResult(captures: CaptureSettings, query: string) {
+    const fields = [
+      ...Object.values(captureBooleanFields), ...Object.values(captureTextFields), ...Object.values(captureOptions),
+    ]
+      .map(field => this.searchableSetting(`captures.${field.path}`, field.label, field.read(captures)));
+    const match = this.matchingSetting(fields, query);
+    if (match) return match;
+
+    const terms = ['capture', 'captures', 'packet processing', 'remote capture tunnel',
+      ...fields.flatMap(field => [field.path, field.label, field.value])];
+    return this.searchMatches(terms, query) ? {label: 'Local and remote capture', path: undefined, pending: false} : null;
   }
 
   private pendingCreateSearchEntries(query: string): ReadonlyArray<{
@@ -10660,13 +10638,11 @@ export class SmithproxyApp extends LitElement {
       ? this.searchMatches(this.systemSearchValues(settings, this.snapshot.debug), query)
       : false;
     const captures = this.snapshot.captures;
-    const capturesMatch = captures
-      ? this.searchMatches(this.captureSearchValues(captures), query)
-      : false;
+    const captureResult = captures && this.captureSearchResult(captures, query);
     const pendingCreates = this.pendingCreateSearchEntries(query);
     const count = policies.length + addresses.length + ports.length + protocols.length + profiles.length +
       authorities.length + signatures.length + contentRules.length + pendingCreates.length +
-      systemGroups.length + Number(unclassifiedSystemMatch) + Number(capturesMatch);
+      systemGroups.length + Number(unclassifiedSystemMatch) + Number(Boolean(captureResult));
     const row = (
       kind: string, name: string, detail: string, open: (origin: HTMLElement) => void,
       badge: TemplateResult | typeof nothing = nothing,
@@ -10727,7 +10703,12 @@ export class SmithproxyApp extends LitElement {
               'System setting', 'Other system settings', 'Typed runtime configuration',
               origin => this.openSystemDrawer('settings', origin),
             ) : nothing}
-            ${capturesMatch ? row('Captures', 'Capture settings', 'Local and remote capture', origin => this.openSystemDrawer('captures', origin)) : nothing}
+            ${captureResult ? row(
+              'Captures', 'Capture settings', captureResult.path
+                ? `${captureResult.label} · ${captureResult.path}` : captureResult.label,
+              origin => this.openSystemDrawer('captures', origin, undefined, captureResult.path),
+              captureResult.pending ? html`<span class="pending-badge">Pending</span>` : nothing,
+            ) : nothing}
           </div>`}
       </div>`;
   }
@@ -15490,85 +15471,87 @@ export class SmithproxyApp extends LitElement {
     if (!captures) return nothing;
     const editable = this.captureSettingsEditable();
     const disabled = !this.draftAvailable || !editable;
-    const booleanPaths: ReadonlyMap<string, string> = new Map(
-      captureBooleanFields.map(([path, id]) => [id, `captures.${path}`]),
-    );
     const scalar = <T extends ConfigScalar>(path: string, fallback: T): T => this.persistentValue(path, fallback);
     const locked = (path: string): boolean => this.originReadOnly(path, disabled);
-    const booleanField = (id: string, value: boolean) => this.renderBooleanSelect(
-      `captures-${id}`, scalar(booleanPaths.get(id)!, value), locked(booleanPaths.get(id)!),
-    );
-    const textField = (id: string, label: string, path: string, value: string) => html`
-      <label for="captures-write-${id}-value">${label}</label>
-      <input id="captures-write-${id}-value" aria-label=${label}
-        .value=${scalar(path, value)} placeholder="Empty" autocomplete="off" .readOnly=${locked(path)} />
+    const booleanField = (id: keyof typeof captureBooleanFields) => {
+      const field = captureBooleanFields[id];
+      const path = `captures.${field.path}`;
+      return html`
+        <label data-setting=${path} for="captures-${id}">${field.label}</label>
+        ${this.renderBooleanSelect(`captures-${id}`, scalar(path, field.read(captures)), locked(path))}
+      `;
+    };
+    const textField = (id: keyof typeof captureTextFields) => {
+      const field = captureTextFields[id];
+      const path = `captures.${field.path}`;
+      return html`
+        <label data-setting=${path} for="captures-write-${id}-value">${field.label}</label>
+        <input id="captures-write-${id}-value" aria-label=${field.label}
+          .value=${scalar(path, field.read(captures))} placeholder="Empty" autocomplete="off" .readOnly=${locked(path)} />
+      `;
+    };
+    const optionLabel = (id: keyof typeof captureOptions) => html`
+      <label data-setting="captures.${captureOptions[id].path}" for="captures-${id}">${captureOptions[id].label}</label>
     `;
     return html`
       ${captures.editable ? nothing : html`<div class="privacy-note section">
         Capture values currently use Smithproxy defaults. Saving creates the missing local, remote, and
         options groups atomically with these typed values.
       </div>`}
-      <div class="form-grid wide-form-grid">
+      <div class="form-grid wide-form-grid" data-settings-group="captures">
         <fieldset class="editor-group">
           <legend>Local capture</legend>
           <p>Stores matching traffic on this Smithproxy instance with explicit format and quota.</p>
           <div class="form-grid">
-        <label for="captures-local-enabled">Local capture</label>
-        ${booleanField('local-enabled', captures.local.enabled)}
-        <label for="captures-local-format">Local format</label>
-        <select id="captures-local-format" .value=${scalar('captures.local.format', captures.local.format)}
-          ?disabled=${locked('captures.local.format')}>
-          <option value="pcap_single">PCAP single</option><option value="pcap">PCAP</option><option value="smcap">SMCAP</option>
-        </select>
-        <label for="captures-local-quota">Local quota (MiB)</label>
-        <input id="captures-local-quota" type="number" min="0" max=${String(MAXIMUM_CAPTURE_QUOTA_MIB)}
-          .value=${String(scalar('captures.local.pcap_quota', captures.local.quotaMiB))}
-          .readOnly=${locked('captures.local.pcap_quota')} />
-        ${textField('local-directory', 'Local directory', 'captures.local.dir', captures.local.directory)}
-        ${textField('local-prefix', 'Local filename prefix', 'captures.local.file_prefix', captures.local.filePrefix)}
-        ${textField('local-suffix', 'Local filename suffix', 'captures.local.file_suffix', captures.local.fileSuffix)}
+            ${booleanField('local-enabled')}
+            ${optionLabel('local-format')}
+            <select id="captures-local-format" .value=${scalar('captures.local.format', captures.local.format)}
+              ?disabled=${locked('captures.local.format')}>
+              <option value="pcap_single">PCAP single</option><option value="pcap">PCAP</option><option value="smcap">SMCAP</option>
+            </select>
+            ${optionLabel('local-quota')}
+            <input id="captures-local-quota" type="number" min="0" max=${String(MAXIMUM_CAPTURE_QUOTA_MIB)}
+              .value=${String(scalar('captures.local.pcap_quota', captures.local.quotaMiB))}
+              .readOnly=${locked('captures.local.pcap_quota')} />
+            ${textField('local-directory')}
+            ${textField('local-prefix')}
+            ${textField('local-suffix')}
           </div>
         </fieldset>
         <fieldset class="editor-group">
           <legend>Remote capture tunnel</legend>
           <p>Streams captured traffic to an external collector through the configured GRE tunnel.</p>
           <div class="form-grid">
-        <label for="captures-remote-enabled">Remote capture</label>
-        ${booleanField('remote-enabled', captures.remote.enabled)}
-        <label for="captures-tunnel-type">Tunnel type</label>
-        <select id="captures-tunnel-type"
-          .value=${scalar('captures.remote.tun_type', captures.remote.tunnelType)}
-          ?disabled=${locked('captures.remote.tun_type')}>
-          <option value="gre">GRE</option>
-        </select>
-        <label for="captures-gre-format">GRE format</label>
-        <select id="captures-gre-format" .value=${scalar('captures.remote.gre_format', captures.remote.greFormat)}
-          ?disabled=${locked('captures.remote.gre_format')}>
-          <option value="traffic">Traffic</option><option value="pcapng">PCAPNG</option>
-          <option value="spq1">SPQ1 (legacy)</option>
-        </select>
-        <label for="captures-remote-ttl">Tunnel TTL</label>
-        <input id="captures-remote-ttl" type="number" min="0" max="255"
-          .value=${String(scalar('captures.remote.tun_ttl', captures.remote.ttl))}
-          .readOnly=${locked('captures.remote.tun_ttl')} />
-        ${textField('remote-destination', 'Remote destination', 'captures.remote.tun_dst', captures.remote.destination)}
-        ${textField('bind-interface', 'Bound interface', 'captures.remote.bind_interface', captures.remote.bindInterface)}
+            ${booleanField('remote-enabled')}
+            ${optionLabel('tunnel-type')}
+            <select id="captures-tunnel-type"
+              .value=${scalar('captures.remote.tun_type', captures.remote.tunnelType)}
+              ?disabled=${locked('captures.remote.tun_type')}>
+              <option value="gre">GRE</option>
+            </select>
+            ${optionLabel('gre-format')}
+            <select id="captures-gre-format" .value=${scalar('captures.remote.gre_format', captures.remote.greFormat)}
+              ?disabled=${locked('captures.remote.gre_format')}>
+              <option value="traffic">Traffic</option><option value="pcapng">PCAPNG</option>
+              <option value="spq1">SPQ1 (legacy)</option>
+            </select>
+            ${optionLabel('remote-ttl')}
+            <input id="captures-remote-ttl" type="number" min="0" max="255"
+              .value=${String(scalar('captures.remote.tun_ttl', captures.remote.ttl))}
+              .readOnly=${locked('captures.remote.tun_ttl')} />
+            ${textField('remote-destination')}
+            ${textField('bind-interface')}
           </div>
         </fieldset>
         <fieldset class="editor-group">
           <legend>Packet processing</legend>
           <p>Controls packet normalization applied before captured traffic is written or exported.</p>
           <div class="form-grid">
-        <label for="captures-checksums">Calculate checksums</label>
-        ${booleanField('checksums', captures.calculateChecksums)}
-        <label for="captures-metadata">Session metadata blocks</label>
-        ${booleanField('metadata', captures.metadata)}
-        <label for="captures-statistics">Flow statistics blocks</label>
-        ${booleanField('statistics', captures.statistics)}
-        <label for="captures-transport">Transport security blocks</label>
-        ${booleanField('transport', captures.transport)}
-        <label for="captures-protocol-events">Protocol lifecycle events</label>
-        ${booleanField('protocol-events', captures.protocolEvents)}
+            ${booleanField('checksums')}
+            ${booleanField('metadata')}
+            ${booleanField('statistics')}
+            ${booleanField('transport')}
+            ${booleanField('protocol-events')}
           </div>
         </fieldset>
       </div>

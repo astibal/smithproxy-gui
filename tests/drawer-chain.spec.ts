@@ -11443,6 +11443,48 @@ test('opens the matching tuning field from a label, path or draft value on phone
   await expect(field).not.toBeFocused();
 });
 
+test('finds capture controls and returns to their pending values without echoing paths', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 720});
+  await mockSystemApi(page, {
+    smithproxy: 'ready',
+    initialDraftChanges: [
+      {path: 'captures.options.protocol_events', value: true},
+      {path: 'captures.local.dir', value: '/var/tmp/branch-packets'},
+      {path: 'captures.remote.tun_ttl', value: 42},
+    ],
+  }, true);
+  await page.goto('/');
+  await expect(page.getByText('Config: Ready')).toBeAttached();
+  const search = page.getByRole('searchbox', {name: 'Search'});
+  const results = page.getByRole('group', {name: 'Search results'});
+  const capture = results.getByRole('button').filter({hasText: 'Capture settings'});
+  await search.fill('branch-packets');
+  await expect(capture).toContainText('Local directory');
+  await expect(capture).not.toContainText('branch-packets');
+  for (const [query, label] of [
+    ['captures.options.metadata', 'Session metadata blocks'],
+    ['Flow statistics', 'Flow statistics blocks'],
+    ['captures.options.transport', 'Transport security blocks'],
+    ['protocol lifecycle', 'Protocol lifecycle events'],
+  ] as const) {
+    await search.fill(query);
+    await expect(capture).toContainText(label);
+  }
+  await expect(capture.locator('.pending-badge')).toHaveText('Pending');
+  await capture.click();
+  const editor = page.getByRole('dialog', {name: 'Edit Capture settings'});
+  const events = editor.getByLabel('Protocol lifecycle events');
+  await expect(events).toHaveValue('true');
+  await expect(events).toBeInViewport({ratio: 1});
+  await page.keyboard.press('Escape');
+  await search.clear();
+  await page.getByRole('button', {name: 'Review draft · 3'}).click();
+  await page.getByRole('button', {name: 'Edit captures.remote.tun_ttl'}).click();
+  const ttl = editor.getByLabel('Tunnel TTL');
+  await expect(ttl).toHaveValue('42');
+  await expect(ttl).toBeInViewport({ratio: 1});
+});
+
 test('searches the complete readable configuration without unsafe markup', async ({page}) => {
   await mockSystemApi(page, {
     smithproxy: 'ready',
