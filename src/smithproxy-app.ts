@@ -6,6 +6,7 @@ import {ApiConfigClient, MAXIMUM_CAPTURE_QUOTA_MIB} from './api/config-client';
 import {
   draftChangeRemovalBlocker, draftReferences, pendingCreateRemovalBlocker,
 } from './state/draft-dependencies';
+import {draftEditors, draftSignatureParent} from './state/draft-editors';
 import {HttpStatusError, isHttpStatusError} from './api/http-error';
 import {
   DraftClient,
@@ -2667,68 +2668,24 @@ export class SmithproxyApp extends LitElement {
     }
     for (const operation of snapshot.structuralOperations) {
       if (operation.collection === 'networking.bypass') objects.add('networking:networking');
-      if (operation.op === 'create' && operation.collection === 'address_objects') {
-        objects.add(`address-create:${operation.localId}`);
+      const editor = draftEditors[operation.collection];
+      if (!editor) continue;
+
+      const {kind} = editor;
+      if (operation.op !== 'create') {
+        const movable = kind === 'policy' || kind === 'content-rule' || kind === 'signature-flow';
+        if (operation.op === 'delete' || movable) objects.add(`${kind}:${operation.entityId}`);
+        continue;
       }
-      if (operation.op === 'create' && operation.collection === 'policy') {
-        objects.add(`policy-create:${operation.localId}`);
-      }
-      if (operation.op === 'create' && operation.collection === 'port_objects') {
-        objects.add(`port-create:${operation.localId}`);
-      }
-      if (operation.op === 'create' && operation.collection === 'proto_objects') {
-        objects.add(`protocol-create:${operation.localId}`);
-      }
-      if (operation.op === 'create' && Object.values(profileCreateCollections).includes(operation.collection)) {
-        objects.add(`profile-create:${operation.localId}`);
-      }
-      if (operation.op === 'create' && operation.collection === 'tls_ca') {
-        objects.add(`authority-create:${operation.localId}`);
-      }
-      if (operation.op === 'create' && operation.collection === 'content_profiles.content_rules') {
-        objects.add(`content-rule-create:${operation.localId}`);
-      }
-      if (operation.op === 'create' &&
-          (operation.collection === 'starttls_signatures' || operation.collection === 'detection_signatures')) {
-        objects.add(`signature-create:${operation.localId}`);
-        this.signatureCreateKinds.set(
-          operation.localId,
-          operation.collection === 'starttls_signatures' ? 'starttls' : 'detection',
-        );
+
+      if (kind === 'signature-flow' && draftSignatureParent(snapshot.structuralOperations, operation)) continue;
+      objects.add(`${kind}-create:${operation.localId}`);
+      if (kind === 'signature') {
+        this.signatureCreateKinds.set(operation.localId, editor.signatureKind);
         const flow = snapshot.structuralOperations.find(candidate =>
           candidate.op === 'create' && candidate.collection === `${operation.collection}.flow` &&
           candidate.parentId === operation.clientId);
         if (flow?.op === 'create') this.signatureCreateFlowIds.set(operation.localId, flow.localId);
-      }
-      if (operation.op === 'create' && operation.collection.endsWith('_signatures.flow')) {
-        const pendingParent = snapshot.structuralOperations.some(candidate =>
-          candidate.op === 'create' &&
-          (candidate.collection === 'starttls_signatures' || candidate.collection === 'detection_signatures') &&
-          candidate.clientId === operation.parentId);
-        if (!pendingParent) objects.add(`signature-flow-create:${operation.localId}`);
-      }
-      if (operation.op === 'delete') {
-        const kind = operation.collection === 'policy' ? 'policy'
-          : operation.collection === 'address_objects' ? 'address'
-            : operation.collection === 'port_objects' ? 'port'
-              : operation.collection === 'proto_objects' ? 'protocol'
-                : operation.collection === 'content_profiles.content_rules' ? 'content-rule'
-                : operation.collection.endsWith('_signatures.flow') ? 'signature-flow'
-                  : operation.collection === 'starttls_signatures' ||
-                    operation.collection === 'detection_signatures' ? 'signature'
-                  : operation.collection === 'tls_ca' ? 'authority'
-                    : operation.collection === 'routing' || operation.collection.endsWith('_profiles')
-                      ? 'profile' : undefined;
-        if (kind) objects.add(`${kind}:${operation.entityId}`);
-      }
-      if (operation.op === 'move' && operation.collection === 'policy') {
-        objects.add(`policy:${operation.entityId}`);
-      }
-      if (operation.op === 'move' && operation.collection === 'content_profiles.content_rules') {
-        objects.add(`content-rule:${operation.entityId}`);
-      }
-      if (operation.op === 'move' && operation.collection.endsWith('_signatures.flow')) {
-        objects.add(`signature-flow:${operation.entityId}`);
       }
     }
     this.draftObjects = objects;
@@ -3028,70 +2985,43 @@ export class SmithproxyApp extends LitElement {
   }
 
   private openDraftStructuralOperation(localId: string, origin: HTMLElement): void {
-    const operation = this.workspaceDraft?.structuralOperations.find(item => item.localId === localId);
-    if (operation?.op === 'create' && operation.collection.endsWith('_signatures.flow')) {
-      const parent = this.workspaceDraft?.structuralOperations.find(candidate =>
-        candidate.op === 'create' &&
-        (candidate.collection === 'starttls_signatures' || candidate.collection === 'detection_signatures') &&
-        candidate.clientId === operation.parentId);
-      if (parent?.op === 'create') {
+    const operations = this.workspaceDraft?.structuralOperations;
+    if (!operations) return;
+    const operation = operations.find(item => item.localId === localId);
+    if (!operation || operation.op === 'delete') return;
+    const editor = draftEditors[operation.collection];
+    if (!editor) return;
+
+    if (operation.op === 'move') {
+      if (editor.kind === 'policy') {
+        const policy = this.snapshot?.policies.find(item => item.id === operation.entityId);
+        if (policy) this.openPolicy(policy, origin);
+      } else if (editor.kind === 'content-rule') {
+        this.openContentRule(operation.entityId, origin);
+      } else if (editor.kind === 'signature-flow') {
+        this.openSignatureFlow(operation.entityId, origin);
+      }
+      return;
+    }
+
+    if (editor.kind === 'signature-flow') {
+      const parent = draftSignatureParent(operations, operation);
+      if (parent) {
         this.openDraftStructuralOperation(parent.localId, origin);
         return;
       }
     }
-    if (operation?.op === 'move' && operation.collection === 'policy') {
-      const policy = this.snapshot?.policies.find(item => item.id === operation.entityId);
-      if (policy) this.openPolicy(policy, origin);
-      return;
-    }
-    if (operation?.op === 'move' && operation.collection === 'content_profiles.content_rules') {
-      this.openContentRule(operation.entityId, origin);
-      return;
-    }
-    if (operation?.op === 'move' && operation.collection.endsWith('_signatures.flow')) {
-      this.openSignatureFlow(operation.entityId, origin);
-      return;
-    }
-    if (operation?.op !== 'create' || ![
-      'address_objects', 'port_objects', 'proto_objects', 'policy', 'content_profiles.content_rules',
-      'starttls_signatures', 'detection_signatures',
-      'starttls_signatures.flow', 'detection_signatures.flow',
-      ...Object.values(profileCreateCollections),
-      'tls_ca',
-    ].includes(operation.collection)) return;
-    const kind = operation.collection === 'policy' ? 'policy-create'
-      : operation.collection === 'address_objects' ? 'address-create'
-        : operation.collection === 'port_objects' ? 'port-create'
-          : operation.collection === 'proto_objects' ? 'protocol-create'
-            : Object.values(profileCreateCollections).includes(operation.collection) ? 'profile-create'
-              : operation.collection === 'tls_ca' ? 'authority-create'
-                : operation.collection === 'starttls_signatures' ||
-                  operation.collection === 'detection_signatures' ? 'signature-create'
-                : operation.collection === 'content_profiles.content_rules'
-                  ? 'content-rule-create' : 'signature-flow-create';
-    const fallback = operation.collection === 'policy' ? 'New policy'
-      : operation.collection === 'address_objects' ? 'New address object'
-        : operation.collection === 'port_objects' ? 'New port object'
-          : operation.collection === 'proto_objects' ? 'New protocol object'
-            : Object.values(profileCreateCollections).includes(operation.collection) ? 'New profile'
-              : operation.collection === 'tls_ca' ? 'New certificate authority'
-                : operation.collection === 'starttls_signatures' ||
-                  operation.collection === 'detection_signatures' ? 'New signature'
-                : operation.collection === 'content_profiles.content_rules'
-                  ? 'New content rule' : 'New signature flow step';
+
     this.openObjectDrawer({
-      kind,
+      kind: `${editor.kind}-create`,
       id: operation.localId,
-      title: String(operation.fields['name'] ?? fallback),
+      title: String(operation.fields['name'] ?? editor.title),
     }, origin);
-    if (operation.collection === 'content_profiles.content_rules' ||
-        operation.collection.endsWith('_signatures.flow')) {
+    if (editor.kind === 'content-rule' || editor.kind === 'signature-flow') {
       const placement = placementValue(operation.position);
       void this.updateComplete.then(() => {
-        const prefix = operation.collection === 'content_profiles.content_rules'
-          ? 'content-rule' : 'signature-flow';
         const select = this.renderRoot.querySelector<HTMLSelectElement>(
-          `#${prefix}-create-placement-${operation.localId}`,
+          `#${editor.kind}-create-placement-${operation.localId}`,
         );
         if (select) select.value = placement;
       });
