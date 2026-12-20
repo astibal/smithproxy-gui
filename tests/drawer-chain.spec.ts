@@ -8937,10 +8937,21 @@ test('manages Core-owned administrators independently from GUI service settings'
   expect(mutations).toHaveLength(0);
   await page.setViewportSize({width: 390, height: 800});
   await card.getByRole('button', {name: 'Edit SSH keys for operations-admin'}).click();
-  await card.getByLabel('SSH authorized keys').fill(
+  const keys = card.getByLabel('SSH authorized keys for operations-admin');
+  const saveKeys = card.getByRole('button', {name: 'Save SSH keys'});
+  await expect(saveKeys).toBeDisabled();
+  await keys.fill('  \n' + 'x'.repeat(4097));
+  await expect(keys).toHaveAccessibleDescription(/Line 2 exceeds 4096 characters/);
+  await expect(saveKeys).toBeDisabled();
+  await keys.fill('example\n'.repeat(33));
+  await expect(keys).toHaveAccessibleDescription(/Keep at most 32/);
+  await expect(saveKeys).toBeDisabled();
+  expect(mutations).toHaveLength(0);
+  await keys.fill(
     'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMSbCxvjqfJdrGJXrJ7rAF/rLnd6PhPkzxGfYOwPp2D/ operations@host',
   );
-  await card.getByRole('button', {name: 'Save SSH keys'}).click();
+  await expect(keys).toHaveAccessibleDescription(/1 of 32 keys/);
+  await saveKeys.click();
   await expect.poll(() => mutations.at(-1)).toEqual({
     path: '/api/v1/admin/administrators/authorized-keys',
     body: {name: 'operations-admin', authorized_keys: [
@@ -8950,6 +8961,13 @@ test('manages Core-owned administrators independently from GUI service settings'
   const saved = card.getByRole('status').filter({hasText: 'operations-admin SSH keys changed'});
   await expect(saved).toBeInViewport({ratio: 1});
   await expect(operations).toContainText('1 SSH key');
+  await card.getByRole('button', {name: 'Edit SSH keys for operations-admin'}).click();
+  await keys.fill('  ' + await keys.inputValue() + '\n\n');
+  await expect(saveKeys).toBeDisabled();
+  await keys.fill('');
+  await expect(keys).toHaveAccessibleDescription(/All SSH keys will be removed/);
+  await expect(saveKeys).toBeEnabled();
+  await card.getByRole('button', {name: 'Cancel'}).click();
   await page.setViewportSize({width: 1280, height: 800});
   await card.getByRole('button', {name: 'Disable password login for operations-admin'}).click();
   await card.getByRole('button', {name: 'Confirm disable password login for operations-admin'}).click();

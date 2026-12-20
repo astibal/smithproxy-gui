@@ -83,6 +83,7 @@ import {DrawerStore, MAXIMUM_DRAWER_DEPTH, type DrawerEntry} from './state/drawe
 import './console/smithproxy-console';
 import {
   defaultAdministratorFilters,
+  reviewAdministratorKeys,
   renderAdministratorView,
   type AdministratorEditor,
   type AdministratorKeysEditor,
@@ -1677,8 +1678,8 @@ export class SmithproxyApp extends LitElement {
     if (!this.systemClient || this.gatewaySession?.authenticated !== true || !editor || !inventory ||
         this.administratorInventoryBusy) return;
 
-    const authorizedKeys = editor.authorizedKeys.split(/\r?\n/u)
-      .map(key => key.trim()).filter(key => key.length > 0);
+    const {keys: authorizedKeys, canSave} = reviewAdministratorKeys(editor, inventory);
+    if (!canSave) return;
 
     this.administratorInventoryBusy = true;
     this.administratorError = undefined;
@@ -1715,7 +1716,13 @@ export class SmithproxyApp extends LitElement {
       return;
     }
 
-    if (reload) await this.loadAdministratorInventory();
+    if (!reload) return;
+
+    await this.loadAdministratorInventory();
+    await this.updateComplete;
+    if (this.administratorAccessIsCurrent(accessEpoch)) {
+      this.renderRoot.querySelector('[data-admin-success]')?.scrollIntoView({block: 'nearest'});
+    }
   }
 
   /** Toggles native password login without weakening the independent SSH-key path. */

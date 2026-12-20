@@ -163,6 +163,9 @@ export interface GuiConfiguration {
   };
 }
 
+export const administratorKeyLimit = 32;
+export const administratorKeyLength = 4096;
+
 export interface AdministratorRecord {
   name: string;
   enabled: boolean;
@@ -1407,8 +1410,8 @@ function parseAdministratorInventory(value: unknown): AdministratorInventory {
     if (!isObject(item) || !validAdministratorName(item.name) ||
         typeof item.enabled !== 'boolean' ||
         typeof item.password_authentication !== 'boolean' ||
-        !Array.isArray(item.authorized_keys) || item.authorized_keys.length > 32 ||
-        !item.authorized_keys.every(key => typeof key === 'string' && key.length <= 4096)) {
+        !Array.isArray(item.authorized_keys) || item.authorized_keys.length > administratorKeyLimit ||
+        !item.authorized_keys.every(key => typeof key === 'string' && key.length <= administratorKeyLength)) {
       throw new Error('Invalid administrator inventory entry.');
     }
 
@@ -2036,8 +2039,8 @@ export class SystemClient {
     name: string, authorizedKeys: ReadonlyArray<string>,
     expectedRevision: string, contentHash: string,
   ): Promise<AdministratorMutation> {
-    if (!validAdministratorName(name) || authorizedKeys.length > 32 ||
-        !authorizedKeys.every(key => key.length > 0 && key.length <= 4096)) {
+    if (!validAdministratorName(name) || authorizedKeys.length > administratorKeyLimit ||
+        !authorizedKeys.every(key => key.length > 0 && key.length <= administratorKeyLength)) {
       throw new Error('Invalid administrator authorized keys.');
     }
 

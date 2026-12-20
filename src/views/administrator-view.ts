@@ -1,5 +1,8 @@
 import {html, nothing, type TemplateResult} from 'lit';
-import {validAdministratorName, type AdministratorInventory, type AdministratorRecord} from '../api/system-client';
+import {
+  administratorKeyLimit, administratorKeyLength, validAdministratorName,
+  type AdministratorInventory, type AdministratorRecord,
+} from '../api/system-client';
 
 export interface AdministratorEditor {
   mode: 'create' | 'password';
@@ -11,6 +14,35 @@ export interface AdministratorEditor {
 export interface AdministratorKeysEditor {
   name: string;
   authorizedKeys: string;
+}
+
+// Preview and submission must agree on whitespace, blank lines and key order.
+export function reviewAdministratorKeys(editor: AdministratorKeysEditor, inventory: AdministratorInventory) {
+  const account = inventory.administrators.find(item => item.name === editor.name);
+  const keys: string[] = [];
+  let error = '';
+  for (const [index, raw] of editor.authorizedKeys.split(/\r?\n/u).entries()) {
+    const key = raw.trim();
+    if (!key) continue;
+
+    if (key.length > administratorKeyLength) {
+      error = `Line ${index + 1} exceeds ${administratorKeyLength} characters.`;
+      break;
+    }
+    if (keys.length === administratorKeyLimit) {
+      error = `Too many keys. Keep at most ${administratorKeyLimit}.`;
+      break;
+    }
+    keys.push(key);
+  }
+
+  if (!account) error = 'Account unavailable. Cancel and refresh the account list.';
+  const saved = account?.authorizedKeys ?? [];
+  const changed = keys.length !== saved.length || keys.some((key, index) => key !== saved[index]);
+  let status = 'No changes';
+  if (changed) status = keys.length ? 'Unsaved changes' : 'All SSH keys will be removed';
+  const summary = error || `${keys.length} of ${administratorKeyLimit} keys · ${status}`;
+  return {keys, error, summary, canSave: changed && !error};
 }
 
 interface AdministratorFilters {
@@ -54,6 +86,7 @@ export interface AdministratorViewModel {
 export function renderAdministratorView(model: AdministratorViewModel): TemplateResult {
   const {inventory, editor, keysEditor} = model;
   const accounts = inventory?.administrators ?? [];
+  const keyDraft = keysEditor && inventory ? reviewAdministratorKeys(keysEditor, inventory) : undefined;
   const {filters} = model;
   const query = filters.query.trim().toLowerCase();
   const byStatus = filters.status !== 'all';
@@ -99,7 +132,7 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
     ` : nothing}
     ${editor || keysEditor ? nothing : errorNotice}
     ${model.success ? html`
-      <div class="metrics-message success" role="status">${model.success}</div>` : nothing}
+      <div class="metrics-message success" role="status" data-admin-success>${model.success}</div>` : nothing}
     ${editor ? html`
       <form class="archive-resource-editor gui-config-editor"
         @submit=${(event: SubmitEvent) => {
@@ -161,14 +194,12 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
       <form class="archive-resource-editor gui-config-editor"
         @submit=${(event: SubmitEvent) => {
           event.preventDefault();
-          model.saveKeys();
+          if (keyDraft?.canSave && !model.busy) model.saveKeys();
         }}>
-        <label><span>Administrator</span>
-          <input type="text" readonly .value=${keysEditor.name}>
-        </label>
-        <label><span>SSH authorized keys</span>
-          <textarea rows="8" spellcheck="false" autocomplete="off"
-            aria-describedby="administrator-keys-help"
+        <label class="administrator-keys"><span>SSH authorized keys for <code>${keysEditor.name}</code></span>
+          <textarea rows="6" spellcheck="false" autocomplete="off"
+            aria-invalid=${keyDraft?.error ? 'true' : 'false'}
+            aria-describedby="administrator-keys-help administrator-keys-review"
             .value=${keysEditor.authorizedKeys}
             @input=${(event: Event) => {
               const input = event.currentTarget;
@@ -177,10 +208,14 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
               }
             }}></textarea>
           <small id="administrator-keys-help">One OpenSSH public key per line, including an optional comment.
-            At most 32 keys are accepted. Saving replaces the complete list.</small>
+            Saving replaces the complete list and ends this account’s sessions.</small>
         </label>
+        <p id="administrator-keys-review" role="status"
+          class=${keyDraft?.error ? 'metrics-message danger' : 'metric-note'}>
+          ${keyDraft?.summary ?? 'Account data unavailable.'}
+        </p>
         <div class="archive-actions">
-          <button class="primary" type="submit" ?disabled=${model.busy}>Save SSH keys</button>
+          <button class="primary" type="submit" ?disabled=${model.busy || !keyDraft?.canSave}>Save SSH keys</button>
           <button class="secondary" type="button" ?disabled=${model.busy}
             @click=${() => model.cancelEditor(`keys:${keysEditor.name}`)}>Cancel</button>
         </div>
