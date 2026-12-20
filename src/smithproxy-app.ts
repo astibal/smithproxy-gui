@@ -13227,11 +13227,6 @@ export class SmithproxyApp extends LitElement {
             .value=${this.persistentValue(`${policyBase}.egress_role`, policy.egressRole)} maxlength="128"
             placeholder="Any role" .readOnly=${this.originReadOnly(`${policyBase}.egress_role`, liveReadOnly)} />
           ${this.renderInterfaceRoleOptions(entry.id)}
-          <label for="policy-protocol-${entry.id}">Protocol</label>
-          ${this.renderSingleReferenceEditor(
-            entry, `policy-protocol-${entry.id}`, 'Protocol', 'protocol', protocol?.name ?? protocolValue,
-            this.originReadOnly(`${policyBase}.proto`, liveReadOnly), false,
-          )}
           <span class="form-label">Source ports</span>
           ${this.renderReferenceListEditor(
             entry, `policy-source-ports-${entry.id}`, 'Source ports', 'port', sourcePortValues,
@@ -13241,6 +13236,11 @@ export class SmithproxyApp extends LitElement {
           ${this.renderReferenceListEditor(
             entry, `policy-destination-ports-${entry.id}`, 'Destination ports', 'port', destinationPortValues,
             this.originReadOnly(`${policyBase}.dport`, liveReadOnly),
+          )}
+          <label for="policy-protocol-${entry.id}">Protocol</label>
+          ${this.renderSingleReferenceEditor(
+            entry, `policy-protocol-${entry.id}`, 'Protocol', 'protocol', protocol?.name ?? protocolValue,
+            this.originReadOnly(`${policyBase}.proto`, liveReadOnly), false,
           )}
         </div>
       </section>
@@ -13516,8 +13516,8 @@ export class SmithproxyApp extends LitElement {
     const current = this.previewReferenceNames(entry, inputId, [fallback])[0] ?? '';
     const options = this.singleReferenceOptions(kind);
     const unresolved = current.length > 0 && !options.includes(current);
-    return html`<div class="reference-edit">
-      <select id=${inputId} aria-label=${label} data-reference-preview="true"
+    return html`<div class="single-reference">
+      <select id=${inputId} aria-label=${label} title=${current || nothing} data-reference-preview="true"
         ?disabled=${readOnly} ?required=${!allowEmpty}>
         ${allowEmpty
           ? html`<option value="" .selected=${current.length === 0}>None</option>`
@@ -13528,25 +13528,24 @@ export class SmithproxyApp extends LitElement {
         ${options.map(name => html`<option value=${name} .selected=${current === name}>${name}</option>`)}
       </select>
       ${kind === 'protocol'
-        ? this.renderProtocolReference(entry, inputId, current)
-        : this.renderProfileReference(entry, inputId, kind, current)}
+        ? this.renderProtocolReference(current)
+        : this.renderProfileReference(kind, current)}
     </div>`;
   }
 
-  private renderProtocolReference(entry: DrawerEntry, inputId: string, fallback: string) {
-    const name = this.previewReferenceNames(entry, inputId, [fallback])[0] ?? '';
+  private renderProtocolReference(name: string) {
     if (name.length === 0) return nothing;
     const protocol = this.snapshot?.protocols.find(item => this.protocolDisplayName(item) === name);
     const pending = this.pendingNamedCreate(['proto_objects'], name);
-    return protocol ? html`<button class="reference" type="button"
+    return protocol ? html`<button class="reference open-reference" type="button" aria-label=${name}
+      title=${`Open ${name}`}
       @click=${(event: MouseEvent) => this.openProtocol(protocol.id, event.currentTarget as HTMLElement)}>
-      <span>${name}</span><span aria-hidden="true">→</span>
+      <span aria-hidden="true">→</span>
     </button>` : pending ? this.renderPendingReference(pending, name) : this.renderReferenceAdvisory(name);
   }
 
-  private renderProfileReference(entry: DrawerEntry, inputId: string, type: string, fallback: string) {
-    const name = this.previewReferenceNames(entry, inputId, [fallback])[0] ?? '';
-    if (name.length === 0 || name === 'none') return html`<span>None</span>`;
+  private renderProfileReference(type: string, name: string) {
+    if (name.length === 0 || name === 'none') return nothing;
     const profile = this.snapshot?.profiles.find(item =>
       item.type === type && this.profileDisplayName(item) === name);
     const collections: Readonly<Record<string, DraftCreateOperation['collection']>> = {
@@ -13555,9 +13554,10 @@ export class SmithproxyApp extends LitElement {
     };
     const collection = collections[type];
     const pending = collection ? this.pendingNamedCreate([collection], name) : undefined;
-    return profile ? html`<button class="reference" type="button"
+    return profile ? html`<button class="reference open-reference" type="button" aria-label=${name}
+      title=${`Open ${name}`}
       @click=${(event: MouseEvent) => this.openProfile(profile.id, event.currentTarget as HTMLElement)}>
-      <span>${name}</span><span aria-hidden="true">→</span>
+      <span aria-hidden="true">→</span>
     </button>` : pending ? this.renderPendingReference(pending, name) : this.renderReferenceAdvisory(name);
   }
 

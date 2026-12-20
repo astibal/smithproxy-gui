@@ -804,7 +804,12 @@ export const smithproxyAppStyles = css`
   .reference-list-empty { padding: 10px 12px; border: 1px dashed var(--app-border); color: var(--app-muted); }
   .form-label { align-self: center; color: var(--app-muted); }
   .reference-edit { display: grid; grid-template-columns: minmax(160px, 1fr) auto; gap: 7px; align-items: center; }
-  .reference-edit .reference { width: auto; }
+  .single-reference { display: flex; flex-wrap: wrap; gap: 7px; min-width: 0; }
+  .single-reference select { flex: 1 1 0; min-width: 0; }
+  .single-reference .open-reference { width: 38px; justify-content: center; padding: 0; }
+  .single-reference > :is(.reference-advisory, .reference:not(.open-reference)) {
+    flex-basis: 100%; min-width: 0; overflow-wrap: anywhere;
+  }
   .reference { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 10px 12px; border: 1px solid var(--app-border); border-radius: 3px; background: var(--app-input); cursor: pointer; }
   .reference-main { display: flex; min-width: 0; gap: 8px; align-items: center; }
   .reference-kind { flex: 0 0 auto; padding: 2px 5px; border: 1px solid var(--app-border); border-radius: 2px; color: var(--app-muted); font: 10px/1.2 ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .04em; }

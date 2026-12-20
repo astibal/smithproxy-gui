@@ -2500,7 +2500,26 @@ test('resolves pending renamed entities throughout nested reference chains', asy
   await expect(protocolEditor).toBeVisible();
   await protocolEditor.getByRole('button', {name: 'Cancel'}).click();
 
-  await policyEditor.getByRole('button', {name: 'strict-inspection', exact: true}).click();
+  const tlsLink = policyEditor.getByRole('button', {name: 'strict-inspection', exact: true});
+  await expect(tlsLink).toHaveAttribute('title', 'Open strict-inspection');
+  await expect(policyEditor.getByLabel('TLS profile', {exact: true})).toHaveValue('strict-inspection');
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({width, height: 800});
+    await expect.poll(() => tlsLink.evaluate(link => {
+      const row = link.parentElement!.getBoundingClientRect();
+      const button = link.getBoundingClientRect();
+      const select = link.previousElementSibling!.getBoundingClientRect();
+      return button.right <= row.right + 1 && select.right < button.left && select.bottom > button.top;
+    })).toBe(true);
+  }
+  const ports = policyEditor.getByRole('group', {name: /^(Source|Destination) ports$/});
+  await expect(ports).toHaveCount(2);
+  await expect.poll(() => ports.evaluateAll(([source, destination]) => {
+    const left = source!.getBoundingClientRect();
+    const right = destination!.getBoundingClientRect();
+    return left.top === right.top && left.right < right.left;
+  })).toBe(true);
+  await tlsLink.click();
   const tlsEditor = page.getByRole('dialog', {name: 'Edit strict-inspection'});
   await expect(tlsEditor).toBeVisible();
   await tlsEditor.getByRole('button', {name: 'Cancel'}).click();
