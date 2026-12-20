@@ -16,6 +16,7 @@ export function needsAttention(event: OperationalEvent): boolean {
 }
 
 export interface AuditFilters {
+  exactRequest?: boolean;
   outcome: 'all' | AuditEntry['outcome'];
   query: string;
 }
@@ -177,7 +178,7 @@ export function renderAudit(
   snapshot: AuditSnapshot | undefined, error: string | undefined,
   filters: AuditFilters, update: (filters: AuditFilters) => void,
 ) {
-  if (!snapshot?.entries.length) {
+  if (!snapshot || (!snapshot.entries.length && !filters.exactRequest)) {
     return emptyHistory('Management audit', error, snapshot ? 'No recent audit records.' : undefined);
   }
   const auditOperationLabel = (operation: AuditEntry['operation']): string => ({
@@ -193,6 +194,7 @@ export function renderAudit(
   const query = filters.query.trim().toLowerCase();
   const auditEntries = snapshot.entries.filter(entry => {
     if (filters.outcome !== 'all' && filters.outcome !== entry.outcome) return false;
+    if (filters.exactRequest) return entry.requestId === query;
     return !query || [entry.requestId, entry.operation, auditOperationLabel(entry.operation), ...entry.targets]
       .some(value => value.toLowerCase().includes(query));
   }).reverse();
@@ -209,7 +211,8 @@ export function renderAudit(
       </span>
     </div>
     <div class="list-filters">
-      ${searchField('Request ID, operation or path', filters.query, query => update({...filters, query}))}
+      ${searchField(filters.exactRequest ? 'Exact request ID' : 'Request ID, operation or path',
+        filters.query, query => update({outcome: filters.outcome, query}))}
       <label class="list-filter">Outcome
         <select .value=${filters.outcome} @change=${(event: Event) => {
           const outcome = (event.currentTarget as HTMLSelectElement).value as AuditFilters['outcome'];

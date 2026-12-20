@@ -701,6 +701,9 @@ export const smithproxyAppStyles = css`
   }
   .preflight { padding: 15px; border: 1px solid var(--app-border); border-radius: 3px; background: var(--app-surface); }
   .preflight h3 { margin: 0; font-size: 15px; }
+  .draft-failure { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .draft-failure span { flex: 1 1 280px; overflow-wrap: anywhere; }
+  .draft-failure .secondary { color: var(--app-text); }
   .preflight-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .preflight-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
   .preflight-sections { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 12px; color: var(--app-muted); font-size: 12px; }

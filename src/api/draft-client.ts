@@ -168,8 +168,9 @@ async function draftApiError(response: Response): Promise<Error> {
       typeof operation === 'number' ? `operation ${operation + 1}` : undefined,
     ].filter((item): item is string => item !== undefined).join(' · ');
     const detail = String(details['detail']).replace(/\.$/u, '');
-    const reference = fallback.message.match(/ Request [0-9a-f-]+\.$/u)?.[0] ?? '';
-    return new Error(`${error['message']}: ${detail}${context ? ` (${context})` : ''}.${reference}`);
+    const reference = fallback.requestId ? ` Request ${fallback.requestId}.` : '';
+    const message = `${error['message']}: ${detail}${context ? ` (${context})` : ''}.${reference}`;
+    return new Error(message, {cause: fallback});
   } catch {
     return fallback;
   }

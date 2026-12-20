@@ -6,7 +6,7 @@ import {ApiConfigClient, MAXIMUM_CAPTURE_QUOTA_MIB} from './api/config-client';
 import {
   draftChangeRemovalBlocker, draftReferences, pendingCreateRemovalBlocker,
 } from './state/draft-dependencies';
-import {isHttpStatusError} from './api/http-error';
+import {HttpStatusError, isHttpStatusError} from './api/http-error';
 import {
   DraftClient,
   draftOperationCount,
@@ -531,10 +531,10 @@ export class SmithproxyApp extends LitElement {
   @state() private draftPreflight: DraftPreflight | undefined;
   @state() private draftPreflightError: string | undefined;
   @state() private draftValidation: DraftValidation | undefined;
-  @state() private draftValidationError: string | undefined;
+  @state() private draftValidationError: Error | undefined;
   @state() private draftValidating = false;
   @state() private draftCommitting = false;
-  @state() private draftCommitError: string | undefined;
+  @state() private draftCommitError: Error | undefined;
   @state() private draftCommitResult: DraftCommit | undefined;
   @state() private draftRemovalArmedKey: string | undefined;
   @state() private structuralDeleteArmedKey: string | undefined;
@@ -2732,9 +2732,9 @@ export class SmithproxyApp extends LitElement {
       this.draftValidation = validation;
     } catch (error) {
       if (!this.draftAccessIsCurrent(accessEpoch)) return;
-      const message = error instanceof Error ? error.message : 'Smithproxy validation is unavailable.';
+      const failure = error instanceof Error ? error : new Error('Smithproxy validation is unavailable.');
       await this.loadDraft();
-      this.draftValidationError = message;
+      if (this.draftAccessIsCurrent(accessEpoch)) this.draftValidationError = failure;
     } finally {
       if (accessEpoch === this.configurationAccessEpoch) this.draftValidating = false;
     }
@@ -2805,9 +2805,9 @@ export class SmithproxyApp extends LitElement {
     } catch (error) {
       this.localCommitPending = false;
       if (!this.draftAccessIsCurrent(accessEpoch)) return;
-      const message = error instanceof Error ? error.message : 'Configuration commit could not be confirmed.';
+      const failure = error instanceof Error ? error : new Error('Configuration commit could not be confirmed.');
       await this.loadDraft();
-      this.draftCommitError = message;
+      if (this.draftAccessIsCurrent(accessEpoch)) this.draftCommitError = failure;
     } finally {
       if (accessEpoch === this.configurationAccessEpoch) this.draftCommitting = false;
     }
@@ -8549,7 +8549,7 @@ export class SmithproxyApp extends LitElement {
                   restart ${this.draftValidation.restart.replaceAll('-', ' ')}.
                 </p>
               ` : this.draftValidationError ? html`
-                <div class="metrics-message" role="alert">${this.draftValidationError}</div>
+                <div class="metrics-message" role="alert">${this.renderDraftFailure(this.draftValidationError)}</div>
               ` : nothing}
               ${this.draftPreflight.sensitiveChangeCount > 0 ? html`
                 <p class="metric-note">
@@ -8576,7 +8576,7 @@ export class SmithproxyApp extends LitElement {
               : 'Configuration refresh tracking is unavailable.'}
           </div>
         ` : this.draftCommitError ? html`
-          <div class="error" role="alert">${this.draftCommitError}</div>
+          <div class="error" role="alert">${this.renderDraftFailure(this.draftCommitError)}</div>
         ` : nothing}
         ${pendingCount === 0 ? html`
           <div class="empty-state">
@@ -12898,6 +12898,30 @@ export class SmithproxyApp extends LitElement {
         </div>
       </div>
     `;
+  }
+
+  private renderDraftFailure(error: Error) {
+    // A structured diagnostic wraps the original HTTP failure. Only its validated header identifies the request.
+    const failure = error instanceof HttpStatusError ? error : error.cause;
+    const requestId = failure instanceof HttpStatusError ? failure.requestId : undefined;
+    if (!requestId || !this.auditAvailable) return error.message;
+
+    return html`<div class="draft-failure">
+      <span>${error.message}</span>
+      <button class="secondary" type="button" @click=${() => this.findAuditRequest(requestId)}>Find in audit</button>
+    </div>`;
+  }
+
+  private async findAuditRequest(requestId: string): Promise<void> {
+    if (!this.auditAvailable) return;
+    this.auditFilters = {outcome: 'all', query: requestId, exactRequest: true};
+    this.activeSection = 'Logs';
+    this.logsView = 'audit';
+    this.logsNavigationExpanded = true;
+    void this.fitSidebarNavigation('Logs');
+    void this.probeSystem();
+    await this.updateComplete;
+    this.renderRoot.querySelector<HTMLElement>('.logs-content')?.focus();
   }
 
   private renderLogs() {

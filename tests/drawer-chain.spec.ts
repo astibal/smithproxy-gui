@@ -3017,6 +3017,56 @@ test('shows and reopens pending security rules and flow creates in context', asy
   await expect(editor.getByLabel('New signature flow expression')).toHaveValue('');
 });
 
+for (const scenario of ['validation', 'commit', 'invalid header'] as const) {
+  test(`looks up a failed draft request in audit · ${scenario}`, async ({page}) => {
+    const revision = `sha256:${'1'.repeat(64)}`;
+    await mockSystemApi(page, {
+      smithproxy: 'ready', validationReady: true, commitReady: true,
+      configRevision: revision, savedConfigRevision: revision,
+      initialDraftChanges: [{path: 'policy.[0].action', value: 'reject'}],
+    }, true);
+    const committing = scenario === 'commit';
+    const operation = committing ? 'commit' : 'validate';
+    await page.route(`**/api/v1/config/draft/${operation}`, route => route.fulfill({
+      status: committing ? 503 : 422,
+      headers: {'X-Request-ID': scenario === 'invalid header' ? 'invalid' : 'abc123-7'},
+      ...committing ? {body: ''} : {json: {error: {
+        message: 'transaction validation rejected', request_id: 'abc123-7',
+        details: {code: 'duplicate_entry', detail: 'Duplicate entry.', path: 'address_objects', operation: 0},
+      }}},
+    }));
+    await page.route('**/api/v1/audit/recent', route => route.fulfill({json: {
+      source: 'gui-core', actor_available: false,
+      entries: ['abc123-7', 'abc123-71'].map((request, index) => ({
+        id: `audit-${index + 1}`, occurred_at_unix_ms: Date.now() - 1000 + index, request_id: request,
+        operation: `config.draft.${operation}`, outcome: 'rejected', authentication: 'gateway', actor: null,
+        target_count: 1, targets: ['policy.[0].action'], targets_truncated: false,
+      })),
+    }}));
+    await page.goto('/');
+    await page.getByRole('button', {name: 'Review draft · 1'}).click();
+    await page.getByRole('button', {name: 'Commit configuration'}).click();
+    const find = page.getByRole('button', {name: 'Find in audit'});
+    if (scenario === 'invalid header') {
+      await expect(page.getByRole('alert').filter({hasText: /422|duplicate/i})).toBeVisible();
+      await expect(find).toHaveCount(0);
+      return;
+    }
+    await expect(find).toBeVisible();
+    await find.click();
+    await expect(page.locator('.logs-content')).toBeFocused();
+    const search = page.getByRole('searchbox', {name: 'Exact request ID'});
+    await expect(search).toHaveValue('abc123-7');
+    const audit = page.getByRole('list', {name: 'Management audit'});
+    await expect(audit.getByRole('listitem')).toHaveCount(1);
+    await expect(audit.getByText('abc123-7')).toBeVisible();
+    await search.fill('abc123');
+    await expect(audit.getByRole('listitem')).toHaveCount(2);
+    await page.getByRole('button', {name: 'Clear filters'}).click();
+    await expect(page.getByRole('searchbox', {name: /Request ID/})).toHaveValue('');
+  });
+}
+
 test('validates and atomically commits the draft with one administrator action', async ({page}) => {
   const state: MockState = {
     smithproxy: 'ready',
