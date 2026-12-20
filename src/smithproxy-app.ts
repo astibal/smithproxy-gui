@@ -625,7 +625,19 @@ export class SmithproxyApp extends LitElement {
 
   private readonly compactNavigation = window.matchMedia('(max-width: 620px)');
   private currentMobileCategory: HTMLElement | null = null;
-  private readonly refreshNavigation = () => this.requestUpdate();
+  // A one-column form and a two-column form have different row heights.
+  // Remember only explicit field jumps, scoped to the current drawer DOM.
+  private readonly fieldJumps = new WeakMap<HTMLElement, {destination: SettingsDestination; top: number}>();
+  private readonly refreshNavigation = () => {
+    this.requestUpdate();
+    const body = this.renderRoot.querySelector<HTMLElement>('.drawer:not([inert]) .drawer-body');
+    if (!body) return;
+    const jump = this.fieldJumps.get(body);
+    if (!jump) return;
+    this.fieldJumps.delete(body);
+    const stillAtResult = Math.abs(body.scrollTop - jump.top) < 1;
+    if (stillAtResult) this.scrollToSettingsGroup(jump.destination, 'auto');
+  };
 
   connectedCallback(): void {
     super.connectedCallback();
@@ -4527,6 +4539,10 @@ export class SmithproxyApp extends LitElement {
       top: body.scrollTop + anchor - bodyTop - 12,
       behavior,
     });
+    this.fieldJumps.delete(body);
+    if (label && behavior === 'auto') {
+      this.fieldJumps.set(body, {destination, top: body.scrollTop});
+    }
   }
 
   private openObjectDrawer(entry: DrawerEntry, origin?: HTMLElement): void {
@@ -4616,6 +4632,7 @@ export class SmithproxyApp extends LitElement {
     const scrollTop = body?.scrollTop ?? 0;
     const settingsBody = entry.kind === 'settings' ? body : null;
     const anchor = settingsBody && this.settingsScrollAnchor(settingsBody);
+    const jump = settingsBody && this.fieldJumps.get(settingsBody);
     const shortcutOffset = settingsBody?.querySelector('.settings-section-nav')?.scrollLeft;
     const diagnosticsSelector = 'details[data-settings-group="debug"]';
     const diagnosticsOpen = settingsBody?.querySelector<HTMLDetailsElement>(diagnosticsSelector)?.open;
@@ -4684,6 +4701,9 @@ export class SmithproxyApp extends LitElement {
           nextBody.scrollTop += offset - anchor.offset;
         } else {
           nextBody.scrollTop = scrollTop;
+        }
+        if (jump && Math.abs(scrollTop - jump.top) < 1) {
+          this.fieldJumps.set(nextBody, {destination: jump.destination, top: nextBody.scrollTop});
         }
       }
       // Editing must never drop focus into a live configuration field. Keep

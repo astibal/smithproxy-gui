@@ -9530,7 +9530,16 @@ test('distinguishes TLS and DTLS worker searches and reveals the pending pool si
   await pools.click();
   const field = page.getByLabel('TLS workers', {exact: true});
   await expect(field).toHaveValue('8');
-  await expect(field).toBeInViewport({ratio: 1});
+  for (const width of [390, 1280, 390]) {
+    await page.setViewportSize({width, height: 800});
+    await expect(field).toBeInViewport({ratio: 1});
+  }
+
+  const body = page.getByRole('dialog', {name: 'Edit System settings'}).locator('.drawer-body');
+  await body.evaluate(node => { node.scrollTop = 0; });
+  await expect(field).not.toBeInViewport();
+  await page.setViewportSize({width: 1280, height: 800});
+  await expect(page.getByRole('group', {name: 'Interface roles', exact: true})).toBeInViewport();
 });
 
 test('opens the matching tuning field from a label, path or draft value on phones', async ({page}) => {
