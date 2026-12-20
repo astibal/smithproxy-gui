@@ -9596,3 +9596,27 @@ test('keeps standalone sign out alongside draft and startup actions', async ({pa
     await expect(topbar.getByRole('button', {name: 'Save startup'})).toBeInViewport();
   }
 });
+
+test('shows why a policy matched and restores the result after editing', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.goto('/');
+  const search = page.getByRole('searchbox', {name: 'Search', exact: true});
+  const results = page.getByRole('group', {name: 'Search results'});
+  const policy = results.getByRole('button', {name: /Policy 1/});
+  for (const [query, context] of [
+    ['OFFICE', 'Source: office'],
+    ['internet', 'Destination: internet'],
+    ['https', 'Destination port: https'],
+    ['inspect', 'TLS profile: inspect'],
+  ]) {
+    await search.fill(query);
+    await expect(policy).toContainText(context);
+    expect(await results.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0);
+  }
+  await policy.click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(search).toHaveValue('inspect');
+  await expect(policy).toBeFocused();
+});

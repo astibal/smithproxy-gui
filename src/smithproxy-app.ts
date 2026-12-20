@@ -10185,28 +10185,35 @@ export class SmithproxyApp extends LitElement {
   private renderSearchResults() {
     const query = this.searchQuery.trim().toLocaleLowerCase();
     if (!query || !this.snapshot) return html`<div class="empty-state"><h2>Search</h2><p>Enter a configuration name, type, value, or field.</p></div>`;
-    const policies = this.snapshot.policies.map((item, index) => {
+    const policies = this.snapshot.policies.flatMap((item, index) => {
       const base = `policy.[${index}]`;
       const name = this.presentedValue(`${base}.name`, item.name);
       const action = this.presentedValue(`${base}.action`, item.action);
-      const values: ReadonlyArray<string | number> = [
-        name, action, this.presentedValue(`${base}.proto`, item.protocol),
-        ...this.presentedListValue(`${base}.src`, item.sources.map(source => source.name), 'string'),
-        ...this.presentedListValue(`${base}.sport`, item.sourcePorts, 'string'),
-        ...this.presentedListValue(`${base}.dst`, item.destinations.map(destination => destination.name), 'string'),
-        ...this.presentedListValue(`${base}.dport`, item.destinationPorts, 'string'),
-        ...this.presentedListValue(`${base}.features`, item.features, 'string'),
-        this.presentedValue(`${base}.nat`, item.nat),
-        this.presentedValue(`${base}.routing`, item.routing),
-        this.presentedValue(`${base}.tls_profile`, item.tlsProfile),
-        this.presentedValue(`${base}.ssh_profile`, item.sshProfile),
-        this.presentedValue(`${base}.detection_profile`, item.detectionProfile),
-        this.presentedValue(`${base}.content_profile`, item.contentProfile),
-        this.presentedValue(`${base}.alg_dns_profile`, item.dnsProfile),
-        this.presentedValue(`${base}.script_profile`, item.scriptProfile),
+      if (this.searchMatches([name, action], query)) return [{item, name, detail: action}];
+
+      // Keep the label with each searchable field so a reference hit explains itself.
+      const fields: ReadonlyArray<[string, readonly string[]]> = [
+        ['Protocol', [this.presentedValue(`${base}.proto`, item.protocol)]],
+        ['Source', this.presentedListValue(`${base}.src`, item.sources.map(source => source.name), 'string')],
+        ['Source port', this.presentedListValue(`${base}.sport`, item.sourcePorts, 'string')],
+        ['Destination', this.presentedListValue(`${base}.dst`, item.destinations.map(destination => destination.name), 'string')],
+        ['Destination port', this.presentedListValue(`${base}.dport`, item.destinationPorts, 'string')],
+        ['Feature', this.presentedListValue(`${base}.features`, item.features, 'string')],
+        ['NAT', [this.presentedValue(`${base}.nat`, item.nat)]],
+        ['Routing', [this.presentedValue(`${base}.routing`, item.routing)]],
+        ['TLS profile', [this.presentedValue(`${base}.tls_profile`, item.tlsProfile)]],
+        ['SSH profile', [this.presentedValue(`${base}.ssh_profile`, item.sshProfile)]],
+        ['Detection profile', [this.presentedValue(`${base}.detection_profile`, item.detectionProfile)]],
+        ['Content profile', [this.presentedValue(`${base}.content_profile`, item.contentProfile)]],
+        ['DNS profile', [this.presentedValue(`${base}.alg_dns_profile`, item.dnsProfile)]],
+        ['Script profile', [this.presentedValue(`${base}.script_profile`, item.scriptProfile)]],
       ];
-      return {item, name, action, matches: this.searchMatches(values, query)};
-    }).filter(item => item.matches);
+      for (const [label, values] of fields) {
+        const match = values.find(value => value.toLocaleLowerCase().includes(query));
+        if (match !== undefined) return [{item, name, detail: `${label}: ${match} · ${action}`}];
+      }
+      return [];
+    });
     const addresses = this.snapshot.addresses.map((item, index) => {
       const base = `address_objects.[${index}]`;
       const name = this.presentedValue(`${base}.name`, item.name);
@@ -10321,11 +10328,11 @@ export class SmithproxyApp extends LitElement {
       </button>`;
     return html`
       <div class="content" tabindex="0">
-        <div class="section-head"><div><h2>Search results</h2><p>${count} matches for “${this.searchQuery.trim()}”</p></div></div>
+        <div class="section-head"><div><h2>Search results</h2><p>${count} ${count === 1 ? 'match' : 'matches'} for “${this.searchQuery.trim()}”</p></div></div>
         ${count === 0 ? html`<div class="empty-state"><h2>No matches</h2><p>Try a name, type, value, action, or reference.</p></div>` : html`
-          <div class="table" role="group" aria-label="Search results">
+          <div class="table search-results" role="group" aria-label="Search results">
             <div class="row object-row heading" aria-hidden="true"><span>Name</span><span>Kind</span><span>Match context</span><span></span></div>
-            ${policies.map(result => row('Policy', result.name, result.action, origin => this.openPolicy(result.item, origin)))}
+            ${policies.map(result => row('Policy', result.name, result.detail, origin => this.openPolicy(result.item, origin)))}
             ${addresses.map(result => row(
               'Address', result.name,
               `${result.type === 'fqdn' ? '@ FQDN' : '▦ CIDR'} · ${result.value}`,

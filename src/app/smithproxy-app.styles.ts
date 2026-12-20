@@ -441,7 +441,8 @@ export const smithproxyAppStyles = css`
   .object-section[open] > summary { border-bottom: 1px solid var(--app-border); }
   .object-section > summary h3 { flex: 1; margin: 0; font-size: 15px; }
   .object-section > summary small { color: var(--app-muted); font-variant-numeric: tabular-nums; }
-  .object-section > .table { container-type: inline-size; border: 0; }
+  .object-section > .table, .search-results { container-type: inline-size; }
+  .object-section > .table { border: 0; }
   .object-section-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 10px 12px; }
   .system-grid { display: grid; grid-template-columns: repeat(2, minmax(260px, 1fr)); gap: 12px; }
   .system-grid .domain-card header { flex-wrap: wrap; }
