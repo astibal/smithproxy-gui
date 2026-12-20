@@ -10513,7 +10513,11 @@ test('keeps session sorting and inspection reachable at narrow widths', async ({
     await page.setViewportSize({width, height: 800});
     await expect(table.getByRole('button', {name: 'Rate'})).toBeVisible();
     await inspect.click();
-    await expect(table.getByRole('group', {name: 'Session details'})).toContainText('[2001:db8::53]:53');
+    const details = table.getByRole('group', {name: 'Session details'});
+    await expect(details.getByText('Upload', {exact: true})).toBeInViewport({ratio: 1});
+    await expect(table.getByRole('button', {name: /^Hide session/})).toBeInViewport();
+    await expect(table.getByText('[2001:db8::53]:53').first()).toBeInViewport();
+    if (width === 390) await expect(details.getByText('Source endpoint')).toBeHidden();
     for (const view of [table, summary]) {
       expect(await view.evaluate(node => node.scrollWidth <= node.parentElement!.clientWidth)).toBe(true);
     }

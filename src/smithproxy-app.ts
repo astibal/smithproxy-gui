@@ -12410,6 +12410,21 @@ export class SmithproxyApp extends LitElement {
     `;
   }
 
+  private async toggleSessionDetails(id: string): Promise<void> {
+    this.inspectedSessionId = this.inspectedSessionId === id ? undefined : id;
+    if (!this.inspectedSessionId) return;
+
+    // Reveal the expanded rows together. Keep the toggle in view for keyboard users.
+    await this.updateComplete;
+    const details = this.renderRoot.querySelector('.connection-list .session-detail');
+    const summary = details?.closest('tr')?.previousElementSibling;
+    const panel = details?.closest('.content');
+    if (!details || !summary || !panel) return;
+    if (details.getBoundingClientRect().bottom > panel.getBoundingClientRect().bottom) {
+      summary.scrollIntoView({block: 'start', inline: 'nearest'});
+    }
+  }
+
   private renderObservedConnections(transports: ReadonlySet<string>) {
     const live = this.liveSessions;
     if (live.lastSuccessAtUnixMs === null) {
@@ -12530,25 +12545,23 @@ export class SmithproxyApp extends LitElement {
                 </td>
                 <td><button class="session-inspect" type="button" aria-expanded=${inspected}
                   aria-label=${`${inspected ? 'Hide' : 'Inspect'} session ${sourceEndpoint} to ${destinationEndpoint}`}
-                  @click=${() => {
-                    this.inspectedSessionId = inspected ? undefined : entry.id;
-                  }}>${inspected ? 'Hide' : 'Inspect'}</button></td>
+                  @click=${() => this.toggleSessionDetails(entry.id)}>${inspected ? 'Hide' : 'Inspect'}</button></td>
               </tr>
               ${inspected ? html`<tr>
                 <td class="session-detail-cell" colspan="10">
                   <dl class="session-detail" role="group" aria-label="Session details">
-                    <div><dt>Source endpoint</dt><dd><code>${sourceEndpoint}</code></dd></div>
-                    <div><dt>Destination endpoint</dt><dd><code>${destinationEndpoint}</code></dd></div>
-                    <div><dt>Policy</dt><dd>${entry.policy}</dd></div>
-                    <div><dt>Transport</dt><dd>${entry.protocol}</dd></div>
-                    <div><dt>SIFT classifications</dt><dd>${entry.siftClassifications.join(' · ') || 'Not reported'}</dd></div>
-                    <div><dt>LORED classifications</dt><dd>${entry.loredClassifications.join(' · ') || 'Not reported'}</dd></div>
-                    <div><dt>LORED status</dt><dd>${entry.loredStatus || 'Not reported'}</dd></div>
+                    <div class="session-context"><dt>Source endpoint</dt><dd><code>${sourceEndpoint}</code></dd></div>
+                    <div class="session-context"><dt>Destination endpoint</dt><dd><code>${destinationEndpoint}</code></dd></div>
+                    <div class="session-context"><dt>Policy</dt><dd>${entry.policy}</dd></div>
+                    <div class="session-context"><dt>Transport</dt><dd>${entry.protocol}</dd></div>
                     <div><dt>Upload</dt><dd>${this.formatBytes(entry.bytesUp)} · ${this.formatBytes(entry.speedUp)}/s</dd></div>
                     <div><dt>Download</dt><dd>${this.formatBytes(entry.bytesDown)} · ${this.formatBytes(entry.speedDown)}/s</dd></div>
                     <div><dt>First observed</dt><dd>${this.timeLabel(entry.firstSeenAtUnixMs)}</dd></div>
                     <div><dt>${entry.active ? 'Last observed' : 'Closed'}</dt>
                       <dd>${this.timeLabel(entry.active ? entry.lastSeenAtUnixMs : entry.closedAtUnixMs)}</dd></div>
+                    <div><dt>SIFT classifications</dt><dd>${entry.siftClassifications.join(' · ') || 'Not reported'}</dd></div>
+                    <div><dt>LORED classifications</dt><dd>${entry.loredClassifications.join(' · ') || 'Not reported'}</dd></div>
+                    <div><dt>LORED status</dt><dd>${entry.loredStatus || 'Not reported'}</dd></div>
                   </dl>
                 </td>
               </tr>` : nothing}`;

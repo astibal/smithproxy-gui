@@ -428,12 +428,20 @@ export const smithproxyAppStyles = css`
     .connection-list td[data-label] { grid-column: 1 / -1; }
   }
   .session-detail-cell { padding: 0 !important; text-align: left !important; }
-  .session-detail { display: grid; grid-template-columns: repeat(4, minmax(130px, 1fr)); gap: 1px;
+  .session-detail { margin: 0; display: grid; grid-template-columns: repeat(4, minmax(130px, 1fr)); gap: 1px;
     padding: 1px; background: var(--app-border); }
   .session-detail div { display: grid; gap: 3px; min-width: 0; padding: 10px 12px;
     background: var(--app-canvas); }
   .session-detail dt { color: var(--app-muted); font-size: 11px; }
   .session-detail dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+  @container (max-width: 960px) {
+    .session-detail { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .session-detail .session-context { display: none; }
+    .session-detail div:last-child { grid-column: 1 / -1; }
+  }
+  @container (max-width: 480px) {
+    .session-detail div { padding: 7px 8px; }
+  }
   .listener-name { font-weight: 650; }
   .dashboard:has(> .diagnostic-section) { grid-template-columns: minmax(0, 1fr); }
   :is(.collector-table, .health-table) { container-type: inline-size; margin-top: 14px; }
@@ -859,7 +867,6 @@ export const smithproxyAppStyles = css`
     .policy-column-resizer { display: none; }
     .policy-row-main > :nth-child(3), .policy-row-main > :nth-child(5), .policy-row-main > :nth-child(6) { display: none; }
     .metric-grid { grid-template-columns: repeat(2, minmax(150px, 1fr)); }
-    .session-detail { grid-template-columns: repeat(2, minmax(130px, 1fr)); }
     .trend-grid { grid-template-columns: 1fr; }
     .system-grid { grid-template-columns: 1fr; }
     .management-diagnostics-grid { grid-template-columns: 1fr; }
@@ -958,7 +965,6 @@ export const smithproxyAppStyles = css`
     .statusbar .spacer { display: none; }
     .status-secondary { display: inline-flex; }
     .metric-grid { grid-template-columns: 1fr; }
-    .session-detail { grid-template-columns: 1fr; }
     .event-row { grid-template-columns: minmax(110px, 1fr) 72px; }
     .event-row > strong { grid-column: 1 / -1; }
     .event-context { grid-column: 1 / -1; text-align: left; }
