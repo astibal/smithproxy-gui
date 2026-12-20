@@ -8065,7 +8065,8 @@ test('reloads administrator inventory after a concurrent mutation conflict', asy
 });
 
 test('exposes network, object, and system vertical slices', async ({page}) => {
-  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  // Inspect drawers in their default view without an automatic Edit click racing Escape.
+  await mockSystemApi(page, {smithproxy: 'ready'}, true, false);
   await page.goto('/');
 
   await page.getByRole('button', {name: 'Network', exact: true}).click();
@@ -8130,8 +8131,11 @@ test('exposes network, object, and system vertical slices', async ({page}) => {
   await page.keyboard.press('Escape');
   const profiles = page.getByRole('group', {name: 'Profiles and routing'});
   await profiles.getByRole('button', {name: /^detect detection /i}).click();
-  await expect(page.getByRole('dialog', {name: 'Edit detect'}).getByLabel('Detection phase')).toHaveValue('1');
+  const detection = page.getByRole('dialog', {name: 'Edit detect'});
+  await expect(detection.getByLabel('Detection phase')).toHaveValue('1');
+  await expect(detection.getByRole('button', {name: 'Edit', exact: true})).toBeFocused();
   await page.keyboard.press('Escape');
+  await expect(detection).toBeHidden();
   await profiles.getByRole('button', {name: /^capture content /i}).click();
   const contentEditor = page.getByRole('dialog', {name: 'Edit capture'});
   await expect(contentEditor.getByRole('group', {name: 'Content rules'})
