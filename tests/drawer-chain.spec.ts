@@ -4909,7 +4909,10 @@ test('rejects validation metadata that is not bound to the complete draft', asyn
 test('presents the shared draft as a top-level workspace', async ({page}) => {
   const state: MockState = {
     smithproxy: 'ready',
-    initialDraftChanges: [{path: 'address_objects.[0].value', value: '192.0.2.1/32'}],
+    initialDraftChanges: [
+      {path: 'address_objects.[0].name', value: 'branch-office'},
+      {path: 'address_objects.[0].value', value: '192.0.2.1/32'},
+    ],
   };
   await mockSystemApi(page, state, true);
   await page.goto('/');
@@ -4922,6 +4925,11 @@ test('presents the shared draft as a top-level workspace', async ({page}) => {
   await expect(navigation.getByRole('button', {name: 'Policy', exact: true}))
     .not.toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('heading', {name: 'Workspace draft'})).toBeVisible();
+  const table = page.getByRole('table', {name: 'Pending draft changes'});
+  const row = table.getByRole('row').filter({hasText: 'address_objects.[0].value'});
+  await expect(row.getByText('branch-office', {exact: true})).toBeVisible();
+  await row.getByRole('button', {name: 'Edit address_objects.[0].value'}).click();
+  await expect(page.getByRole('dialog', {name: 'Edit branch-office'})).toBeVisible();
 });
 
 test('refreshes live configuration only outside an active edit transaction', async ({page}) => {

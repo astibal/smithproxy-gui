@@ -8596,7 +8596,10 @@ export class SmithproxyApp extends LitElement {
               const target = this.draftTargetForPath(change.path);
               const removalBlocker = this.draftChangeRemovalBlocker(change.path);
               return html`<div class="draft-row" role="row">
-                <span class="draft-path" role="cell">${change.path}</span>
+                <span class="draft-path" role="cell">
+                  ${target && change.path.includes('.[') ? html`<strong>${target.title}</strong>` : nothing}
+                  <span>${change.path}</span>
+                </span>
                 <span class="draft-value" role="cell">
                   <span class="draft-transition">
                     <span class="draft-transition-value">

@@ -631,6 +631,7 @@ export const smithproxyAppStyles = css`
   .draft-row:last-child { border-bottom: 0; }
   .draft-row.heading { color: var(--app-muted); font-size: 12px; }
   .draft-path { overflow-wrap: anywhere; color: var(--app-muted); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; }
+  .draft-path strong { display: block; margin-bottom: 4px; color: var(--app-text); font: 600 14px system-ui, sans-serif; }
   .draft-actions { display: flex; flex-wrap: wrap; gap: 7px; justify-content: end; }
   .draft-value { overflow-wrap: anywhere; }
   .draft-transition { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 9px; align-items: center; }
