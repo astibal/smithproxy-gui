@@ -11247,6 +11247,34 @@ test('separates shared listener ports and opens the selected protocol on phones'
   await expect(field).toHaveValue('50443');
 });
 
+test('distinguishes pending edits, moves and deletes in object search', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 800});
+  await mockSystemApi(page, {
+    smithproxy: 'ready', structuralDraftsReady: true, commitReady: true, secondPolicy: true,
+    initialDraftChanges: [{path: 'port_objects.[0].name', value: 'office-https'}],
+    initialStructuralOperations: [
+      {op: 'delete', local_id: 'delete-office', collection: 'address_objects', entity_id: 'address-0'},
+      {op: 'move', local_id: 'move-first', collection: 'policy', entity_id: 'policy-0', position: {last: true}},
+    ],
+  }, true);
+  await page.goto('/');
+  await expect(page.getByText('Config: Ready')).toBeAttached();
+  const search = page.getByRole('searchbox', {name: 'Search'});
+  const results = page.getByRole('group', {name: 'Search results'});
+  const row = (name: string) => results.getByRole('button').filter({
+    has: page.getByText(name, {exact: true}),
+  });
+  await search.fill('office');
+  await expect(row('office')).toContainText('Pending delete');
+  await expect(row('office-https').locator('.pending-badge')).toHaveText('Pending');
+  await search.fill('Policy');
+  await expect(row('Policy 2').locator('.pending-badge')).toHaveCount(0);
+  await expect(row('Policy 2')).toBeVisible();
+  await expect(row('Policy 1')).toContainText('Pending move');
+  await row('Policy 1').click();
+  await expect(page.getByLabel('Draft order')).toHaveValue('last');
+});
+
 test('finds traffic admission by label or path and reveals the pending control', async ({page}) => {
   await page.setViewportSize({width: 390, height: 800});
   await mockSystemApi(page, {
