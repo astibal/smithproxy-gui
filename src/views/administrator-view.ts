@@ -58,8 +58,7 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
 
   return html`<article class="domain-card job-card" data-system-section="administrators">
     <header>
-      <div><h3>Administrators</h3>
-        <p>Core-owned management identities from <code>admin.cfg</code></p></div>
+      <h3>Administrators</h3>
       <span class="runtime-state ${inventory && enabledCount > 0 ? 'success' : 'warning'}">
         ● ${model.busy ? 'Loading' : inventory ? `${enabledCount} enabled` : 'Unavailable'}
       </span>
@@ -165,68 +164,72 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
           const confirming = model.actionArmed === disableKey || model.actionArmed === removeKey ||
             model.actionArmed === passwordAuthenticationKey;
           return html`<span class="administrator-row" role="listitem">
-            <code>${administrator.name}</code>
-            <span class="runtime-state ${administrator.enabled ? 'success' : 'warning'}">
-              ● ${administrator.enabled ? 'Enabled' : 'Disabled'}
+            <span class="administrator-identity">
+              <code>${administrator.name}</code>
+              <span class="runtime-state ${administrator.enabled ? 'success' : 'warning'}">
+                ● ${administrator.enabled ? 'Enabled' : 'Disabled'}
+              </span>
+              <small>${administrator.passwordAuthentication ? 'password login enabled' : 'key-only login'} ·
+                ${administrator.authorizedKeys.length} SSH
+                ${administrator.authorizedKeys.length === 1 ? 'key' : 'keys'}</small>
+              ${current ? html`<small>current session · protected from lockout</small>` : nothing}
+              ${!current && finalEnabled ? html`
+                <small>final enabled identity · protected from lockout</small>` : nothing}
             </span>
-            <small>${administrator.passwordAuthentication ? 'password login enabled' : 'key-only login'} ·
-              ${administrator.authorizedKeys.length} SSH
-              ${administrator.authorizedKeys.length === 1 ? 'key' : 'keys'}</small>
-            ${current ? html`<small>current session · protected from lockout</small>` : nothing}
-            ${!current && finalEnabled ? html`
-              <small>final enabled identity · protected from lockout</small>` : nothing}
-            <button class="secondary" type="button"
-              aria-label=${`Change password for ${administrator.name}`}
-              ?disabled=${model.busy}
-              @click=${() => model.beginEditor('password', administrator.name)}>
-              Change password
-            </button>
-            <button class="secondary" type="button"
-              aria-label=${`Edit SSH keys for ${administrator.name}`}
-              ?disabled=${model.busy}
-              @click=${() => model.beginKeysEditor(administrator)}>
-              Edit SSH keys
-            </button>
-            <button class=${model.actionArmed === passwordAuthenticationKey ? 'danger' : 'secondary'}
-              type="button"
-              aria-label=${administrator.passwordAuthentication
-                ? model.actionArmed === passwordAuthenticationKey
-                  ? `Confirm disable password login for ${administrator.name}`
-                  : `Disable password login for ${administrator.name}`
-                : `Enable password login for ${administrator.name}`}
-              ?disabled=${model.busy ||
-                (administrator.passwordAuthentication && administrator.authorizedKeys.length === 0)}
-              title=${administrator.passwordAuthentication && administrator.authorizedKeys.length === 0
-                ? 'Add at least one SSH key before disabling password login.' : nothing}
-              @click=${() => model.setPasswordAuthentication(
-                administrator.name, !administrator.passwordAuthentication)}>
-              ${administrator.passwordAuthentication
-                ? model.actionArmed === passwordAuthenticationKey ? 'Confirm key-only' : 'Use keys only'
-                : 'Enable password login'}
-            </button>
-            <button class=${model.actionArmed === disableKey ? 'danger' : 'secondary'}
-              aria-label=${administrator.enabled
-                ? model.actionArmed === disableKey
-                  ? `Confirm disable ${administrator.name}` : `Disable ${administrator.name}`
-                : `Enable ${administrator.name}`}
-              title=${protectionDetail} type="button"
-              ?disabled=${model.busy || stateChangeProtected}
-              @click=${() => model.setEnabled(administrator.name, !administrator.enabled)}>
-              ${administrator.enabled
-                ? model.actionArmed === disableKey ? 'Confirm disable' : 'Disable'
-                : 'Enable'}
-            </button>
-            <button class=${model.actionArmed === removeKey ? 'danger' : 'secondary'}
-              aria-label=${model.actionArmed === removeKey
-                ? `Confirm remove ${administrator.name}` : `Remove ${administrator.name}`}
-              title=${protectionDetail} type="button"
-              ?disabled=${model.busy || stateChangeProtected}
-              @click=${() => model.remove(administrator.name)}>
-              ${model.actionArmed === removeKey ? 'Confirm remove' : 'Remove'}
-            </button>
-            ${confirming ? html`
-              <button class="secondary" type="button" aria-label=${`Cancel action for ${administrator.name}`}
-                @click=${() => model.cancelAction()}>Cancel</button>` : nothing}
+            <span class="administrator-actions" role="group" aria-label=${`Actions for ${administrator.name}`}>
+              <button class="secondary" type="button"
+                aria-label=${`Change password for ${administrator.name}`}
+                ?disabled=${model.busy}
+                @click=${() => model.beginEditor('password', administrator.name)}>
+                Change password
+              </button>
+              <button class="secondary" type="button"
+                aria-label=${`Edit SSH keys for ${administrator.name}`}
+                ?disabled=${model.busy}
+                @click=${() => model.beginKeysEditor(administrator)}>
+                Edit SSH keys
+              </button>
+              <button class=${model.actionArmed === passwordAuthenticationKey ? 'danger' : 'secondary'}
+                type="button"
+                aria-label=${administrator.passwordAuthentication
+                  ? model.actionArmed === passwordAuthenticationKey
+                    ? `Confirm disable password login for ${administrator.name}`
+                    : `Disable password login for ${administrator.name}`
+                  : `Enable password login for ${administrator.name}`}
+                ?disabled=${model.busy ||
+                  (administrator.passwordAuthentication && administrator.authorizedKeys.length === 0)}
+                title=${administrator.passwordAuthentication && administrator.authorizedKeys.length === 0
+                  ? 'Add at least one SSH key before disabling password login.' : nothing}
+                @click=${() => model.setPasswordAuthentication(
+                  administrator.name, !administrator.passwordAuthentication)}>
+                ${administrator.passwordAuthentication
+                  ? model.actionArmed === passwordAuthenticationKey ? 'Confirm key-only' : 'Use keys only'
+                  : 'Enable password login'}
+              </button>
+              <button class=${model.actionArmed === disableKey ? 'danger' : 'secondary'}
+                aria-label=${administrator.enabled
+                  ? model.actionArmed === disableKey
+                    ? `Confirm disable ${administrator.name}` : `Disable ${administrator.name}`
+                  : `Enable ${administrator.name}`}
+                title=${protectionDetail} type="button"
+                ?disabled=${model.busy || stateChangeProtected}
+                @click=${() => model.setEnabled(administrator.name, !administrator.enabled)}>
+                ${administrator.enabled
+                  ? model.actionArmed === disableKey ? 'Confirm disable' : 'Disable'
+                  : 'Enable'}
+              </button>
+              <button class=${model.actionArmed === removeKey ? 'danger' : 'secondary'}
+                aria-label=${model.actionArmed === removeKey
+                  ? `Confirm remove ${administrator.name}` : `Remove ${administrator.name}`}
+                title=${protectionDetail} type="button"
+                ?disabled=${model.busy || stateChangeProtected}
+                @click=${() => model.remove(administrator.name)}>
+                ${model.actionArmed === removeKey ? 'Confirm remove' : 'Remove'}
+              </button>
+              ${confirming ? html`
+                <button class="secondary" type="button" aria-label=${`Cancel action for ${administrator.name}`}
+                  @click=${() => model.cancelAction()}>Cancel</button>` : nothing}
+            </span>
           </span>`;
         })}
         </div>
@@ -234,9 +237,6 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
         <p>Core returned no persistent administrators. Restore or bootstrap
           <code>admin.cfg</code> before using administrator management.</p>
       ` : html`<p>${inventoryUnavailableMessage}</p>`}
-      ${inventory && inventory.administrators.length > 0 ? html`
-        <p class="metric-note"><strong>Adding an administrator</strong> is authorized by your current
-          signed-in session.</p>` : nothing}
       <div class="archive-actions">
         <button class="primary" type="button"
           ?disabled=${model.busy || !inventory || !model.authenticated}

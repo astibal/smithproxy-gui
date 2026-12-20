@@ -7875,10 +7875,15 @@ test('manages Core-owned administrators independently from GUI service settings'
   const card = page.getByRole('article').filter({
     has: page.getByRole('heading', {name: 'Administrators'}),
   });
-  await expect(card).toContainText('Core-owned management identities from admin.cfg');
-  await expect(card).toContainText(
-    'Adding an administrator is authorized by your current signed-in session.',
-  );
+  const accounts = card.getByRole('list', {name: 'Configured administrators'});
+  const operations = accounts.getByRole('listitem').filter({hasText: 'operations-admin'});
+  const actions = operations.getByRole('group', {name: 'Actions for operations-admin'});
+  await expect(actions.getByRole('button')).toHaveCount(5);
+  for (const width of [390, 768, 1280]) {
+    await page.setViewportSize({width, height: 800});
+    expect(await accounts.evaluate(list => list.scrollWidth <= list.clientWidth)).toBe(true);
+    await expect(actions.getByRole('button', {name: 'Remove operations-admin'})).toBeVisible();
+  }
   await expect(card.getByRole('button', {name: 'Add administrator'})).toBeVisible();
   await card.getByRole('button', {name: 'Add administrator'}).click();
   await expect(card.getByText(/Use 1 to 64 letters, digits/)).toBeVisible();

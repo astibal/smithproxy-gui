@@ -547,11 +547,25 @@ export const smithproxyAppStyles = css`
   .gui-config-fields > p { grid-column: 1 / -1; margin: 0; }
   .gui-config-toggle { display: flex !important; grid-column: 1 / -1; grid-template-columns: auto minmax(0, 1fr) !important; gap: 8px !important; align-items: start; color: var(--app-muted); }
   .gui-config-toggle input { width: auto; margin-top: 2px; }
-  .administrator-list { display: grid; gap: 6px; text-align: left !important; }
-  .administrator-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; }
-  .administrator-row code { overflow-wrap: anywhere; margin-right: auto; }
-  .administrator-row small { color: var(--app-muted); }
-  .administrator-row button { min-height: 28px; padding: 3px 8px; }
+  .administrator-list { container-type: inline-size; display: grid; margin-top: 12px; }
+  .administrator-row {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px;
+    align-items: center; padding: 12px 0; border-top: 1px solid var(--app-border);
+  }
+  .administrator-identity {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 10px;
+  }
+  .administrator-identity code { overflow-wrap: anywhere; }
+  .administrator-identity small { grid-column: 1 / -1; color: var(--app-muted); }
+  .administrator-row button { min-height: 30px; padding: 3px 8px; }
+  .administrator-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  @container (max-width: 900px) {
+    .administrator-row { grid-template-columns: minmax(0, 1fr); }
+  }
+  @container (max-width: 560px) {
+    .administrator-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .administrator-actions button { min-height: 38px; font-size: 13px; }
+  }
   .job-list { display: grid; gap: 8px; margin-top: 16px; }
   .job-row { display: grid; grid-template-columns: minmax(145px, .8fr) minmax(170px, 1fr) minmax(120px, .7fr) 64px; gap: 14px; align-items: center; padding: 10px 12px; border: 1px solid var(--app-border); background: var(--app-canvas); }
   .job-row small { overflow: hidden; color: var(--app-muted); text-overflow: ellipsis; white-space: nowrap; }
