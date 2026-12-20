@@ -1,0 +1,86 @@
+import {html, nothing} from 'lit';
+import {repeat} from 'lit/directives/repeat.js';
+import type {InterfaceInventoryEntry} from '../api/system-client';
+
+function matches(item: InterfaceInventoryEntry, query: string) {
+  const values = [item.name, item.role || 'Unassigned', '#' + item.index];
+  if (item.uplink) values.push('Default-route uplink');
+  const includes = (value: string) => value.toLowerCase().includes(query);
+  return values.some(includes) || item.addresses.some(address =>
+    includes(address.family) || includes(`${address.address}/${address.prefixLength}`));
+}
+
+export function renderInterfaceInventory(
+  inventory: readonly InterfaceInventoryEntry[], filter: string, update: (filter: string) => void,
+) {
+  const query = filter.trim().toLowerCase();
+  const rows = query ? inventory.filter(item => matches(item, query)) : inventory;
+  return html`
+    ${inventory.length > 1 || filter ? html`
+      <div class="list-filters interface-filters">
+        <label class="list-filter">Interface, role or address
+          <input type="search" maxlength="128" .value=${filter}
+            @input=${(event: Event) => update((event.currentTarget as HTMLInputElement).value)} />
+        </label>
+        ${filter ? html`
+          <span class="list-filter-summary" role="status">${rows.length} of ${inventory.length}</span>
+          <button type="button" class="secondary" @click=${() => update('')}>Clear filter</button>
+        ` : nothing}
+      </div>
+    ` : nothing}
+    <div class="table network-config-table interface-inventory" tabindex="0">
+      <table class="listener-table" aria-label="Observed network interfaces">
+        <thead><tr><th>Interface</th><th>Role</th><th>Link</th><th>Addresses</th></tr></thead>
+        <tbody>
+          ${repeat(rows, item => item.index, item => html`<tr>
+            <td><span class="interface-name">
+              <strong>${item.name} · #${item.index}</strong>
+              ${item.uplink ? html`<small>Default-route uplink</small>` : nothing}
+            </span></td>
+            <td><strong>${item.role || 'Unassigned'}</strong></td>
+            <td>
+              <details>
+                <summary aria-label=${`${item.name} link flags: ${interfaceFlagsLabel(item.flags)}`}>
+                  ${interfaceFlagsLabel(item.flags)}
+                </summary>
+                <small>Link flags ${hexFlags(item.flags)}</small>
+                ${item.addresses.map(address => html`<small>${address.address} · ${hexFlags(address.flags)}</small>`)}
+              </details>
+            </td>
+            <td><span class="interface-addresses">
+              ${item.addresses.map(address => html`<span class="interface-address">
+                <code>${address.address}/${address.prefixLength}</code>
+                <small>${address.family} · ${interfaceScopeLabel(address.scope)}</small>
+              </span>`)}
+              ${item.addresses.length === 0 ? html`<span class="runtime-state">No addresses</span>` : nothing}
+            </span></td>
+          </tr>`)}
+          ${rows.length === 0 ? html`
+            <tr><td colspan="4">${inventory.length ? 'No matching interfaces' : 'No interface inventory has been reported.'}</td></tr>
+          ` : nothing}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function hexFlags(flags: number): string {
+  return `0x${flags.toString(16).padStart(4, '0')}`;
+}
+
+function interfaceFlagsLabel(flags: number): string {
+  const labels = [
+    [0x1, 'Up'], [0x8, 'Loopback'], [0x40, 'Running'], [0x10000, 'Lower up'],
+  ] as const;
+  const active = labels.filter(([mask]) => (flags & mask) !== 0).map(([, label]) => label);
+  return active.length > 0 ? active.join(' · ') : 'Down';
+}
+
+function interfaceScopeLabel(scope: number): string {
+  if (scope === 0) return 'global';
+  if (scope === 200) return 'site';
+  if (scope === 253) return 'link';
+  if (scope === 254) return 'host';
+  if (scope === 255) return 'nowhere';
+  return `scope ${scope}`;
+}

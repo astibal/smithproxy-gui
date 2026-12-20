@@ -139,6 +139,7 @@ import {
   type EditableGuiConfiguration,
 } from './views/gui-configuration-view';
 import {renderTrafficHistory, SamplePosition} from './views/traffic-history';
+import {renderInterfaceInventory} from './views/interface-inventory';
 import {defaultNeighborFilters, renderNeighbors} from './views/neighbors';
 import {renderListenerMetrics} from './views/listener-metrics';
 import {listenerSettings} from './views/listener-settings';
@@ -460,6 +461,7 @@ export class SmithproxyApp extends LitElement {
   @state() private sessionStateFilter: SessionStateFilter = 'all';
   @state() private inspectedSessionId: string | undefined;
   @state() private tlsCache: TlsCacheSnapshot = initialTlsCache;
+  @state() private interfaceFilter = '';
   @state() private neighborFilters = defaultNeighborFilters;
   @state() private neighbors: NeighborSnapshot = initialNeighbors;
   @state() private interfaces: InterfaceSnapshot = initialInterfaces;
@@ -11365,30 +11367,11 @@ export class SmithproxyApp extends LitElement {
               (${interfaces.ipv4Addresses.toLocaleString()} IPv4 · ${interfaces.ipv6Addresses.toLocaleString()} IPv6)
             </p>` : nothing}
           </div>
-          <span class="runtime-state ${diagnosticsTone}">● ${diagnosticsLabel}</span>
+          <span class="runtime-state ${diagnosticsTone}">●&nbsp;${diagnosticsLabel}</span>
         </div>
         ${this.renderCollectorNotice(presentation, interfaces.lastSuccessAtUnixMs)}
-        <div class="table network-config-table interface-inventory" tabindex="0">
-          <table class="listener-table" aria-label="Observed network interfaces">
-            <thead><tr><th>Interface</th><th>Role</th><th>Link</th><th>Addresses</th></tr></thead>
-            <tbody>
-              ${interfaces.inventory.map(item => html`<tr>
-                <td><span class="interface-name"><strong>${item.name} · #${item.index.toLocaleString()}</strong><small>${item.uplink ? 'Default-route uplink' : 'Local interface'}</small></span></td>
-                <td><strong>${item.role || 'Unassigned'}</strong></td>
-                <td>${this.interfaceFlagsLabel(item.flags)}<small>Flags ${this.hexFlags(item.flags)}</small></td>
-                <td><span class="interface-addresses">
-                  ${item.addresses.map(address => html`<span class="interface-address">
-                    <code>${address.address}/${address.prefixLength}</code>
-                    <small>${address.family} · ${this.interfaceScopeLabel(address.scope)} · flags ${this.hexFlags(address.flags)}</small>
-                  </span>`)}
-                  ${item.addresses.length === 0 ? html`<span class="runtime-state">No addresses</span>` : nothing}
-                </span></td>
-              </tr>`)}
-              ${interfaces.inventory.length === 0 ? html`
-                <tr><td colspan="4">No interface inventory has been reported.</td></tr>` : nothing}
-            </tbody>
-          </table>
-        </div>
+        ${renderInterfaceInventory(interfaces.inventory, this.interfaceFilter,
+          filter => { this.interfaceFilter = filter; })}
         <div class="runtime-heading role-heading">
           <div>
             <h3>Interface roles ${preview ? html`<span class="pending-badge">Draft preview</span>` : nothing}</h3>
@@ -11421,8 +11404,8 @@ export class SmithproxyApp extends LitElement {
         </div>
         <details class="diagnostic-section">
           <summary>
-            <div><h4>Synchronization diagnostics</h4><p>Internal collection state for troubleshooting</p></div>
-            <span class="runtime-state ${diagnosticsTone}">${diagnosticsLabel}</span>
+            <div><h4>Synchronization diagnostics</h4></div>
+            ${invalidSample ? html`<span class="runtime-state danger">${diagnosticsLabel}</span>` : nothing}
           </summary>
           <div class="diagnostic-content">
             <div class="table">
@@ -11450,27 +11433,6 @@ export class SmithproxyApp extends LitElement {
         </details>
       </section>
     `;
-  }
-
-  private hexFlags(flags: number): string {
-    return `0x${flags.toString(16).padStart(4, '0')}`;
-  }
-
-  private interfaceFlagsLabel(flags: number): string {
-    const labels = [
-      [0x1, 'Up'], [0x8, 'Loopback'], [0x40, 'Running'], [0x10000, 'Lower up'],
-    ] as const;
-    const active = labels.filter(([mask]) => (flags & mask) !== 0).map(([, label]) => label);
-    return active.length > 0 ? active.join(' · ') : 'Down';
-  }
-
-  private interfaceScopeLabel(scope: number): string {
-    if (scope === 0) return 'global';
-    if (scope === 200) return 'site';
-    if (scope === 253) return 'link';
-    if (scope === 254) return 'host';
-    if (scope === 255) return 'nowhere';
-    return `scope ${scope}`;
   }
 
   private availabilityLabel(): string {

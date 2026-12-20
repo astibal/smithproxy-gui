@@ -257,7 +257,7 @@ export const smithproxyAppStyles = css`
   .diagnostic-section > summary::before { content: '›'; color: var(--app-muted); font-size: 20px; line-height: 1; }
   .diagnostic-section[open] > summary::before { rotate: 90deg; }
   .diagnostic-section > summary > div { flex: 1; min-width: 0; }
-  .diagnostic-section > summary h3 { margin: 0; }
+  .diagnostic-section > summary :is(h3, h4) { margin: 0; }
   .diagnostic-section > summary p { margin: 3px 0 0; color: var(--app-muted); }
   .diagnostic-content { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--app-border); }
   .diagnostic-actions { display: flex; justify-content: flex-end; margin-bottom: 12px; }
@@ -305,7 +305,9 @@ export const smithproxyAppStyles = css`
     .role-rules tbody td:nth-child(4) { text-align: right; }
     .role-rules tbody td[colspan] { grid-column: 1 / -1; text-align: left; }
   }
-  .interface-inventory small { display: block; color: var(--app-muted); }
+  .list-filters.interface-filters { margin: 0; }
+  .interface-inventory summary { cursor: pointer; }
+  .interface-inventory small { overflow-wrap: anywhere; display: block; color: var(--app-muted); }
   .interface-addresses { display: grid; gap: 6px; }
   .interface-address code { overflow-wrap: anywhere; }
   @container (max-width: 720px) {

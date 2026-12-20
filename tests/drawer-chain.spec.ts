@@ -10963,6 +10963,34 @@ test('keeps interface role paths stable after removing the preceding rule', asyn
   ]]);
 });
 
+test('filters observed interfaces without hiding configured role rules', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready', secondInterfaceRole: true}, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Network', exact: true}).click();
+  await page.getByRole('button', {name: 'Interfaces', exact: true}).click();
+  const live = page.getByRole('table', {name: 'Observed network interfaces'});
+  const filter = page.getByRole('searchbox', {name: 'Interface, role or address'});
+  const rows = live.locator('tbody tr');
+  await expect(rows).toHaveCount(3);
+  for (const query of ['wan0', 'OUTSIDE', 'uplink', '2001:DB8::2/64']) {
+    await filter.fill(query);
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText('wan0');
+  }
+  await expect(live.getByText('Link flags', {exact: false})).toBeHidden();
+  await live.locator('summary').click();
+  await expect(live.getByText('2001:db8::2 · 0x0000')).toBeVisible();
+  await page.setViewportSize({width: 320, height: 800});
+  expect(await live.evaluate(node => node.scrollWidth <= node.parentElement!.clientWidth)).toBe(true);
+  await filter.fill('lan0');
+  await expect(live.locator('details')).not.toHaveAttribute('open');
+  await filter.fill('unknown');
+  await expect(live).toContainText('No matching interfaces');
+  await expect(page.getByRole('table', {name: 'Configured interface roles'})).toContainText('Inside');
+  await page.getByRole('button', {name: 'Clear filter', exact: true}).click();
+  await expect(rows).toHaveCount(3);
+});
+
 test('previews ordered draft interface roles separately from observed assignments', async ({page}) => {
   await mockSystemApi(page, {
     smithproxy: 'ready', secondInterfaceRole: true,
