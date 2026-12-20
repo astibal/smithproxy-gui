@@ -8473,6 +8473,58 @@ test('distinguishes an unavailable GUI service configuration from an absent file
   await expect(gui).not.toContainText('started from this saved GUI configuration');
 });
 
+test('searches backup and managed file pages independently', async ({page}) => {
+  const revision = `sha256:${'2'.repeat(64)}`;
+  await mockSystemApi(page, {
+    smithproxy: 'ready', configSaveReady: true,
+    configRevision: revision, savedConfigRevision: revision,
+  }, true);
+  const files = (prefix: string) => Array.from({length: 52}, (_, index) => ({
+    path: `templates/${prefix}-${index}.html`, size: 1024, executable: false,
+  }));
+  await page.route('**/api/v1/config/archive', route => route.fulfill({json: {
+    state: 'ready', content_hash: revision, resources: files('notice'),
+  }}));
+  await page.route('**/api/v1/config/archive/validate', route => route.fulfill({json: {
+    state: 'valid', content_hash: revision, archive_size: 65536, payload_size: 53248,
+    format_version: 1, entries: files('backup'),
+  }}));
+  await page.setViewportSize({width: 320, height: 800});
+  await page.goto('/');
+  const button = (name: string) => page.getByRole('button', {name, exact: true});
+  await button('System').click();
+  await button('Startup & backups').click();
+  const live = page.getByRole('group', {name: 'Managed startup resources'});
+  const selected = page.getByRole('group', {name: 'Selected backup contents'});
+  const search = live.getByRole('searchbox');
+  await expect(live.getByRole('link')).toHaveCount(25);
+  await live.getByRole('button', {name: 'Next'}).click();
+  await expect(live.getByRole('status')).toContainText('26–50 of 52');
+  await button('Remove templates/notice-25.html').click();
+  await search.fill('NOTICE-51');
+  await expect(button('Confirm removal of templates/notice-25.html')).toHaveCount(0);
+  await expect(live.getByRole('link')).toHaveCount(1);
+  await expect(live).toContainText('templates/notice-51.html');
+  await page.getByLabel('Select backup to validate').setInputFiles({
+    name: 'startup.cftar', mimeType: 'application/x-tar', buffer: Buffer.alloc(128),
+  });
+  await selected.getByRole('searchbox').fill('backup-49');
+  await expect(selected).toContainText('templates/backup-49.html');
+  await expect(page.getByRole('checkbox', {name: /Restore includes all 52 entries/})).not.toBeChecked();
+  await expect(selected.getByRole('link')).toHaveCount(0);
+  await expect(search).toHaveValue('NOTICE-51');
+  await search.fill('absent');
+  await expect(live).toContainText('No files match this path.');
+  await page.getByText('Add or replace resource', {exact: true}).click();
+  await page.getByLabel('Managed resource path').fill('templates/notice-0.html');
+  await expect(button('Replace resource')).toBeVisible();
+  await button('Clear selection').click();
+  await expect(selected).toHaveCount(0);
+  await expect(search).toHaveValue('absent');
+  await search.fill('');
+  await expect(live.getByRole('status')).toContainText('1–25 of 52');
+});
+
 test('limits startup resource removal to the reviewed file and inventory', async ({page}) => {
   const revision = `sha256:${'2'.repeat(64)}`;
   const updated = `sha256:${'b'.repeat(64)}`;

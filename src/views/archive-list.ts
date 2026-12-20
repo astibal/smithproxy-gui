@@ -1,0 +1,57 @@
+import {html, nothing, type TemplateResult} from 'lit';
+import {keyed} from 'lit/directives/keyed.js';
+import type {ArchiveEntry} from '../api/system-client';
+
+export const initialArchiveList = {query: '', page: 0};
+type ArchiveListState = typeof initialArchiveList;
+
+interface ArchiveList {
+  label: string;
+  entries: readonly ArchiveEntry[];
+  state: ArchiveListState;
+  update(state: ArchiveListState): void;
+  formatBytes(size: number): string;
+  actions?(entry: ArchiveEntry): TemplateResult;
+}
+
+const pageSize = 25;
+
+export function renderArchiveList(model: ArchiveList): TemplateResult {
+  const {entries, state, update, label} = model;
+  const query = state.query.trim().toLowerCase();
+  const matches = query ? entries.filter(entry => entry.path.toLowerCase().includes(query)) : entries;
+  const pages = Math.ceil(matches.length / pageSize);
+  const page = Math.max(0, Math.min(state.page, pages - 1));
+  const start = page * pageSize;
+  const rows = matches.slice(start, start + pageSize);
+  const count = matches.length;
+  const range = pages > 1 ? `${start + 1}–${start + rows.length} of ${count}` : String(count);
+  const summary = query ? `${range} matching` : `${range} files`;
+
+  // Keep the search field mounted while resetting the scroll position for new results.
+  return html`<div role="group" aria-label=${label}>
+    ${entries.length > 5 || state.query ? html`
+      <div class="list-filters archive-filter">
+        <label class="list-filter">Filter by path
+          <input type="search" .value=${state.query}
+            @input=${(event: Event) => update({query: (event.currentTarget as HTMLInputElement).value, page: 0})}>
+        </label>
+        <span class="list-filter-summary" role="status">${summary}</span>
+        ${pages > 1 ? html`
+          <button type="button" class="secondary" ?disabled=${page === 0}
+            @click=${() => update({...state, page: page - 1})}>Previous</button>
+          <button type="button" class="secondary" ?disabled=${page + 1 === pages}
+            @click=${() => update({...state, page: page + 1})}>Next</button>
+        ` : nothing}
+      </div>
+    ` : nothing}
+    ${rows.length ? keyed(state, html`
+      <div class="archive-resources" tabindex="0" role="region" aria-label=${label}>
+        ${rows.map(entry => html`<div class="archive-resource">
+          <code>${entry.path}</code><span>${model.formatBytes(entry.size)}${entry.executable ? ' · executable' : ''}</span>
+          ${model.actions?.(entry) ?? nothing}
+        </div>`)}
+      </div>
+    `) : html`<p>No files match this path.</p>`}
+  </div>`;
+}

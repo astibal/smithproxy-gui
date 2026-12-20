@@ -637,6 +637,8 @@ export const smithproxyAppStyles = css`
   .archive-actions input[type='file'] { max-width: 100%; min-width: min(100%, 280px); color: var(--app-muted); }
   .archive-confirm { display: flex; gap: 8px; align-items: start; margin-top: 14px; color: var(--app-muted); }
   .archive-confirm input { margin-top: 2px; }
+  .archive-filter { margin: 12px 0 0; }
+  .archive-filter input { min-width: 0; }
   .archive-resources { max-height: 190px; overflow: auto; margin-top: 14px; border: 1px solid var(--app-border); }
   .archive-resource { display: grid; grid-template-columns: minmax(180px, 1fr) auto auto; gap: 12px; align-items: center; padding: 7px 10px; border-bottom: 1px solid var(--app-border); }
   .archive-resource:last-child { border-bottom: 0; }

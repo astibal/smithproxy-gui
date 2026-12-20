@@ -142,6 +142,7 @@ import {
   type EditableGuiConfiguration,
 } from './views/gui-configuration-view';
 import {renderTrafficHistory, SamplePosition} from './views/traffic-history';
+import {initialArchiveList, renderArchiveList} from './views/archive-list';
 import {renderInterfaceInventory} from './views/interface-inventory';
 import {defaultNeighborFilters, renderNeighbors} from './views/neighbors';
 import {renderListenerMetrics} from './views/listener-metrics';
@@ -584,6 +585,8 @@ export class SmithproxyApp extends LitElement {
   @state() private authIdentityEditors = new Map<string, AuthIdentityEditorState>();
   @state() private fqdnEvaluations = new Map<string, FqdnEvaluation>();
   @state() private archiveInventory: ArchiveInventory | undefined;
+  @state() private backupList = initialArchiveList;
+  @state() private resourceList = initialArchiveList;
   @state() private archiveValidation: ArchiveValidation | undefined;
   @state() private archiveRestore: ArchiveRestore | undefined;
   @state() private archiveFileName = '';
@@ -1209,6 +1212,7 @@ export class SmithproxyApp extends LitElement {
     this.configSaveError = undefined;
     this.archiveInventory = undefined;
     this.resetArchiveSelection();
+    this.resourceList = initialArchiveList;
     this.archiveRestore = undefined;
     this.clearResourceEditor();
     this.archiveResourceNotice = undefined;
@@ -2094,6 +2098,7 @@ export class SmithproxyApp extends LitElement {
   }
 
   private resetArchiveSelection(file?: File): void {
+    this.backupList = initialArchiveList;
     this.archivePayload = undefined;
     this.archiveValidation = undefined;
     this.archiveRestoreAcknowledged = false;
@@ -12753,11 +12758,13 @@ export class SmithproxyApp extends LitElement {
               </label>
             </div>
             ${selectedArchiveEntries.length > 0 ? html`
-              <div class="archive-resources" aria-label="Selected backup contents">
-                ${selectedArchiveEntries.map(entry => html`<div class="archive-resource">
-                  <code>${entry.path}</code><span>${this.formatBytes(entry.size)}${entry.executable ? ' · executable' : ''}</span>
-                </div>`)}
-              </div>
+              ${renderArchiveList({
+                label: 'Selected backup contents',
+                entries: selectedArchiveEntries,
+                state: this.backupList,
+                update: state => { this.backupList = state; },
+                formatBytes: size => this.formatBytes(size),
+              })}
             ` : nothing}
             ${this.archiveValidation ? html`
               <label class="archive-confirm">
@@ -12767,7 +12774,12 @@ export class SmithproxyApp extends LitElement {
                     const input = event.currentTarget;
                     if (input instanceof HTMLInputElement) this.archiveRestoreAcknowledged = input.checked;
                   }}>
-                <span>I understand this replaces the saved startup archive. Running configuration is not reloaded; a controlled restart is required.</span>
+                <span>
+                  ${this.backupList.query.trim() ? html`
+                    <strong>Restore includes all ${selectedArchiveEntries.length} entries, including hidden results.</strong>
+                  ` : nothing}
+                  I understand this replaces the saved startup archive. Restart Smithproxy to activate it.
+                </span>
               </label>
             ` : nothing}
             ${this.archiveFileName ? html`
@@ -12806,9 +12818,16 @@ export class SmithproxyApp extends LitElement {
             ${managedResources.length > 0 ? html`
               <p class="metric-note">${managedResources.length.toLocaleString()}
                 ${managedResources.length === 1 ? 'file' : 'files'} · ${this.formatBytes(storedBytes)}</p>
-              <div class="archive-resources" aria-label="Managed startup resources">
-                ${managedResources.map(entry => html`<div class="archive-resource">
-                  <code>${entry.path}</code><span>${this.formatBytes(entry.size)}${entry.executable ? ' · executable' : ''}</span>
+              ${renderArchiveList({
+                label: 'Managed startup resources',
+                entries: managedResources,
+                state: this.resourceList,
+                update: state => {
+                  this.archiveResourceDeleteArmed = undefined;
+                  this.resourceList = state;
+                },
+                formatBytes: size => this.formatBytes(size),
+                actions: entry => html`
                   <span class="archive-resource-actions">
                     <a class="secondary" href=${this.systemClient?.archiveResourceUrl(entry.path) ?? '#'}
                       aria-label=${`Download ${entry.path}`} download>Download</a>
@@ -12816,9 +12835,8 @@ export class SmithproxyApp extends LitElement {
                       ?disabled=${!canRemoveResource || removingPath === entry.path}
                       aria-label=${`Remove ${entry.path}`}
                       @click=${() => this.reviewResourceRemoval(entry.path)}>Remove</button>
-                  </span>
-                </div>`)}
-              </div>
+                  </span>`,
+              })}
               ${removingPath ? html`
                 <div class="archive-removal" role="group" aria-labelledby="archive-remove-question">
                   <span id="archive-remove-question">Remove <code>${removingPath}</code> from the saved startup archive?</span>
