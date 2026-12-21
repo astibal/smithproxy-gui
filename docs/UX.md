@@ -81,6 +81,25 @@ která se od vzniku spojení mohla změnit.
 Po zavření editoru zůstanou filtry zachované. Klávesnicí pokračuješ na původním
 odkazu. Pokud spojení mezitím ze vzorku zmizelo, fokus se vrátí na tabulku.
 
+## Network → Neighborhood
+
+Souhrn známých zařízení se načítá odděleně od tabulky. Pokud vidíš počet
+zařízení a hlášení **Could not load endpoint details**, GUI má k dispozici
+souhrn, ale nedokázalo zobrazit jednotlivé záznamy. Po návratu ze seznamu
+rozhraní zůstávají filtry sousedů zachované.
+
+## Logs → Management audit
+
+Když hledáš konflikt při změně pravidla, vyber v **Authentication** způsob
+přihlášení, v **Outcome** konflikt a do hledání zadej cestu k nastavení,
+například `policy.[2].action`. Všechny tři podmínky platí současně pro celou
+načtenou historii. Po změně filtru se zobrazí první stránka výsledků.
+
+Starší záznamy otevřeš přes **Older**. Pokud nic neodpovídá, **Clear filters**
+zruší všechny tři podmínky a vrátí kurzor do hledání. Při chybě načítání
+zkontroluj čas poslední úspěšné aktualizace, než vyvodíš závěr o posledních
+změnách.
+
 ## Drawer chain
 
 První editor se vysune zprava přes přibližně 75–80 % pracovní plochy. Seznam
