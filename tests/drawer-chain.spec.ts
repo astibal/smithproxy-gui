@@ -5880,6 +5880,29 @@ test('keeps unsupported named-key edits read-only without blocking real object f
   await expect(editor).toContainText('This Smithproxy version cannot rename an existing object safely');
 });
 
+test('starts new profiles in the selected category and keeps the type editable', async ({page}) => {
+  await mockSystemApi(page, {
+    smithproxy: 'ready', validationReady: true, commitReady: true, namedStructuralDraftsReady: true,
+  }, true);
+  await page.goto('/');
+  await selectObjectCategory(page, 'Profiles and routing');
+  const categories = page.getByRole('group', {name: 'Profile categories'});
+  const create = page.getByRole('button', {name: 'New profile'});
+  const editor = page.getByRole('dialog', {name: 'Create profile'});
+  for (const [label, type] of [
+    ['TLS', 'tls'], ['Content', 'content'], ['Detection', 'detection'], ['Routing', 'routing'],
+    ['SSH', 'ssh'], ['DNS ALG', 'dns'], ['Script', 'script'],
+  ] as const) {
+    await categories.getByRole('button', {name: label, exact: true}).click();
+    await create.click();
+    const select = editor.getByLabel('Profile type');
+    await expect(select).toHaveValue(type);
+    await expect(select).toBeEnabled();
+    await editor.getByRole('button', {name: 'Cancel'}).click();
+    await expect(create).toBeFocused();
+  }
+});
+
 test('does not offer a first script profile when its config collection is absent', async ({page}) => {
   await mockSystemApi(page, {
     smithproxy: 'ready', validationReady: true, commitReady: true,
@@ -5888,6 +5911,10 @@ test('does not offer a first script profile when its config collection is absent
   await page.goto('/');
   await page.getByRole('button', {name: 'Objects', exact: true}).click();
   await selectObjectCategory(page, 'Profiles and routing');
+  const categories = page.getByRole('group', {name: 'Profile categories'});
+  await categories.getByRole('button', {name: 'Script', exact: true}).click();
+  await expect(page.getByRole('button', {name: 'New profile'})).toBeDisabled();
+  await categories.getByRole('button', {name: 'All profiles'}).click();
   await page.getByRole('button', {name: 'New profile'}).click();
 
   const editor = page.getByRole('dialog', {name: 'Create profile'});
@@ -5904,6 +5931,10 @@ test('offers profile editors only for exactly advertised structural collections'
   await page.goto('/');
   await page.getByRole('button', {name: 'Objects', exact: true}).click();
   await selectObjectCategory(page, 'Profiles and routing');
+  const categories = page.getByRole('group', {name: 'Profile categories'});
+  await categories.getByRole('button', {name: 'TLS', exact: true}).click();
+  await expect(page.getByRole('button', {name: 'New profile'})).toBeDisabled();
+  await categories.getByRole('button', {name: 'All profiles'}).click();
   await page.getByRole('button', {name: 'New profile'}).click();
 
   const editor = page.getByRole('dialog', {name: 'Create profile'});

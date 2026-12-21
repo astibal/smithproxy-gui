@@ -292,9 +292,6 @@ const supportedProfileCreateTypes = new Set<ProfileCreateType>(
   Object.keys(profileCreateCollections) as ProfileCreateType[],
 );
 
-const visibleProfileCreateTypes = new Set<ProfileCreateType>(
-  supportedProfileCreateTypes,
-);
 const visiblePolicyProfileAssignments = policyProfileAssignments;
 
 const initialRuntimeMetrics: RuntimeMetricsSnapshot = {
@@ -3872,7 +3869,7 @@ export class SmithproxyApp extends LitElement {
 
   private profileCreateTypeAvailable(type: ProfileCreateType): boolean {
     const collection = profileCreateCollections[type];
-    return visibleProfileCreateTypes.has(type) && this.collectionPresent(collection) &&
+    return supportedProfileCreateTypes.has(type) && this.collectionPresent(collection) &&
       this.collectionTransactionsAvailable(collection);
   }
 
@@ -3984,9 +3981,8 @@ export class SmithproxyApp extends LitElement {
     this.openObjectDrawer({kind: createKind, id: localId, title: String(fields['name'])}, origin);
   }
 
-  private openNewProfile(origin?: HTMLElement): void {
-    const type = this.availableProfileCreateTypes()[0];
-    if (!type) return;
+  private openNewProfile(type: ProfileCreateType | undefined, origin: HTMLElement): void {
+    if (!type || !this.profileCreateTypeAvailable(type)) return;
     const localId = `create-profile-${crypto.randomUUID()}`;
     this.profileCreateTypes.set(localId, type);
     this.openObjectDrawer({kind: 'profile-create', id: localId, title: 'New profile'}, origin);
@@ -4002,7 +3998,7 @@ export class SmithproxyApp extends LitElement {
     const type = this.profileType(profile);
     const prefix = this.profileOriginPrefixes().get(profile.id);
     if (!this.workspaceDraft || !type || !this.collectionTransactionsAvailable(profileCreateCollections[type]) ||
-        !visibleProfileCreateTypes.has(type) || !prefix) {
+        !supportedProfileCreateTypes.has(type) || !prefix) {
       return 'Profile duplication is unavailable with the connected Smithproxy version.';
     }
     const collection = profileCreateCollections[type];
@@ -10617,6 +10613,21 @@ export class SmithproxyApp extends LitElement {
       </div>`;
   }
 
+  private renderNewProfileButton() {
+    const category = this.profileObjectFilter;
+    const type = category === 'all' ? this.availableProfileCreateTypes()[0] : category;
+    const available = type && this.profileCreateTypeAvailable(type);
+    let title = 'Create a new profile';
+    if (!available) {
+      title = category === 'all'
+        ? 'No supported profile type is present in the running configuration.'
+        : `Creating ${profileCreateLabels[category]} profiles is unavailable in this configuration.`;
+    }
+    return html`<button class="primary object-create-button" type="button" aria-label="New profile"
+      title=${title} ?disabled=${!available}
+      @click=${(event: MouseEvent) => this.openNewProfile(type, event.currentTarget as HTMLElement)}>+</button>`;
+  }
+
   private renderObjects() {
     const overlayCounts = this.overlayCounts();
     const profilePrefixes = this.profileOriginPrefixes();
@@ -10920,14 +10931,7 @@ export class SmithproxyApp extends LitElement {
                   : 'Create a new protocol object'}
               ?disabled=${!this.primitiveTransactionsAvailable() || !this.collectionPresent('proto_objects')}
               @click=${(event: MouseEvent) => this.openNewProtocol(event.currentTarget as HTMLElement)}>+</button>
-          ` : this.objectKindFilter === 'profile' ? html`
-            <button class="primary object-create-button" type="button" aria-label="New profile"
-              title=${this.availableProfileCreateTypes().length === 0
-                  ? 'No supported profile type is present in the running configuration.'
-                  : 'Create a new profile'}
-              ?disabled=${this.availableProfileCreateTypes().length === 0}
-              @click=${(event: MouseEvent) => this.openNewProfile(event.currentTarget as HTMLElement)}>+</button>
-          ` : nothing}
+          ` : this.objectKindFilter === 'profile' ? this.renderNewProfileButton() : nothing}
           <label class="list-filter"><span>Search:</span>
             <input type="search" aria-label="Filter object list" .value=${this.objectListQuery}
               @input=${(event: Event) => {
