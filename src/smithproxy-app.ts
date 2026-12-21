@@ -2176,8 +2176,20 @@ export class SmithproxyApp extends LitElement {
         ? `GUI startup settings were published, but the authoritative configuration could not be reloaded: ${detail}`
         : detail;
     } finally {
-      if (accessEpoch === this.configurationAccessEpoch) this.guiConfigurationBusy = false;
+      if (accessEpoch === this.configurationAccessEpoch) {
+        this.guiConfigurationBusy = false;
+        if (this.guiConfigurationError) await this.revealGuiPublicationError(accessEpoch);
+      }
     }
+  }
+
+  private async revealGuiPublicationError(accessEpoch: number): Promise<void> {
+    await this.updateComplete;
+    if (!this.configurationAccessIsCurrent(accessEpoch)) return;
+
+    // A conflict can resize the comparison above the message on short screens.
+    const error = this.renderRoot.querySelector('[data-system-section="gui-service"] > [role="alert"]');
+    error?.scrollIntoView({block: 'nearest'});
   }
 
   private get archiveBusy(): boolean {

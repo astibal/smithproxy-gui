@@ -10250,6 +10250,7 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
 
 for (const requestedPort of ['20000', '19083']) {
   test(`reloads authoritative GUI configuration after a concurrent publication conflict (port ${requestedPort})`, async ({page}) => {
+    await page.setViewportSize({width: 390, height: 640});
     const initialRevision = `sha256:${'2'.repeat(64)}`;
     const currentRevision = `sha256:${'3'.repeat(64)}`;
     const initialArchiveHash = `sha256:${'a'.repeat(64)}`;
@@ -10325,6 +10326,7 @@ for (const requestedPort of ['20000', '19083']) {
       'GUI startup configuration changed concurrently. Current state was reloaded',
     );
     await expect(gui.getByLabel('Backend port')).toHaveValue(requestedPort);
+    await expect(gui.getByRole('alert')).toBeInViewport({ratio: 0.99, timeout: 2000});
     const matchesSaved = requestedPort === '19083';
     const publish = gui.getByRole('button', {name: 'Publish GUI startup settings'});
     if (matchesSaved) {
