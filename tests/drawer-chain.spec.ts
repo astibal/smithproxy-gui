@@ -7023,6 +7023,7 @@ test('opens every operational health subsystem from an actionable health matrix'
     ['Management connection', () => page.getByRole('heading', {name: 'Management connectivity'})],
     ['Traffic metrics', () => page.getByRole('region', {name: 'Runtime history'})],
     ['Session activity', () => page.getByRole('region', {name: 'Session activity'})],
+    ['Observed connections', () => page.getByRole('region', {name: 'Session activity'})],
     ['TLS cache', () => page.getByRole('region', {name: 'TLS interception cache'})],
     ['Neighborhood', () => page.getByRole('region', {name: 'Neighborhood activity'})],
     ['Interfaces', () => page.getByRole('region', {name: 'Network interfaces'})],
@@ -7744,6 +7745,31 @@ test('narrows observed connections from a transport summary without losing local
     await expect(transport).toHaveValue('');
     await expect(table.locator('tbody tr')).toHaveCount(2);
   }
+});
+
+test('reports an isolated connection list outage in health and clears it on recovery', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  let unavailable = true;
+  await page.route('**/api/v1/sessions', route => unavailable ? route.fulfill({status: 503}) : route.fallback());
+  await page.goto('/');
+  const health = page.getByRole('region', {name: 'Operational health matrix'});
+  const connection = health.getByRole('row').filter({hasText: 'Observed connections'});
+  await expect(connection).toContainText('Unavailable');
+  await expect(health.getByRole('row').filter({hasText: 'Session activity'})).toContainText('Ready');
+  await connection.getByRole('button').click();
+  await expect(page.getByRole('table', {name: 'Session traffic by transport'})).toBeVisible();
+  await expect(page.getByRole('table', {name: 'Observed proxy sessions'})).toHaveCount(0);
+
+  await page.getByRole('button', {name: 'Monitoring', exact: true}).click();
+  const diagnostics = page.getByRole('group', {name: 'Data collection diagnostics'});
+  await expect(diagnostics).toContainText('5/6 current');
+  await expect(diagnostics.locator('tbody tr').first()).toContainText('Observed connections');
+  await expect(diagnostics.getByRole('row').filter({hasText: 'Observed connections'})).toContainText('Unavailable');
+  unavailable = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(diagnostics).toContainText('6/6 current');
+  await page.getByRole('button', {name: 'Dashboard', exact: true}).click();
+  await expect(health).toHaveCount(0);
 });
 
 test('labels stale transport rates independently of observed connections', async ({page}) => {
@@ -8721,11 +8747,11 @@ test('loads independent monitoring surfaces concurrently', async ({page}) => {
 
   await page.getByRole('button', {name: 'Monitoring', exact: true}).click();
   const collectionDiagnostics = page.getByRole('group', {name: 'Data collection diagnostics'});
-  await expect(collectionDiagnostics).toContainText('5/5 current');
+  await expect(collectionDiagnostics).toContainText('6/6 current');
   const collectorHealth = page.getByRole('table', {name: 'Data freshness'});
   await expect(collectorHealth).not.toBeVisible();
   await collectionDiagnostics.locator('summary').click();
-  await expect(collectorHealth.getByRole('row')).toHaveCount(6);
+  await expect(collectorHealth.getByRole('row')).toHaveCount(7);
   await expect(collectorHealth.getByRole('row').filter({hasText: 'Runtime metrics'}))
     .toContainText('Ready');
   await expect(collectorHealth.getByRole('row').filter({hasText: 'Runtime metrics'}))
@@ -8812,6 +8838,7 @@ test('opens each delayed data source from mobile collection diagnostics', async 
   const destinations = [
     ['Runtime metrics', 'Runtime metrics summary'],
     ['Session activity', 'Session activity'],
+    ['Observed connections', 'Session activity'],
     ['TLS cache', 'TLS interception cache'],
     ['Network neighbors', 'Neighborhood activity'],
     ['Network interfaces', 'Network interfaces'],
@@ -8864,10 +8891,10 @@ test('marks delayed aggregate collectors and retained values as stale', async ({
   await expect(sessionActivity.locator('.metrics-message')).toHaveCount(2);
   await page.getByRole('button', {name: 'Monitoring', exact: true}).click();
   const collectionDiagnostics = page.getByRole('group', {name: 'Data collection diagnostics'});
-  await expect(collectionDiagnostics).toContainText('0/5 current');
+  await expect(collectionDiagnostics).toContainText('0/6 current');
   const collectorHealth = page.getByRole('table', {name: 'Data freshness'});
   await expect(collectorHealth).toBeVisible();
-  await expect(collectorHealth.getByRole('row').filter({hasText: 'Stale'})).toHaveCount(5);
+  await expect(collectorHealth.getByRole('row').filter({hasText: 'Stale'})).toHaveCount(6);
   await expect(collectorHealth.getByRole('row').filter({hasText: 'Runtime metrics'}))
     .toContainText('Current listener metrics');
 });

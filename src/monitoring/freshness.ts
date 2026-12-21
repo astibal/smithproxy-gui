@@ -1,3 +1,12 @@
+// Expected sample cadence for both the health tables and their detail views.
+export const sampleIntervalMs = {
+  traffic: 5_000,
+  sessions: 10_000,
+  tls: 5_000,
+  neighborhood: 30_000,
+  interfaces: 30_000,
+} as const;
+
 export type FreshnessState = 'fresh' | 'aging' | 'stale' | 'never';
 
 export interface Freshness {

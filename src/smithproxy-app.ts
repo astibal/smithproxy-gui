@@ -82,7 +82,7 @@ import {isConfigGroupName} from './config/config-name';
 import {describeFqdn, parseFqdn} from './config/fqdn';
 import {referenceNameSummary} from './config/reference-summary';
 import type {GatewayDiagnosticState} from './diagnostics/report';
-import {classifyFreshness, freshnessLabel, type FreshnessState} from './monitoring/freshness';
+import {classifyFreshness, freshnessLabel, sampleIntervalMs, type FreshnessState} from './monitoring/freshness';
 import {probeIncidents} from './monitoring/incidents';
 import {drawerRouteSearch, parseDrawerRoute} from './state/drawer-route';
 import {DrawerStore, MAXIMUM_DRAWER_DEPTH, type DrawerEntry} from './state/drawer-store';
@@ -11442,7 +11442,7 @@ export class SmithproxyApp extends LitElement {
     if (!sample.snapshotValid) return 'Invalid interface snapshot';
     if (sample.synchronizationErrors > 0) return 'Interface synchronization errors';
 
-    const presentation = this.collectorPresentation(sample.state, sample.lastSuccessAtUnixMs, 30_000);
+    const presentation = this.collectorPresentation(sample.state, sample.lastSuccessAtUnixMs, sampleIntervalMs.interfaces);
     if (!presentation.reportedReady) return 'Topology unavailable';
     if (!presentation.current) return 'Interface data delayed';
 
@@ -11472,7 +11472,7 @@ export class SmithproxyApp extends LitElement {
   private renderNetwork() {
     const metrics = this.runtimeMetrics;
     const presentation = this.collectorPresentation(
-      metrics.state, metrics.lastSuccessAtUnixMs, 5_000,
+      metrics.state, metrics.lastSuccessAtUnixMs, sampleIntervalMs.traffic,
     );
     if (this.networkView === 'neighborhood') {
       return html`<div class="content dashboard" tabindex="0">${this.renderNeighborSummary()}</div>`;
@@ -11518,7 +11518,7 @@ export class SmithproxyApp extends LitElement {
       return this.renderMissingSample('Neighborhood activity', neighbors.state);
     }
     const presentation = this.collectorPresentation(
-      neighbors.state, neighbors.lastSuccessAtUnixMs, 30_000,
+      neighbors.state, neighbors.lastSuccessAtUnixMs, sampleIntervalMs.neighborhood,
     );
     const traffic = this.formatBytes(neighbors.bytesUp + neighbors.bytesDown);
     return html`
@@ -11554,7 +11554,7 @@ export class SmithproxyApp extends LitElement {
       operation => operation.collection === 'settings.interfaces'));
     const interfaces = this.interfaces;
     const presentation = this.collectorPresentation(
-      interfaces.state, interfaces.lastSuccessAtUnixMs, 30_000,
+      interfaces.state, interfaces.lastSuccessAtUnixMs, sampleIntervalMs.interfaces,
     );
     const inventoryValid = interfaces.snapshotValid && interfaces.rolesValid;
     const synchronizationClean = interfaces.synchronizationErrors === 0;
@@ -11724,27 +11724,31 @@ export class SmithproxyApp extends LitElement {
       ...(this.metricsAvailable ? [{
         name: 'Traffic metrics', source: 'Runtime metrics', detail: this.runtimeMetrics.detail,
         state: this.runtimeMetrics.state, checked: this.runtimeMetrics.checkedAtUnixMs,
-        lastSuccess: this.runtimeMetrics.lastSuccessAtUnixMs, intervalMs: 5_000, target: 'traffic',
+        lastSuccess: this.runtimeMetrics.lastSuccessAtUnixMs, intervalMs: sampleIntervalMs.traffic, target: 'traffic',
       }] : []),
       ...(this.sessionActivityAvailable ? [{
         name: 'Session activity', source: 'Session activity', detail: this.sessionActivity.detail,
         state: this.sessionActivity.state, checked: this.sessionActivity.checkedAtUnixMs,
-        lastSuccess: this.sessionActivity.lastSuccessAtUnixMs, intervalMs: 10_000, target: 'sessions',
+        lastSuccess: this.sessionActivity.lastSuccessAtUnixMs, intervalMs: sampleIntervalMs.sessions, target: 'sessions',
+      }, {
+        name: 'Observed connections', source: 'Observed connections', detail: this.liveSessions.detail,
+        state: this.liveSessions.state, checked: this.liveSessions.checkedAtUnixMs,
+        lastSuccess: this.liveSessions.lastSuccessAtUnixMs, intervalMs: sampleIntervalMs.sessions, target: 'sessions',
       }] : []),
       ...(this.tlsMonitoringAvailable ? [{
         name: 'TLS cache', source: 'TLS cache', detail: this.tlsCache.detail,
         state: this.tlsCache.state, checked: this.tlsCache.checkedAtUnixMs,
-        lastSuccess: this.tlsCache.lastSuccessAtUnixMs, intervalMs: 5_000, target: 'tls',
+        lastSuccess: this.tlsCache.lastSuccessAtUnixMs, intervalMs: sampleIntervalMs.tls, target: 'tls',
       }] : []),
       ...(this.neighborMonitoringAvailable ? [{
         name: 'Neighborhood', source: 'Network neighbors', detail: this.neighbors.detail,
         state: this.neighbors.state, checked: this.neighbors.checkedAtUnixMs,
-        lastSuccess: this.neighbors.lastSuccessAtUnixMs, intervalMs: 30_000, target: 'neighborhood',
+        lastSuccess: this.neighbors.lastSuccessAtUnixMs, intervalMs: sampleIntervalMs.neighborhood, target: 'neighborhood',
       }] : []),
       ...(this.interfaceMonitoringAvailable ? [{
         name: 'Interfaces', source: 'Network interfaces', detail: this.interfaces.detail,
         state: this.interfaces.state, checked: this.interfaces.checkedAtUnixMs,
-        lastSuccess: this.interfaces.lastSuccessAtUnixMs, intervalMs: 30_000, target: 'interfaces',
+        lastSuccess: this.interfaces.lastSuccessAtUnixMs, intervalMs: sampleIntervalMs.interfaces, target: 'interfaces',
       }] : []),
     ];
   }
@@ -12040,7 +12044,7 @@ export class SmithproxyApp extends LitElement {
       return this.renderMissingSample('Runtime traffic', metrics.state, 'Runtime metrics summary');
     }
     const presentation = this.collectorPresentation(
-      metrics.state, metrics.lastSuccessAtUnixMs, 5_000,
+      metrics.state, metrics.lastSuccessAtUnixMs, sampleIntervalMs.traffic,
     );
     const listenersWithWorkers = metrics.listeners.filter(listener => listener.workers > 0).length;
     const metric = (
@@ -12106,7 +12110,7 @@ export class SmithproxyApp extends LitElement {
       return this.renderMissingSample('TLS interception cache', cache.state);
     }
     const presentation = this.collectorPresentation(
-      cache.state, cache.lastSuccessAtUnixMs, 5_000,
+      cache.state, cache.lastSuccessAtUnixMs, sampleIntervalMs.tls,
     );
     return html`
       <section class="runtime-summary" aria-label="TLS interception cache">
@@ -12202,6 +12206,7 @@ export class SmithproxyApp extends LitElement {
       };
     });
     if (collectors.length === 0) return nothing;
+    collectors.sort((a, b) => Number(a.current) - Number(b.current));
     const currentCount = collectors.filter(item => item.current).length;
     return html`
       <details class="monitor-panel diagnostic-section" aria-label="Data collection diagnostics"
@@ -12219,7 +12224,7 @@ export class SmithproxyApp extends LitElement {
               <th>Refresh interval</th><th>Last success</th><th>Last report</th>
             </tr></thead>
             <tbody>
-              ${collectors.map(item => {
+              ${repeat(collectors, item => item.source, item => {
                 return html`<tr>
                   <td><button class="health-link" type="button"
                     aria-label=${`Open ${item.source} details`}
@@ -12355,7 +12360,7 @@ export class SmithproxyApp extends LitElement {
     }
     const activity = this.sessionActivity;
     const presentation = this.collectorPresentation(
-      activity.state, activity.lastSuccessAtUnixMs, 10_000,
+      activity.state, activity.lastSuccessAtUnixMs, sampleIntervalMs.sessions,
     );
     // The activity summary and connection list are sampled independently.
     // Keep a selected transport available even after its last connection closes.
@@ -12458,7 +12463,7 @@ export class SmithproxyApp extends LitElement {
     }
     if (typeof this.sessionView === 'string') return html`<p role="status">Loading connections…</p>`;
 
-    const presentation = this.collectorPresentation(live.state, live.lastSuccessAtUnixMs, 10_000);
+    const presentation = this.collectorPresentation(live.state, live.lastSuccessAtUnixMs, sampleIntervalMs.sessions);
     return this.sessionView.renderConnections({
       live, transports, presentation,
       sampleLabel: this.sessionSampleLabel(presentation, live.lastSuccessAtUnixMs),
