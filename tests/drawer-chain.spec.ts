@@ -193,6 +193,7 @@ type MockState = {
   signatureStructuralDraftsReady?: boolean;
   structuralCollections?: string[];
   secondPolicy?: boolean;
+  secondPolicyName?: string;
   emptyPolicies?: boolean;
   unusedPrimitives?: boolean;
   unusedProfile?: boolean;
@@ -902,7 +903,7 @@ async function mockSystemApi(
         ssh_profile: 'default-ssh', detection_profile: 'detect', content_profile: 'capture', auth_profile: 'legacy-auth',
         dns_profile: 'resolver', script_profile: 'audit', ingress_role: 'Office', egress_role: 'Outside',
       }, ...(state.secondPolicy ? [{
-        id: 'policy-1', name: 'Policy 2', enabled: true, protocol: 'tcp', sources: ['office'],
+        id: 'policy-1', name: state.secondPolicyName ?? 'Policy 2', enabled: true, protocol: 'tcp', sources: ['office'],
         source_ports: [], destinations: ['internet'], destination_ports: [], features: [],
         action: 'reject', nat: '', routing: '', tls_profile: '', ssh_profile: '',
         detection_profile: '', content_profile: '', auth_profile: '', dns_profile: '', script_profile: '',
@@ -7742,6 +7743,42 @@ test('keeps session totals available if the connection table fails to load', asy
   await expect(activity.getByRole('alert')).toContainText('Could not load connections');
   await expect(activity.getByRole('table', {name: 'Session traffic by transport'})).toContainText('tls');
   await expect(activity.getByRole('button', {name: /Filter connections by/})).toHaveCount(0);
+});
+
+test('avoids linking an inspected connection to an ambiguous policy name', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready', secondPolicy: true, secondPolicyName: 'Policy 1'}, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Monitoring', exact: true}).click();
+  await page.getByRole('button', {name: 'Sessions', exact: true}).click();
+  const table = page.getByRole('table', {name: 'Observed proxy sessions'});
+  await table.getByRole('button', {name: /^Inspect session 192/}).click();
+  await expect(table.getByRole('group', {name: 'Session details'})).toBeVisible();
+  await expect(table.getByRole('button', {name: /^Open current policy/})).toHaveCount(0);
+});
+
+test('opens the current policy from an inspected connection and keeps its filters', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Monitoring', exact: true}).click();
+  await page.getByRole('button', {name: 'Sessions', exact: true}).click();
+  const table = page.getByRole('table', {name: 'Observed proxy sessions'});
+  const open = table.getByRole('button', {name: 'Open current policy Policy 1'});
+  await table.getByRole('button', {name: /^Inspect session 192/}).click();
+  await expect(open).toBeVisible();
+  const filter = page.getByRole('combobox', {name: 'Filter sessions by exact policy'});
+  await filter.selectOption('Policy 1');
+  await page.setViewportSize({width: 390, height: 740});
+  await open.click();
+  const editor = page.getByRole('dialog', {name: 'Edit Policy 1'});
+  await expect(editor).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(editor).toHaveCount(0);
+  await expect(filter).toHaveValue('Policy 1');
+  await expect(open).toBeFocused();
+  await filter.selectOption('');
+  await table.getByRole('button', {name: /^Inspect session .*2001/}).click();
+  await expect(table.getByRole('group', {name: 'Session details'})).toBeVisible();
+  await expect(table.getByRole('button', {name: /^Open current policy/})).toHaveCount(0);
 });
 
 test('filters observed sessions by exact policy across changing samples', async ({page}) => {

@@ -1,6 +1,7 @@
 import {renderClearFilters} from './list-filters';
 import {html, nothing, type TemplateResult} from 'lit';
 import {repeat} from 'lit/directives/repeat.js';
+import type {PolicySummary} from '../api/models';
 import type {LiveSessionSnapshot} from '../api/system-client';
 import {sessionInsight} from './session-insight';
 
@@ -27,6 +28,8 @@ interface ConnectionView {
   onPolicy(value: string): void;
   onState(value: SessionStateFilter): void;
   onSort(value?: SessionSort): void;
+  configuredPolicies: readonly PolicySummary[];
+  openPolicy(policy: PolicySummary, origin: HTMLElement): void;
   onInspect(id: string): void;
   durationLabel(ms: number): string;
   timeLabel(ms: number | null): string;
@@ -81,6 +84,17 @@ function renderSessionSort(view: ConnectionView, metric: SessionMetric, label: s
       ${label} <span aria-hidden="true">${direction ? icon : '↕'}</span>
     </button>
   </th>`;
+}
+
+function currentPolicyLink(view: ConnectionView, name: string) {
+  // Samples carry a name, not a stable configuration ID. Never guess between duplicates.
+  const matches = view.configuredPolicies.filter(policy => policy.name === name);
+  const [policy] = matches;
+  if (!policy || matches.length !== 1) return nothing;
+  return html`<button class="transport-link" type="button" aria-label=${`Open current policy ${name}`}
+    @click=${(event: MouseEvent) => view.openPolicy(policy, event.currentTarget as HTMLElement)}>
+    Open current policy
+  </button>`;
 }
 
 export function renderConnections(view: ConnectionView) {
@@ -229,6 +243,7 @@ export function renderConnections(view: ConnectionView) {
                   <div><dt>LORED classifications</dt><dd>${entry.loredClassifications.join(' · ') || 'Not reported'}</dd></div>
                   <div><dt>LORED status</dt><dd>${entry.loredStatus || 'Not reported'}</dd></div>
                 </dl>
+                ${currentPolicyLink(view, entry.policy)}
               </td>
             </tr>` : nothing}`;
           })}

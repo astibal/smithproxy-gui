@@ -12533,6 +12533,8 @@ export class SmithproxyApp extends LitElement {
       onPolicy: value => { this.sessionPolicy = value; },
       onState: value => { this.sessionStateFilter = value; },
       onSort: value => { this.sessionSort = value; },
+      configuredPolicies: this.configReadAvailable ? this.snapshot?.policies ?? [] : [],
+      openPolicy: (policy, origin) => this.openPolicy(policy, origin),
       onInspect: id => this.toggleSessionDetails(id),
       durationLabel: ms => this.durationLabel(ms),
       timeLabel: ms => this.timeLabel(ms),
