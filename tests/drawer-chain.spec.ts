@@ -7394,6 +7394,22 @@ test('keeps profile and signature filters in the content view on a narrow viewpo
   await profiles.getByRole('button', {name: 'TLS', exact: true}).click();
   await expect(page.getByRole('heading', {level: 1, name: 'TLS profiles'})).toBeVisible();
 
+  const create = page.getByRole('button', {name: 'New profile'});
+  const search = page.getByRole('searchbox', {name: 'Filter object list'});
+  const profile = page.getByRole('group', {name: 'TLS profiles'}).getByRole('button', {name: /inspect tls/i});
+  for (const width of [320, 390, 600]) {
+    await page.setViewportSize({width, height: 800});
+    await expect(profile).toBeInViewport({ratio: 0.9});
+    const addBox = (await create.boundingBox())!;
+    const inputBox = (await search.boundingBox())!;
+    expect(addBox.x + addBox.width).toBeLessThan(inputBox.x);
+    expect(Math.abs(addBox.y - inputBox.y)).toBeLessThan(5);
+    for (const button of await profiles.getByRole('button').all()) {
+      await expect(button).toBeInViewport({ratio: 1});
+    }
+  }
+  await page.setViewportSize({width: 390, height: 844});
+
   await categories.getByRole('button', {name: 'Signatures', exact: true}).click();
   const signatures = page.getByRole('group', {name: 'Security categories'});
   await expect(categories.getByRole('group', {name: 'Security categories'})).toHaveCount(0);

@@ -1088,6 +1088,15 @@ export const smithproxyAppStyles = css`
   }
 
   @media (max-width: 620px) {
+    /* The mobile header already names the active inventory. Keep all category
+       choices visible and place creation beside the local search field. */
+    .content:has(> .inventory-tabs) > .section-head {
+      position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+    }
+    .inventory-tabs { gap: 5px; margin-bottom: 8px; }
+    .inventory-tabs button { padding: 6px 8px; }
+    .list-filters > .object-create-button + .list-filter { flex-basis: 185px; margin-left: 0; }
+
     .shell { grid-template: 52px minmax(0, 1fr) auto / minmax(0, 1fr); }
     /* Keep primary actions in place while the active category row scrolls independently. */
     .shell:has(nav button[aria-current='page'][aria-expanded='true']) {
