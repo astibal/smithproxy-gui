@@ -2928,10 +2928,19 @@ test('shows and reopens structural creates from primary policy and object lists'
     .getByRole('button').filter({hasText: 'pending-address'}).click();
   editor = page.getByRole('dialog', {name: 'Create address object'});
   await expect(editor.getByLabel('Address', {exact: true})).toHaveValue('203.0.113.0/24');
+  await expect(editor.getByRole('heading', {name: 'Used in draft'})).toBeVisible();
+  const routingLink = editor.getByRole('button', {name: /pending-routing Routing/});
+  await expect(editor.getByRole('button', {name: /pending-policy Policy/})).toBeVisible();
+  await routingLink.click();
+  const routing = page.getByRole('dialog', {name: 'Create profile'});
+  await expect(routing.getByLabel('Name')).toHaveValue('pending-routing');
+  await routing.getByRole('button', {name: 'Cancel'}).click();
+  await expect(routingLink).toBeFocused();
   await editor.getByRole('button', {name: 'Cancel'}).click();
   await page.getByRole('group', {name: 'Profiles and routing'})
     .getByRole('button').filter({hasText: 'pending-routing'}).click();
   editor = page.getByRole('dialog', {name: 'Create profile'});
+  await expect(editor.getByRole('button', {name: /pending-policy Policy/})).toBeVisible();
   await expect(editor.getByLabel('Name')).toHaveValue('pending-routing');
 });
 

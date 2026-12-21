@@ -10687,10 +10687,7 @@ export class SmithproxyApp extends LitElement {
     const renderUses = (liveCount: number | null, pendingCount: number) => html`
       <span><span class="uses-label">Uses: </span>${liveCount ?? `${pendingCount} draft`}${liveCount !== null && pendingCount
         ? html`<small class="draft-uses">${pendingCount} draft</small>` : nothing}</span>`;
-    const pendingUsage = (operation: DraftCreateOperation) => {
-      const name = fieldText(operation, 'name');
-      return name ? draftReferences(this.workspaceDraft, name, operation.collection, operation.localId).length : 0;
-    };
+    const pendingUsage = (operation: DraftCreateOperation) => this.pendingObjectReferences(operation).length;
     // Count only creations that clearing search and usage can reveal.
     // Child rules and other categories are outside the current inventory.
     const scopedAddresses = kindMatches('address') ? pendingAddresses : [];
@@ -13574,9 +13571,7 @@ export class SmithproxyApp extends LitElement {
           autocomplete="off" .readOnly=${readOnly} />
         ${this.renderAddressInsight(insightId, type, value, entry)}
       </div>
-      <div class="impact">
-        The new object remains in the workspace draft until you commit the draft.
-      </div>
+      ${this.renderPendingObjectUsage(operation)}
       ${prefill ? html`<div class="scope-note">
         Prefilled from ${prefill.sourceName}. Persistent and pending values are copied; temporary augment overlays are not.
       </div>` : nothing}
@@ -13602,9 +13597,7 @@ export class SmithproxyApp extends LitElement {
         <input id="port-create-end-${entry.id}" type="number" min="0" max="65535" step="1"
           .value=${String(end)} required .readOnly=${readOnly} />
       </div>
-      <div class="impact">
-        The port range remains in the workspace draft until you commit the draft.
-      </div>
+      ${this.renderPendingObjectUsage(operation)}
       ${prefill ? html`<div class="scope-note">
         Prefilled from ${prefill.sourceName}. Persistent and pending values are copied; temporary augment overlays are not.
       </div>` : nothing}
@@ -13626,9 +13619,7 @@ export class SmithproxyApp extends LitElement {
         <input id="protocol-create-number-${entry.id}" type="number" min="1" max="255" step="1"
           .value=${String(number)} required .readOnly=${readOnly} />
       </div>
-      <div class="impact">
-        The protocol object remains in the workspace draft until you commit the draft.
-      </div>
+      ${this.renderPendingObjectUsage(operation)}
       ${prefill ? html`<div class="scope-note">
         Prefilled from ${prefill.sourceName}. Choose a unique protocol number before saving; temporary augment overlays are not copied.
       </div>` : nothing}
@@ -13955,12 +13946,7 @@ export class SmithproxyApp extends LitElement {
         ${prefill.omitted ? html` ${prefill.omitted} ${prefill.omitted.includes(' and ') ||
           /(?:entries|mappings|rules)$/u.test(prefill.omitted) ? 'are' : 'is'} not copied.` : nothing}
       </div>` : nothing}
-      <div class="impact">
-        The complete profile remains in the workspace draft until you commit the draft.
-      </div>
-      ${type === 'authentication' ? html`<div class="privacy-note section">
-        Save the profile first, then review or edit its complete identity mappings in the nested editor.
-      </div>` : nothing}
+      ${this.renderPendingObjectUsage(operation)}
     `;
   }
 
@@ -15915,14 +15901,31 @@ export class SmithproxyApp extends LitElement {
       @click=${(event: MouseEvent) => open(event.currentTarget as HTMLElement)}>${content}</button></li>`;
   }
 
-  private renderDraftUsage(change: ReturnType<typeof draftReferences>[number]) {
+  private pendingObjectReferences(operation: DraftCreateOperation) {
+    const name = operation.fields['name'];
+    if (typeof name !== 'string' || !name) return [];
+    return draftReferences(this.workspaceDraft, name, operation.collection, operation.localId);
+  }
+
+  private renderPendingObjectUsage(operation?: DraftCreateOperation) {
+    if (!operation) return nothing;
+    const references = this.pendingObjectReferences(operation);
+    if (!references.length) return html`<div class="scope-note">Pending create · No draft references</div>`;
+    return html`<div class="section">
+      <h3>Used in draft</h3>
+      <ul class="usage">${references.map(change => this.renderDraftUsage(change, true))}</ul>
+    </div>`;
+  }
+
+  private renderDraftUsage(change: ReturnType<typeof draftReferences>[number], draftOnly = false) {
     const label = draftDependencyLabel(change);
     if ('path' in change) {
       const target = this.draftTargetForPath(change.path);
       return this.renderUsageRow(label, 'Draft', target ? origin => this.openObjectDrawer(target, origin) : undefined);
     }
     if (change.op === 'create' && draftEditors[change.collection]) {
-      return this.renderUsageRow(label, 'Draft', origin => this.openDraftStructuralOperation(change.localId, origin));
+      const kind = draftOnly ? displayState(change.collection) : 'Draft';
+      return this.renderUsageRow(label, kind, origin => this.openDraftStructuralOperation(change.localId, origin));
     }
     return this.renderUsageRow(label, 'Draft');
   }
