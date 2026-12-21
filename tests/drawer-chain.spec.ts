@@ -1302,6 +1302,18 @@ test('reconnects the CLI after the broker closes a session', async ({page}) => {
   await expect(status).toHaveText('Connected');
 });
 
+test('offers recovery when the terminal module fails to load', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready', consoleReady: true}, true, false);
+  await page.routeWebSocket('**/api/v1/console', () => {});
+  await page.route('**/assets/xterm-*.js', route => route.abort(), {times: 1});
+  await page.goto('/');
+  const cli = page.getByRole('region', {name: 'Smithproxy CLI console'});
+  await cli.getByRole('button', {name: 'Expand console'}).click();
+  await expect(cli.getByText('Load failed')).toBeVisible();
+  await cli.getByRole('button', {name: 'Reconnect'}).click();
+  await expect(cli.getByText('Connected', {exact: true})).toBeVisible();
+});
+
 test('keeps search focus when the CLI terminal finishes loading late', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready', consoleReady: true}, true, false);
   await page.routeWebSocket('**/api/v1/console', () => {});
