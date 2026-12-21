@@ -20,7 +20,14 @@ export function renderInterfaceInventory(
   inventory: readonly InterfaceInventoryEntry[], filter: string, update: (filter: string) => void,
 ) {
   const query = filter.trim().toLowerCase();
-  const rows = query ? inventory.filter(item => matches(item, query)) : inventory;
+  // Only an explicit hex prefix searches the flags hidden in link details.
+  const searchFlags = /^0x[0-9a-f]+$/.test(query);
+  const rows = query ? inventory.filter(item => {
+    if (matches(item, query)) return true;
+    if (!searchFlags) return false;
+    return hexFlags(item.flags).startsWith(query) ||
+      item.addresses.some(address => hexFlags(address.flags).startsWith(query));
+  }) : inventory;
   return html`
     ${inventory.length > 1 || filter ? html`
       <div class="list-filters interface-filters">
@@ -45,7 +52,7 @@ export function renderInterfaceInventory(
             </span></td>
             <td><strong>${item.role || 'Unassigned'}</strong></td>
             <td>
-              <details>
+              <details ?open=${searchFlags}>
                 <summary aria-label=${`${item.name} link flags: ${interfaceFlagsLabel(item.flags)}`}>
                   ${interfaceFlagsLabel(item.flags)}
                 </summary>

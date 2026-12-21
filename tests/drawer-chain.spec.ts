@@ -13414,6 +13414,12 @@ test('filters observed interfaces without hiding configured role rules', async (
     await expect(live).toContainText('lan0');
     await expect(live).toContainText('wan0');
   }
+  await filter.fill('0X11043');
+  await expect(rows).toHaveCount(2);
+  await expect(live.getByText('Link flags 0x11043').first()).toBeVisible();
+  await filter.fill('0x0000');
+  await expect(rows).toHaveCount(1);
+  await expect(live.getByText('2001:db8::2 · 0x0000')).toBeVisible();
   for (const query of ['wan0', 'OUTSIDE', 'uplink', '2001:DB8::2/64']) {
     await filter.fill(query);
     await expect(rows).toHaveCount(1);
