@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import type {DraftCreateOperation, DraftPosition} from '../api/draft-client';
-import {draftOperationSummary, draftEntityNames} from './draft-review';
+import {draftOperationSummary, draftEntityNames, matchFrequency} from './draft-review';
 
 const anchor: DraftCreateOperation = {
   op: 'create', clientId: 'anchor', localId: 'create-anchor', collection: 'policy',
@@ -54,5 +54,14 @@ describe('draft placement descriptions', () => {
       position: {kind: 'after', reference: 'client:anchor'},
     }, names);
     expect(move.after).toBe('After client:anchor');
+  });
+});
+
+describe('content match frequency', () => {
+  it.each([
+    [0, 'every match'], [1, 'every match'], [2, 'every 2nd match'], [3, 'every 3rd match'],
+    [11, 'every 11th match'], [12, 'every 12th match'], [13, 'every 13th match'], [21, 'every 21st match'],
+  ] as const)('formats interval %i', (value, label) => {
+    expect(matchFrequency(value)).toBe(label);
   });
 });

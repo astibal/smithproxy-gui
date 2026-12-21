@@ -143,7 +143,7 @@ import {systemTuningFields} from './app/tuning-fields';
 import {renderSidebarNavigation, type ExpandableNavigationItem} from './views/sidebar-navigation';
 import {
   actionTone, draftDependencyLabel, draftEntityNames, draftOperationSummary, draftValueSummary, renderDraftDependencies,
-  renderDraftOperation, renderDraftSections, renderDraftValue,
+  matchFrequency, renderDraftOperation, renderDraftSections, renderDraftValue,
 } from './views/draft-review';
 import {parsePlacement, placementValue, renderPlacementOptions} from './views/draft-placement';
 import {renderApplicationHeader, renderStatusBar} from './views/application-chrome';
@@ -14419,7 +14419,7 @@ export class SmithproxyApp extends LitElement {
                       ${rule.replacementConfigured
                         ? rule.replacementHasValue ? 'replacement configured' : 'empty replacement'
                         : 'no replacement'} · ${rule.fillLength ? 'length preserved' : 'length may change'} ·
-                      ${rule.replaceEachNth <= 1 ? 'every match' : `every ${rule.replaceEachNth}th match`}
+                      ${matchFrequency(rule.replaceEachNth)}
                       ${this.renderPendingBadge('content-rule', rule.id)}</span>
                     <span aria-hidden="true">→</span>
                   </button>`;
@@ -14437,7 +14437,7 @@ export class SmithproxyApp extends LitElement {
                   )}>
                   <span><strong>Pending rule</strong> · match configured · ${replacementLabel} ·
                     ${fillLength ? 'length preserved' : 'length may change'} ·
-                    ${replaceEach <= 1 ? 'every match' : `every ${replaceEach}th match`} ·
+                    ${matchFrequency(replaceEach)} ·
                     <small class="pending-badge">Pending create</small></span>
                   <span aria-hidden="true">→</span>
                 </button>`;

@@ -88,7 +88,9 @@ export function draftEntityNames(
   const collections = new Set(operations.map(item => item.collection));
   if (snapshot && collections.has('content_profiles.content_rules')) {
     for (const profile of snapshot.profiles) {
-      profile.content?.rules.forEach((rule, index) => {
+      if (!profile.content) continue;
+      names.set(`content_profiles:${profile.id}`, profile.name);
+      profile.content.rules.forEach((rule, index) => {
         names.set(`content_profiles.content_rules:${rule.id}`, `${profile.name} · Rule ${index + 1}`);
       });
     }
@@ -101,12 +103,21 @@ export function draftEntityNames(
   if (assets && operations.some(item => item.collection.includes('_signatures'))) {
     for (const signature of assets.signatures) {
       const collection = `${signature.kind}_signatures` as const;
-      if (deleted.has(collection)) names.set(`${collection}:${signature.id}`, signature.name);
+      names.set(`${collection}:${signature.id}`, signature.name);
       if (!collections.has(`${collection}.flow`)) continue;
       signature.flow.forEach((step, index) => {
         names.set(`${collection}.flow:${step.id}`, `${signature.name} · Step ${index + 1}`);
       });
     }
+  }
+
+  // A signature and its first step can be created in the same draft.
+  for (const item of operations) {
+    if (item.op !== 'create') continue;
+    const parent = item.collection === 'content_profiles' || item.collection.endsWith('_signatures');
+    if (!parent) continue;
+    const name = item.fields['name'];
+    if (typeof name === 'string' && name) names.set(`parent:${item.collection}:${item.clientId}`, name);
   }
 
   if (!collections.has('policy')) return names;
@@ -135,10 +146,38 @@ export function draftOperationSummary(operation: DraftStructuralOperation, entit
     return {before: hasOrdinal ? label : `${label} · Current position`, after: placement};
   }
 
+  if (operation.parentId && (operation.collection.endsWith('.flow') ||
+      operation.collection === 'content_profiles.content_rules')) {
+    const parent = operation.collection.split('.')[0];
+    const key = `${parent}:${operation.parentId}`;
+    const label = entityNames.get(`parent:${key}`) ?? entityNames.get(key) ?? operation.parentId;
+    const {side, type, replace_each_nth: interval} = operation.fields;
+    const parts = [label];
+    if (parent === 'content_profiles') {
+      if (typeof interval === 'number') parts.push(matchFrequency(interval));
+    } else {
+      if (side === 'r' || side === 'w') parts.push(side.toUpperCase());
+      if (type === 'regex' || type === 'simple') parts.push(type);
+    }
+    const anchor = reference ? describe(reference) : "";
+    const prefix = `${label} · `;
+    const sameParent = anchor.startsWith(prefix);
+    const position = sameParent ? `${displayState(kind)} ${anchor.slice(prefix.length)}` : placement;
+    return {before: null, after: [...parts, position].join(' · ')};
+  }
+
   const name = operation.fields['name'];
   const label = typeof name === 'string' && name ? name : operation.clientId;
   const detail = creationDetail(operation);
   return {before: null, after: [label, detail, placement].filter(Boolean).join(' · ')};
+}
+
+const ordinals = new Intl.PluralRules('en', {type: 'ordinal'});
+const suffixes: Partial<Record<Intl.LDMLPluralRule, string>> = {one: 'st', two: 'nd', few: 'rd'};
+
+export function matchFrequency(interval: number): string {
+  if (interval <= 1) return 'every match';
+  return `every ${interval}${suffixes[ordinals.select(interval)] ?? 'th'} match`;
 }
 
 function creationDetail({collection, fields}: DraftCreateOperation): string {

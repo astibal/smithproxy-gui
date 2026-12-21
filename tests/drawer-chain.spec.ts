@@ -5248,7 +5248,7 @@ test('reorders and deletes stable nested content rules', async ({page}) => {
 
   await ruleEditor.getByRole('button', {name: 'Cancel'}).click();
   const ruleRows = profileEditor.getByRole('group', {name: 'Content rules'}).locator('button.reference');
-  await expect(ruleRows.nth(0)).toContainText('every 3th match');
+  await expect(ruleRows.nth(0)).toContainText('every 3rd match');
   await expect(ruleRows.nth(1)).toContainText('empty replacement');
   await expect(ruleRows.nth(1)).toContainText('Pending move');
   await profileEditor.getByRole('button', {name: 'Cancel'}).click();
@@ -5335,13 +5335,14 @@ test('creates and completely reopens a nested content rule', async ({page}) => {
   await expect(ruleRows).toHaveCount(3);
   await expect(ruleRows.nth(0)).toContainText('empty replacement');
   await expect(ruleRows.nth(1)).toContainText('Pending rule');
-  await expect(ruleRows.nth(2)).toContainText('every 3th match');
+  await expect(ruleRows.nth(2)).toContainText('every 3rd match');
   await profileEditor.getByRole('button', {name: 'Cancel'}).click();
   await page.getByRole('button', {name: 'Review draft · 1'}).click();
   await expect(page.getByText('secret-match')).toHaveCount(0);
   await expect(page.getByText('secret-replacement')).toHaveCount(0);
   const createRow = page.getByRole('table', {name: 'Pending draft changes'})
     .getByRole('row').filter({hasText: 'content_profiles.content_rules · create'});
+  await expect(createRow).toContainText('capture · every 3rd match · Before Rule 2');
   await createRow.getByRole('button', {name: 'Edit'}).click();
 
   createEditor = page.getByRole('dialog', {name: 'Create content rule'});
@@ -5492,6 +5493,7 @@ test('creates and completely reopens a signature flow step', async ({page}) => {
   await expect(page.getByText('PRIVATE-FLOW')).toHaveCount(0);
   const createRow = page.getByRole('table', {name: 'Pending draft changes'})
     .getByRole('row').filter({hasText: 'starttls_signatures.flow · create'});
+  await expect(createRow).toContainText('smtp/starttls · W · simple · Before Step 2');
   await createRow.getByRole('button', {name: 'Edit'}).click();
 
   createEditor = page.getByRole('dialog', {name: 'Create signature flow step'});
@@ -5553,6 +5555,7 @@ test('creates and removes a signature with its first flow step atomically', asyn
   await expect(table).not.toContainText('PRIVATE-STARTTLS');
   const parentRow = table.getByRole('row').filter({hasText: 'starttls_signatures · create'});
   const flowRow = table.getByRole('row').filter({hasText: 'starttls_signatures.flow · create'});
+  await expect(flowRow).toContainText('imap-starttls · W · simple · Last');
   await parentRow.getByRole('button', {name: 'Edit'}).click();
   editor = page.getByRole('dialog', {name: 'Create signature'});
   await expect(editor.getByLabel('Name')).toHaveValue('imap-starttls');
