@@ -7,7 +7,7 @@ import {
   channelAction, channelId, forwardingChannels, sessionChannels, sshChannels, type SshChannel,
 } from './config/ssh-channels';
 import {profileToggles, type ProfileToggle} from './config/profile-toggles';
-import {LitElement, html, nothing, type PropertyValues, type TemplateResult} from 'lit';
+import {LitElement, html, nothing, unsafeCSS, type PropertyValues, type TemplateResult} from 'lit';
 import {customElement, property, state} from 'lit/decorators.js';
 import {keyed} from 'lit/directives/keyed.js';
 import {repeat} from 'lit/directives/repeat.js';
@@ -108,7 +108,7 @@ import {
   type SystemStatus,
 } from './state/system-status';
 import {defaultAuditFilters, defaultEventFilters, needsAttention, type AuditFilters} from './state/log-filters';
-import {smithproxyAppStyles} from './app/smithproxy-app.styles';
+import smithproxyAppStyles from './app/smithproxy-app.css?inline';
 import {
   navigation,
   objectNavigation,
@@ -676,7 +676,8 @@ export class SmithproxyApp extends LitElement {
   private alertsAvailable = false;
   private auditAvailable = false;
 
-  static styles = smithproxyAppStyles;
+  // Only the bundled stylesheet is trusted here. Runtime values stay in CSS variables.
+  static styles = unsafeCSS(smithproxyAppStyles);
 
   private readonly compactNavigation = window.matchMedia('(max-width: 620px)');
   private currentMobileCategory: HTMLElement | null = null;

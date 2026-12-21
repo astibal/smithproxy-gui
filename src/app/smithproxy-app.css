@@ -1,8 +1,3 @@
-import {css} from 'lit';
-
-// Kept separate from the application controller so page extraction does not
-// leave one monolithic component containing both behavior and presentation.
-export const smithproxyAppStyles = css`
   :host {
     --app-canvas: var(--st-canvas, #0c1923);
     --app-surface: var(--st-surface, #122b36);
@@ -1240,4 +1235,3 @@ export const smithproxyAppStyles = css`
   @media (prefers-reduced-motion: reduce) {
     .drawer { animation: none; }
   }
-`;
