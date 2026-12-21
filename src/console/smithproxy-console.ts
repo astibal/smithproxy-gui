@@ -83,17 +83,16 @@ export class SmithproxyConsole extends LitElement {
       if (this.contextual) window.removeEventListener('keydown', this.handleShortcut, true);
       else window.addEventListener('keydown', this.handleShortcut, true);
     }
-    if (changes.has('expanded')) {
-      this.toggleAttribute('expanded', this.expanded);
-      if (this.expanded) void this.openConsole();
-    }
+    if (changes.has('expanded')) this.toggleAttribute('expanded', this.expanded);
     if (this.contextual && changes.has('commands')) {
       const commandPath = this.commands.join('\r');
       if (commandPath && commandPath !== this.loadedCommandPath) {
         this.loadedCommandPath = commandPath;
         this.openAt(this.commands);
+        return;
       }
     }
+    if (changes.has('expanded') && this.expanded) void this.openConsole();
   }
 
   connectedCallback(): void {
@@ -154,43 +153,44 @@ export class SmithproxyConsole extends LitElement {
     if (this.terminal || !this.terminalHost) return;
     if (this.terminalLoading) return this.terminalLoading;
     this.connectionState = 'loading';
-    this.terminalLoading = (async () => {
-      const [{Terminal}, {FitAddon}] = await Promise.all([
-        import('@xterm/xterm'), import('@xterm/addon-fit'),
-      ]);
-      if (!this.terminalHost || !this.isConnected) return;
-      this.fitAddon = new FitAddon();
-      this.terminal = new Terminal({
-        allowProposedApi: false, convertEol: false, cursorBlink: true, cursorStyle: 'block',
-        fontFamily: 'ui-monospace, SFMono-Regular, Consolas, monospace', fontSize: 13, scrollback: 4000,
-        theme: {background: '#081218', foreground: '#dce8ec', cursor: '#ff7a45',
-          selectionBackground: '#42677e99', black: '#0b151b', brightBlack: '#617680'},
-      });
-      this.terminal.loadAddon(this.fitAddon);
-      this.terminal.open(this.terminalHost);
-      // The xterm helper textarea consumes keyboard events. Intercept the
-      // local drawer shortcut at its capture boundary before xterm can turn
-      // it into remote CLI input.
-      this.terminalHost.addEventListener('keydown', event => {
-        if (event.code !== 'Backquote' || event.isComposing ||
-            event.altKey || event.ctrlKey || event.metaKey) return;
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        this.requestToggle();
-      }, true);
-      this.terminal.onData(data => {
-        if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(data);
-      });
-      this.resizeObserver = new ResizeObserver(() => { if (this.expanded) this.fitAddon?.fit(); });
-      this.resizeObserver.observe(this.terminalHost);
-    })();
-    try {
-      await this.terminalLoading;
-    } catch {
+    // Concurrent opens must share the handled result, including a failed import.
+    this.terminalLoading = this.loadTerminal().catch(() => {
       this.connectionState = 'loadError';
-    } finally {
+    }).finally(() => {
       this.terminalLoading = undefined;
-    }
+    });
+    return this.terminalLoading;
+  }
+
+  private async loadTerminal(): Promise<void> {
+    const [{Terminal}, {FitAddon}] = await Promise.all([
+      import('@xterm/xterm'), import('@xterm/addon-fit'),
+    ]);
+    if (!this.terminalHost || !this.isConnected) return;
+    this.fitAddon = new FitAddon();
+    this.terminal = new Terminal({
+      allowProposedApi: false, convertEol: false, cursorBlink: true, cursorStyle: 'block',
+      fontFamily: 'ui-monospace, SFMono-Regular, Consolas, monospace', fontSize: 13, scrollback: 4000,
+      theme: {background: '#081218', foreground: '#dce8ec', cursor: '#ff7a45',
+        selectionBackground: '#42677e99', black: '#0b151b', brightBlack: '#617680'},
+    });
+    this.terminal.loadAddon(this.fitAddon);
+    this.terminal.open(this.terminalHost);
+    // The xterm helper textarea consumes keyboard events. Intercept the
+    // local drawer shortcut at its capture boundary before xterm can turn
+    // it into remote CLI input.
+    this.terminalHost.addEventListener('keydown', event => {
+      if (event.code !== 'Backquote' || event.isComposing ||
+          event.altKey || event.ctrlKey || event.metaKey) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      this.requestToggle();
+    }, true);
+    this.terminal.onData(data => {
+      if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(data);
+    });
+    this.resizeObserver = new ResizeObserver(() => { if (this.expanded) this.fitAddon?.fit(); });
+    this.resizeObserver.observe(this.terminalHost);
   }
 
   private endpoint(): string {

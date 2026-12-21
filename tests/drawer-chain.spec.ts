@@ -1310,6 +1310,26 @@ test('reconnects the CLI after the broker closes a session', async ({page}) => {
   await expect(status).toHaveText('Connected');
 });
 
+test('opens the object CLI after a failed terminal import without losing the path', async ({page}) => {
+  const errors: string[] = [];
+  const inputs: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.routeWebSocket('**/api/v1/console', socket => {
+    socket.onMessage(message => inputs.push(message.toString()));
+  });
+  await mockSystemApi(page, {smithproxy: 'ready', consoleReady: true}, true, false);
+  await page.route('**/assets/xterm-*.js', route => route.abort(), {times: 1});
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Policy', exact: true}).click();
+  await page.getByRole('button', {name: /Policy 1 office internet accept/i}).click();
+  await page.getByRole('button', {name: 'Open object in CLI'}).click();
+  const cli = page.getByRole('region', {name: 'Object CLI console'});
+  await expect(cli.getByText('Load failed')).toBeVisible();
+  await cli.getByRole('button', {name: 'Reconnect'}).click();
+  await expect.poll(() => inputs).toEqual(['configure engine\redit policy\redit [0]\r']);
+  expect(errors).toEqual([]);
+});
+
 test('offers recovery when the terminal module fails to load', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready', consoleReady: true}, true, false);
   await page.routeWebSocket('**/api/v1/console', () => {});
