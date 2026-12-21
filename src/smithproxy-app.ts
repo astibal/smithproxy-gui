@@ -150,7 +150,7 @@ import {initialArchiveList, renderCoverageList} from './views/archive-list';
 import {operationCounts, renderBackgroundOperations} from './views/background-operations';
 import {renderRunningConfiguration} from './views/running-configuration';
 import type {ArchiveOperation} from './views/startup-configuration';
-import {renderInterfaceInventory} from './views/interface-inventory';
+import {defaultInterfaceFilters, renderInterfaceInventory} from './views/interface-inventory';
 import type {NeighborFilters} from './views/neighbors';
 import type {SessionSort, SessionStateFilter} from './views/session-view';
 import {renderListenerMetrics} from './views/listener-metrics';
@@ -487,7 +487,7 @@ export class SmithproxyApp extends LitElement {
   @state() private inspectedSessionId: string | undefined;
   @state() private tlsCache: TlsCacheSnapshot = initialTlsCache;
   @state() private showInterceptionBase = false;
-  @state() private interfaceFilter = '';
+  @state() private interfaceFilters = defaultInterfaceFilters;
   @state() private neighborView: DeferredView<NeighborView> = 'idle';
   @state() private neighborFilters?: NeighborFilters;
   @state() private neighbors: NeighborSnapshot = initialNeighbors;
@@ -11644,8 +11644,8 @@ export class SmithproxyApp extends LitElement {
           <span class="runtime-state ${diagnosticsTone}">●&nbsp;${diagnosticsLabel}</span>
         </div>
         ${this.renderCollectorNotice(presentation, interfaces.lastSuccessAtUnixMs)}
-        ${hasSample ? renderInterfaceInventory(interfaces.inventory, this.interfaceFilter,
-          filter => { this.interfaceFilter = filter; }) : nothing}
+        ${hasSample ? renderInterfaceInventory(interfaces.inventory, this.interfaceFilters,
+          filters => { this.interfaceFilters = filters; }) : nothing}
         <div class="runtime-heading role-heading">
           <div>
             <h3>Interface roles ${preview ? html`<span class="pending-badge">Draft preview</span>` : nothing}</h3>

@@ -16,28 +16,58 @@ function matches(item: InterfaceInventoryEntry, query: string) {
     includes(addressLabel(address)) || includes(`${address.address}/${address.prefixLength}`));
 }
 
+export interface InterfaceFilters {
+  query: string;
+  state: 'all' | 'up' | 'down';
+}
+
+export const defaultInterfaceFilters: InterfaceFilters = {query: '', state: 'all'};
+
+// IFF_UP is independent of carrier, device type and default route.
+function adminState(flags: number) {
+  return (flags & 0x1) !== 0 ? 'up' : 'down';
+}
+
 export function renderInterfaceInventory(
-  inventory: readonly InterfaceInventoryEntry[], filter: string, update: (filter: string) => void,
+  inventory: readonly InterfaceInventoryEntry[], filters: InterfaceFilters, update: (filters: InterfaceFilters) => void,
 ) {
-  const query = filter.trim().toLowerCase();
+  const byState = filters.state !== 'all';
+  const hasFilters = byState || Boolean(filters.query);
+  const mixedStates = inventory.some(item => adminState(item.flags) === 'up') &&
+    inventory.some(item => adminState(item.flags) === 'down');
+  const query = filters.query.trim().toLowerCase();
   // Only an explicit hex prefix searches the flags hidden in link details.
   const searchFlags = /^0x[0-9a-f]+$/.test(query);
-  const rows = query ? inventory.filter(item => {
+  const rows = hasFilters ? inventory.filter(item => {
+    if (byState && adminState(item.flags) !== filters.state) return false;
+    if (!query) return true;
     if (matches(item, query)) return true;
     if (!searchFlags) return false;
     return hexFlags(item.flags).startsWith(query) ||
       item.addresses.some(address => hexFlags(address.flags).startsWith(query));
   }) : inventory;
   return html`
-    ${inventory.length > 1 || filter ? html`
+    ${inventory.length > 1 || hasFilters ? html`
       <div class="list-filters interface-filters">
         <label class="list-filter">Interface, role, link or address
-          <input type="search" maxlength="128" .value=${filter}
-            @input=${(event: Event) => update((event.currentTarget as HTMLInputElement).value)} />
+          <input type="search" maxlength="128" .value=${filters.query}
+            @input=${(event: Event) => update({...filters, query: (event.currentTarget as HTMLInputElement).value})} />
         </label>
-        ${filter ? html`
+        ${mixedStates || byState ? html`
+          <label class="list-filter">Admin state
+            <select .value=${filters.state} @change=${(event: Event) => {
+              const state = (event.currentTarget as HTMLSelectElement).value as InterfaceFilters['state'];
+              update({...filters, state});
+            }}>
+              <option value="all">All states</option>
+              <option value="up">Up</option>
+              <option value="down">Down</option>
+            </select>
+          </label>
+        ` : nothing}
+        ${hasFilters ? html`
           <span class="list-filter-summary" role="status">${rows.length} of ${inventory.length}</span>
-          ${renderClearFilters(() => update(''))}
+          ${renderClearFilters(() => update(defaultInterfaceFilters))}
         ` : nothing}
       </div>
     ` : nothing}
@@ -82,8 +112,7 @@ function hexFlags(flags: number): string {
 }
 
 function interfaceFlagsLabel(flags: number): string {
-  // IFF_UP is the administrative state, independent of carrier and device type.
-  const isUp = (flags & 0x1) !== 0;
+  const isUp = adminState(flags) === 'up';
   const attributes = [
     [0x8, 'Loopback'], [0x40, 'Running'], [0x10000, 'Lower up'],
   ] as const;

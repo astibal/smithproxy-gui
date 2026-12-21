@@ -121,6 +121,7 @@ type MockState = {
   interfaceRolesValid?: boolean;
   secondInterfaceRole?: boolean;
   loopbackFlags?: number;
+  uplinkFlags?: number;
   secondBypassRule?: boolean;
   interfaceSynchronizationErrors?: number;
   now?: number;
@@ -516,7 +517,7 @@ async function mockSystemApi(
         {index: 2, name: 'lan0', role: 'Inside', flags: 69699, uplink: false, addresses: [
           {family: 'IPv4', address: '192.0.2.10', prefix_length: 24, scope: 0, flags: 128},
         ]},
-        {index: 3, name: 'wan0', role: 'Outside', flags: 69699, uplink: true, addresses: [
+        {index: 3, name: 'wan0', role: 'Outside', flags: state.uplinkFlags ?? 69699, uplink: true, addresses: [
           {family: 'IPv4', address: '198.51.100.2', prefix_length: 24, scope: 0, flags: 128},
           {family: 'IPv6', address: '2001:db8::2', prefix_length: 64, scope: 0, flags: 0},
         ]},
@@ -13518,6 +13519,36 @@ test('finds administratively down interfaces even when other flags remain set', 
   await expect(live).not.toContainText('lan0');
   await live.getByText('Down · Loopback').click();
   await expect(live.getByText('Link flags 0x0008')).toBeVisible();
+});
+
+test('separates administrative state from uplink text in the interface inventory', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  const state = {smithproxy: 'ready' as const, uplinkFlags: 0};
+  await mockSystemApi(page, state, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Network', exact: true}).click();
+  await page.getByRole('button', {name: 'Interfaces', exact: true}).click();
+  const live = page.getByRole('table', {name: 'Observed network interfaces'});
+  const search = page.getByRole('searchbox', {name: 'Interface, role, link or address'});
+  const status = page.getByRole('combobox', {name: 'Admin state', exact: true});
+  await search.fill('up');
+  await expect(live).toContainText('Default-route uplink');
+  await expect(status).toBeVisible();
+  await status.selectOption('up');
+  await expect(live).not.toContainText('wan0');
+  await expect(live).toContainText('lan0');
+  await status.selectOption('down');
+  await expect(live).toContainText('wan0');
+  await expect(live).not.toContainText('lan0');
+  state.uplinkFlags = 69699;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(live).toContainText('No matching interfaces');
+  await expect(status).toHaveValue('down');
+  await page.getByRole('button', {name: 'Clear filters'}).press('Enter');
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('');
+  await expect(status).toHaveCount(0);
+  await expect(live.locator('tbody tr')).toHaveCount(3);
 });
 
 test('filters observed interfaces without hiding configured role rules', async ({page}) => {
