@@ -7429,6 +7429,7 @@ test('keeps the first traffic chart in reach below the mobile dashboard counters
   const summary = page.getByRole('region', {name: 'Runtime metrics summary'});
   const metrics = summary.getByRole('button');
   await expect(metrics).toHaveCount(4);
+  await expect(metrics.first()).toContainText('Top listener · tcp (3)');
   for (const width of [320, 390, 720]) {
     await page.setViewportSize({width, height: 800});
     await expect.poll(() => metrics.evaluateAll(cards => cards.every((card, index) =>
@@ -8994,7 +8995,8 @@ test('labels retained traffic before showing counters on mobile', async ({page})
   await page.getByRole('button', {name: 'Traffic', exact: true}).click();
   const summary = page.getByRole('region', {name: 'Runtime metrics summary'});
   await expect(summary.getByRole('status')).toBeInViewport({ratio: 1});
-  await expect(summary).not.toContainText('Current established');
+  await expect(summary).not.toContainText('Top listener');
+  await expect(summary).toContainText('At last successful sample');
   const table = page.getByRole('table', {name: 'Traffic by listener'});
   await table.evaluate(node => node.scrollIntoView({block: 'end'}));
   await expect(table.getByRole('cell', {name: 'tls'})).toBeInViewport({ratio: 1});

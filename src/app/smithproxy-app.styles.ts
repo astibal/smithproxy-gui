@@ -297,6 +297,7 @@ export const smithproxyAppStyles = css`
   .metric-value.warning { color: var(--app-warning); }
   .metric-value.danger { color: var(--app-danger); }
   .metric-note { display: block; margin-top: 5px; color: var(--app-muted); font-size: 12px; }
+  .traffic-summary .metric-note { overflow-wrap: anywhere; }
   .neighbor-table, .interface-inventory, .role-rules { container-type: inline-size; }
   .role-heading, .interception-heading { flex-wrap: wrap; }
   .interception-heading > div:first-child { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

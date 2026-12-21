@@ -1,3 +1,4 @@
+import {activeListenerSummary} from './app/listener-summary';
 import {renderClearFilters} from './views/list-filters';
 import {profileMatch} from './config/profile-search';
 import {presentedValue, presentedListValue} from './config/presented-values';
@@ -12103,6 +12104,9 @@ export class SmithproxyApp extends LitElement {
     const presentation = this.collectorPresentation(
       metrics.state, metrics.lastSuccessAtUnixMs, sampleIntervalMs.traffic,
     );
+    const sessionNote = presentation.current
+      ? activeListenerSummary(metrics.totals.sessionsActive, metrics.listeners)
+      : 'At last successful sample';
     const listenersWithWorkers = metrics.listeners.filter(listener => listener.workers > 0).length;
     const metric = (
       target: 'sessions' | 'traffic' | 'listener-workload', label: string, content: unknown,
@@ -12123,9 +12127,7 @@ export class SmithproxyApp extends LitElement {
           ${metric('sessions', 'Open active sessions', html`
             <span class="metric-label">Active sessions</span>
             <strong class="metric-value">${metrics.totals.sessionsActive.toLocaleString()}</strong>
-            <span class="metric-note">
-              ${presentation.current ? 'Current established proxy connections' : 'At last successful sample'}
-            </span>
+            ${sessionNote ? html`<span class="metric-note">${sessionNote}</span>` : nothing}
           `)}
           ${metric('traffic', 'Open total session traffic', html`
             <span class="metric-label">Total sessions</span>
