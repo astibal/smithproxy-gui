@@ -9659,6 +9659,7 @@ test('writes the selected startup resource and clears the file only after succes
   expect(writes).toEqual([]);
 
   await picker.setInputFiles(file('second.html'));
+  await expect(card.getByRole('alert')).toHaveCount(0);
   await replace.click();
   await expect(card.getByRole('alert')).toContainText('503');
   await expect(picker).toHaveValue(/second.html$/);
@@ -13778,6 +13779,13 @@ test('prepares an exact startup resource path without retargeting a selected fil
   await expect(replace).toBeDisabled();
   await picker.setInputFiles(file);
   await executable.check();
+  await button('Remove ' + first).click();
+  await expect(button('Confirm removal of ' + first)).toBeVisible();
+  await path.fill(first);
+  await expect(button('Confirm removal of ' + first)).toHaveCount(0);
+  await path.fill(second);
+  await expect(picker).toHaveValue(/notice.html$/);
+  await expect(executable).toBeChecked();
   await button('Remove ' + first).click();
   await expect(button('Confirm removal of ' + first)).toBeVisible();
   await page.route('**/api/v1/config/archive', route => route.fulfill({status: 404}), {times: 1});

@@ -2273,10 +2273,16 @@ export class SmithproxyApp extends LitElement {
     if (picker) picker.value = '';
   }
 
-  private async useResourcePath(path: string): Promise<void> {
-    if (this.archiveBusy || !this.configSaveAvailable) return;
+  // Starting another edit invalidates feedback and removal intent for the previous one.
+  private beginResourceEdit(): void {
     this.archiveResourceDeleteArmed = undefined;
     this.archiveResourceNotice = undefined;
+    this.archiveError = undefined;
+  }
+
+  private async useResourcePath(path: string): Promise<void> {
+    if (this.archiveBusy || !this.configSaveAvailable) return;
+    this.beginResourceEdit();
     // Never carry a local file or its executable flag over to a different target.
     if (path !== this.archiveResourcePath) {
       this.clearResourceEditor();
@@ -2302,9 +2308,7 @@ export class SmithproxyApp extends LitElement {
         !managedArchiveResourcePath(path) || !revision || !archiveHash || this.archiveBusy) return;
 
     this.archiveOperation = 'write';
-    this.archiveResourceDeleteArmed = undefined;
-    this.archiveResourceNotice = undefined;
-    this.archiveError = undefined;
+    this.beginResourceEdit();
     const accessEpoch = this.configurationAccessEpoch;
     try {
       // Read only the file selected at submission. An earlier selection cannot finish later.
@@ -12567,14 +12571,17 @@ export class SmithproxyApp extends LitElement {
         cancel: path => this.cancelResourceRemoval(path),
         remove: path => { void this.deleteArchiveResource(path); },
         setPath: path => {
-          this.archiveResourceNotice = undefined;
+          this.beginResourceEdit();
           this.archiveResourcePath = path;
         },
         setFile: file => {
-          this.archiveResourceNotice = undefined;
+          this.beginResourceEdit();
           this.archiveResourceFile = file;
         },
-        setExecutable: enabled => { this.archiveResourceExecutable = enabled; },
+        setExecutable: enabled => {
+          this.beginResourceEdit();
+          this.archiveResourceExecutable = enabled;
+        },
         write: () => { void this.writeArchiveResource(); },
       })}
     `;
