@@ -344,6 +344,12 @@ and base-path identifiers, free-form upstream details, listener and protocol
 names, event and alert text, audit targets and request IDs, credentials, and
 tokens.
 
+The `observedConnections` section reports the connection list separately from
+`sessionActivity`. It includes only the collector state, check time and last
+successful sample time. It omits connection records, endpoints, classifications
+and collector messages. Older reports without this section do not establish
+whether the connection list was available.
+
 The operations section retains numeric counts for compatibility. Check
 `eventCountVerified`, `alertCountVerified`, `auditCountVerified` and
 `jobCountsVerified` before interpreting them. Each flag describes the latest

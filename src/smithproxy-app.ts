@@ -2572,6 +2572,11 @@ export class SmithproxyApp extends LitElement {
         speedDown: this.sessionActivity.speedDown,
         protocolCount: this.sessionActivity.protocols.length,
       },
+      observedConnections: {
+        state: this.liveSessions.state,
+        checkedAtUnixMs: this.liveSessions.checkedAtUnixMs,
+        lastSuccessAtUnixMs: this.liveSessions.lastSuccessAtUnixMs,
+      },
       tlsCache: {
         state: this.tlsCache.state,
         checkedAtUnixMs: this.tlsCache.checkedAtUnixMs,

@@ -23,6 +23,7 @@ function fixture(): DiagnosticsReportInput {
     },
     runtime: {...timed, workers: 3, sessionsTotal: 19, sessionsActive: 4, bytesUp: 1536, bytesDown: 2304, listenerCount: 2},
     sessionActivity: {...timed, total: 4, speedUp: 512, speedDown: 1024, protocolCount: 2},
+    observedConnections: {...timed},
     tlsCache: {...timed, size: 42, capacity: 1000},
     neighbors: {...timed, hostsTotal: 8, activeToday: 3, activeWeek: 7, taggedHosts: 2, observations: 22, bytesUp: 4096, bytesDown: 8192},
     interfaces: {
@@ -65,6 +66,16 @@ describe('diagnostics report', () => {
       configuration: {source: 'live', state: 'ready', draftChangeCount: 1},
     });
     expect(serialized).not.toMatch(/"(detail|basePath|revision|listeners|protocols|events|alerts|auditEntries|targets|requestId|secret|token)"/i);
+  });
+
+  it('exports only the status and sample times of the connection list', () => {
+    const input = fixture();
+    Object.assign(input.observedConnections, {
+      detail: 'Private collector detail', entries: [{sourceAddress: '192.0.2.10'}],
+    });
+    expect(buildDiagnosticsReport(input).observedConnections).toEqual({
+      state: 'ready', checkedAtUnixMs: 1_700_000_000_000, lastSuccessAtUnixMs: 1_699_999_999_000,
+    });
   });
 
   it('normalizes invalid free-form and numeric values', () => {

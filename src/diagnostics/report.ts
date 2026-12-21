@@ -51,6 +51,7 @@ export interface DiagnosticsReportInput {
     workers: number; sessionsTotal: number; sessionsActive: number; bytesUp: number; bytesDown: number; listenerCount: number;
   };
   sessionActivity: TimedAggregateInput & {total: number; speedUp: number; speedDown: number; protocolCount: number};
+  observedConnections: TimedAggregateInput;
   tlsCache: TimedAggregateInput & {size: number; capacity: number};
   neighbors: TimedAggregateInput & {
     hostsTotal: number; activeToday: number; activeWeek: number; taggedHosts: number;
@@ -175,6 +176,7 @@ export function buildDiagnosticsReport(input: DiagnosticsReportInput): Diagnosti
       speedDown: requiredInteger(input.sessionActivity.speedDown),
       protocolCount: requiredInteger(input.sessionActivity.protocolCount),
     },
+    observedConnections: timedAggregate(input.observedConnections),
     tlsCache: {
       ...timedAggregate(input.tlsCache),
       size: requiredInteger(input.tlsCache.size),

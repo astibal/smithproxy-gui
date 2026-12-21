@@ -6868,6 +6868,7 @@ test('marks only stale counters in downloaded diagnostics', async ({page}) => {
   const status = page.getByRole('contentinfo', {name: 'System status'});
   await expect(status).toContainText('Alerts: 1 active');
   await page.route('**/api/v1/alerts', route => route.fulfill({status: 503}));
+  await page.route('**/api/v1/sessions', route => route.fulfill({status: 503}));
   await page.route('**/api/v1/jobs', route => route.fulfill({status: 503}));
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(status).toContainText('Alerts: Unavailable');
@@ -6879,6 +6880,10 @@ test('marks only stale counters in downloaded diagnostics', async ({page}) => {
     page.getByRole('button', {name: 'Download diagnostics'}).click(),
   ]);
   const report = JSON.parse(await readFile(await download.path(), 'utf8'));
+  expect(report.sessionActivity.state).toBe('ready');
+  expect(report.observedConnections).toEqual({
+    state: 'unavailable', checkedAtUnixMs: expect.any(Number), lastSuccessAtUnixMs: expect.any(Number),
+  });
   expect(report.operations).toMatchObject({
     activeAlertCount: 1, alertCountVerified: false, jobCountsVerified: false,
     eventCountVerified: true, auditCountVerified: true,
@@ -10970,6 +10975,11 @@ test('exposes network, object, and system vertical slices', async ({page}) => {
     },
     configuration: {source: 'live', state: 'ready', draftChangeCount: 0},
   });
+  expect(diagnostics.observedConnections).toEqual({
+    state: 'ready', checkedAtUnixMs: expect.any(Number), lastSuccessAtUnixMs: expect.any(Number),
+  });
+  expect(diagnosticsText).not.toContain('192.0.2.10');
+  expect(diagnosticsText).not.toContain('Web browsing');
   const diagnosticOperations = diagnostics.operations as Record<string, unknown>;
   expect(diagnosticOperations.eventStreamReconnectCount).toEqual(expect.any(Number));
   expect(diagnosticOperations.eventStreamLastMessageAtUnixMs).toEqual(expect.any(Number));
