@@ -144,7 +144,7 @@ import {
 import {parsePlacement, placementValue, renderPlacementOptions} from './views/draft-placement';
 import {renderApplicationHeader, renderStatusBar} from './views/application-chrome';
 import {guiStartupChanges} from './app/gui-startup-changes';
-import type {EditableGuiConfiguration} from './views/gui-configuration-view';
+import type {EditableGuiConfiguration, GuiConfigurationViewModel} from './views/gui-configuration-view';
 import {renderTrafficHistory, SamplePosition} from './views/traffic-history';
 import {initialArchiveList, renderCoverageList} from './views/archive-list';
 import {operationCounts, renderBackgroundOperations} from './views/background-operations';
@@ -607,7 +607,7 @@ export class SmithproxyApp extends LitElement {
   @state() private guiConfiguration: GuiConfiguration | undefined;
   @state() private guiConfigurationDraft: EditableGuiConfiguration | undefined;
   @state() private guiConfigurationBusy = false;
-  @state() private guiConfigurationError: string | undefined;
+  @state() private guiConfigurationError: GuiConfigurationViewModel['error'];
   @state() private consoleAvailable = false;
   @state() private consoleExpanded = false;
   @state() private drawerConsoleKey: string | undefined;
@@ -2128,12 +2128,7 @@ export class SmithproxyApp extends LitElement {
       this.archiveInventory = archiveInventory;
       this.guiConfiguration = guiConfiguration;
       this.archiveError = undefined;
-      const draft = this.guiConfigurationDraft;
-      const matchesSaved = draft && guiStartupChanges(guiConfiguration, draft).length === 0;
-      const message = 'GUI startup configuration changed concurrently. Current state was reloaded.';
-      this.guiConfigurationError = matchesSaved
-        ? `${message} Your values already matched the saved settings at reload.`
-        : `${message} Please review your pending values before publishing again.`;
+      this.guiConfigurationError = {reloaded: true};
     } catch (reloadError) {
       if (!this.configurationAccessIsCurrent(accessEpoch)) return true;
       const detail = reloadError instanceof Error
@@ -12574,7 +12569,10 @@ export class SmithproxyApp extends LitElement {
       canPublish: this.configSaveAvailable && Boolean(this.archiveInventory && this.snapshot?.revision),
       updateDraft: draft => {
         this.guiConfigurationDraft = draft;
-        if (!draft) void this.focusGuiSummary('edit');
+        if (!draft) {
+          if (typeof this.guiConfigurationError === 'object') this.guiConfigurationError = undefined;
+          void this.focusGuiSummary('edit');
+        }
       },
       edit: () => this.editGuiConfiguration(),
       save: () => { void this.saveGuiConfiguration(); },

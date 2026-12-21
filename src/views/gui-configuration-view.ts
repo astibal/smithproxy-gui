@@ -52,7 +52,7 @@ export interface GuiConfigurationViewModel {
   value: GuiConfiguration | undefined;
   draft: EditableGuiConfiguration | undefined;
   busy: boolean;
-  error: string | undefined;
+  error: string | {reloaded: true} | undefined;
   canPublish: boolean;
   updateDraft: (draft: EditableGuiConfiguration | undefined) => void;
   edit: () => void;
@@ -292,6 +292,13 @@ function renderEditor(
       <button class="secondary" type="button" ?disabled=${model.busy}
         @click=${() => model.updateDraft(undefined)}>Cancel</button>
     </div>
+    ${typeof model.error === 'object' ? html`
+      <div class="metrics-message danger" role="alert">
+        GUI startup configuration changed concurrently. Current state was reloaded.
+        ${changes.length ? 'Please review your pending values before publishing again.'
+          : 'Your values already match the saved settings.'}
+      </div>
+    ` : nothing}
   `;
 }
 
@@ -440,6 +447,6 @@ export function renderGuiConfigurationCard(model: GuiConfigurationViewModel) {
     ${draft
       ? renderEditor(model, draft, textField, secondsField, validationIssue)
       : renderSummary(model)}
-    ${model.error ? html`<div class="metrics-message danger" role="alert">${model.error}</div>` : nothing}
+    ${typeof model.error === 'string' ? html`<div class="metrics-message danger" role="alert">${model.error}</div>` : nothing}
   </article>`;
 }

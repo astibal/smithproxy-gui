@@ -10349,7 +10349,12 @@ for (const requestedPort of ['20000', '19083']) {
     await expect.poll(() => state.configFetches ?? 0).toBeGreaterThan(configFetchesBeforePublication);
     expect(publicationRequests).toBe(1);
 
+    await gui.getByLabel('Backend port').fill(matchesSaved ? '20000' : '19083');
+    await expect(gui.getByRole('alert')).toContainText(
+      matchesSaved ? 'review your pending values' : 'already match',
+    );
     await gui.getByRole('button', {name: 'Cancel'}).click();
+    await expect(gui.getByRole('alert')).toHaveCount(0);
     await expect(gui.getByRole('button', {name: 'Edit GUI startup settings'})).toBeFocused();
     await expect(gui).toContainText('127.0.0.1:19083/smithproxy-gui');
     await expect(gui).toContainText('Restart pending');
