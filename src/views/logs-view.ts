@@ -232,7 +232,7 @@ export function renderAudit(
         ${error ? 'Unavailable' : resultCount(auditEntries.length, snapshot.entries.length, 'record')}
       </span>
     </div>
-    <div class="list-filters">
+    <div class="list-filters audit-filters">
       ${searchField(filters.exactRequest ? 'Exact request ID' : 'Request ID, operation, path or authentication method',
         filters.query, query => update({authentication: filters.authentication, outcome: filters.outcome, query}))}
       <label class="list-filter">Outcome

@@ -1149,6 +1149,11 @@ export const smithproxyAppStyles = css`
     .main { grid-row: 2; grid-template-rows: 94px minmax(0, 1fr) var(--console-height, 0px); }
     .topbar { display: grid; grid-template: auto auto / minmax(0, 1fr) auto auto; gap: 5px 8px; padding: 8px 12px; }
     .section-head { align-items: start; }
+    .audit-filters { gap: 6px; margin-bottom: 0; }
+    .audit-filters > .list-filter:first-of-type { flex-basis: 100%; }
+    .audit-filters > .list-filter:has(select) { flex: 1 1 120px; min-width: 0; }
+    .audit-filters select, .audit-filters button { padding-inline: 5px; }
+    .audit-filters button { font-size: 13px; min-height: 36px; }
     .structural-action { max-width: 190px; }
     .policy-view-options { display: grid; width: 100%; align-items: stretch; }
     .policy-view-options label { width: 100%; }

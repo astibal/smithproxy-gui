@@ -13688,6 +13688,9 @@ test('combines audit method, outcome and path across pages', async ({page}) => {
   for (const width of [1280, 768, 390, 320]) {
     await page.setViewportSize({width, height: 800});
     await expect(method).toBeInViewport({ratio: 1});
+    const methodBox = await method.boundingBox();
+    const outcomeBox = await outcome.boundingBox();
+    expect(methodBox?.y, String(width)).toBe(outcomeBox?.y);
     expect(await logs.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   }
   await method.selectOption('gateway');
