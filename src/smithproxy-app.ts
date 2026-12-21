@@ -572,7 +572,7 @@ export class SmithproxyApp extends LitElement {
   private readonly networkingListDrafts = new Map<NetworkingList, string[]>();
   private readonly tlsSniBypassDrafts = new Map<string, string[]>();
   private readonly tlsWarningPortDrafts = new Map<string, string[]>();
-  @state() private pendingCloseIndex: number | undefined;
+  @state() private pendingClose: {index: number; origin: HTMLElement | undefined} | undefined;
   @state() private configError: string | undefined;
   @state() private configRefreshDeferred = false;
   @state() private configRefreshInFlight = false;
@@ -1193,7 +1193,7 @@ export class SmithproxyApp extends LitElement {
     this.networkingListDrafts.clear();
     this.tlsSniBypassDrafts.clear();
     this.tlsWarningPortDrafts.clear();
-    this.pendingCloseIndex = undefined;
+    this.pendingClose = undefined;
     this.pendingReturnFocus = undefined;
     this.drawerHistoryDepth = 0;
     this.drawerError = undefined;
@@ -4634,7 +4634,7 @@ export class SmithproxyApp extends LitElement {
       return;
     }
     this.drawerError = undefined;
-    this.pendingCloseIndex = undefined;
+    this.pendingClose = undefined;
     // A deep link can open parent drawers without a corresponding DOM opener.
     this.drawerOrigins.length = this.drawerStore.entries.length - 1;
     this.drawerOrigins.push(origin);
@@ -5034,7 +5034,7 @@ export class SmithproxyApp extends LitElement {
       remainingEditors.delete(key);
       this.editingDrawerKeys = remainingEditors;
     }
-    this.pendingCloseIndex = undefined;
+    this.pendingClose = undefined;
   }
 
   private requestCloseDrawer(index: number): void {
@@ -5044,15 +5044,24 @@ export class SmithproxyApp extends LitElement {
       this.closeDrawer(index);
       return;
     }
-    this.pendingCloseIndex = index;
+    const field = this.shadowRoot?.activeElement;
+    const origin = field instanceof HTMLElement && field.closest('.drawer-body') ? field : undefined;
+    this.pendingClose = {index, origin};
     void this.updateComplete.then(() => {
       this.renderRoot.querySelector<HTMLElement>('[data-keep-editing]')?.focus();
     });
   }
 
   private keepEditing(): void {
-    this.pendingCloseIndex = undefined;
-    void this.updateComplete.then(() => this.focusActiveDrawer());
+    const origin = this.pendingClose?.origin;
+    this.pendingClose = undefined;
+    void this.updateComplete.then(() => {
+      if (origin?.isConnected && origin.closest('.drawer[aria-modal="true"]')) {
+        origin.focus();
+        if (this.shadowRoot?.activeElement === origin) return;
+      }
+      this.focusActiveDrawer();
+    });
   }
 
   private discardDrawerChanges(index: number): void {
@@ -5067,7 +5076,7 @@ export class SmithproxyApp extends LitElement {
     }
     this.authIdentityEditors = identityEditors;
     this.dirtyDrawerKeys = remaining;
-    this.pendingCloseIndex = undefined;
+    this.pendingClose = undefined;
     this.closeDrawer(index);
   }
 
@@ -5122,7 +5131,7 @@ export class SmithproxyApp extends LitElement {
     }
     this.dirtyDrawerKeys = remainingDirty;
     this.editingDrawerKeys = remainingEditors;
-    this.pendingCloseIndex = undefined;
+    this.pendingClose = undefined;
     const levels = this.drawerStore.entries.length - index;
     const returnFocus = this.drawerOrigins[index];
     this.drawerStore.closeFrom(index);
@@ -8727,7 +8736,7 @@ export class SmithproxyApp extends LitElement {
 
     if (event.key === 'Escape' && this.drawers.length > 0) {
       event.preventDefault();
-      if (this.pendingCloseIndex !== undefined) {
+      if (this.pendingClose !== undefined) {
         this.keepEditing();
       } else {
         this.requestCloseDrawer(this.drawers.length - 1);
@@ -16204,8 +16213,8 @@ export class SmithproxyApp extends LitElement {
     const deleteBlocker = deleteTarget ? this.structuralDeleteBlocker(entry, deleteTarget) : undefined;
     const deleteArmed = this.structuralDeleteArmedKey === this.drawerKey(entry);
     const validationError = this.drawerError ?? this.draftError;
-    const closePending = active && this.pendingCloseIndex !== undefined;
-    const closeFromIndex = this.pendingCloseIndex ?? index;
+    const closePending = active && this.pendingClose !== undefined;
+    const closeFromIndex = this.pendingClose?.index ?? index;
     return html`
       <section class="drawer ${this.focusMode && active ? 'focus-mode' : ''} ${drawerCliOpen ? 'contextual-console-open' : ''}"
         data-depth=${visibleDepth} role="dialog" aria-modal=${active ? 'true' : 'false'}

@@ -6684,6 +6684,8 @@ test('requires an explicit decision before closing unsaved drawer changes', asyn
 
   const editor = page.getByRole('dialog', {name: 'Edit Policy 1'});
   await editor.getByLabel('Name').fill('Unsaved policy');
+  const action = editor.getByLabel('Action', {exact: true});
+  await action.focus();
   await expect(editor.getByRole('status')).toHaveText('Unsaved changes');
   await expect.poll(() => page.evaluate(() => {
     const event = new Event('beforeunload', {cancelable: true});
@@ -6699,9 +6701,11 @@ test('requires an explicit decision before closing unsaved drawer changes', asyn
   await page.keyboard.press('Escape');
   await expect(editor.getByRole('alert')).toHaveCount(0);
   await expect(editor.getByLabel('Name')).toHaveValue('Unsaved policy');
+  await expect(action).toBeFocused();
   await page.keyboard.press('Escape');
   await editor.getByRole('button', {name: 'Keep editing'}).click();
   await expect(editor.getByRole('status')).toHaveText('Unsaved changes');
+  await expect(action).toBeFocused();
 
   await page.goBack();
   await expect.poll(() => new URL(page.url()).searchParams.get('edit')).toBe('policy:policy-0');
