@@ -14292,6 +14292,14 @@ test('pages audit history newest first and searches beyond the visible page', as
   const range = pages.getByRole('status');
   await expect(range).toBeFocused();
   await expect(range).toHaveText('51–52 of 52');
+  await page.setViewportSize({width: 640, height: 360});
+  await newer.press('Enter');
+  await expect(newer).toBeInViewport({ratio: 1});
+  await expect(rows.first()).toBeInViewport();
+  await older.press('Enter');
+  await expect(range).toBeFocused();
+  await expect(range).toBeInViewport({ratio: 1});
+  await page.setViewportSize({width: 390, height: 800});
   await page.keyboard.press('Tab');
   await expect(rows.first().locator('summary')).toBeFocused();
   await newer.press('Enter');

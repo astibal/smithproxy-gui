@@ -241,7 +241,7 @@ export function renderAudit(
   };
   const showPage = (event: MouseEvent, next: number) => {
     const button = event.currentTarget as HTMLButtonElement;
-    button.closest('.logs-content')?.scrollTo({top: 0});
+    const panel = button.closest('.logs-content');
     // At either end the pressed button becomes disabled. Keep keyboard
     // navigation in the pager without reversing direction on another Enter.
     const atBoundary = next === 0 || next + pageSize >= auditEntries.length;
@@ -249,6 +249,20 @@ export function renderAudit(
       button.parentElement?.querySelector<HTMLElement>('[role="status"]')?.focus({preventScroll: true});
     }
     update({...filters, firstRecordId: next === 0 ? undefined : auditEntries[next]?.id});
+
+    // Keep filters visible when they fit. On short screens start at the pager
+    // so the focused control and the first result stay together.
+    requestAnimationFrame(() => {
+      if (!panel?.isConnected) return;
+      const pager = panel.querySelector('.audit-pages');
+      const first = panel.querySelector('.audit-row');
+      if (!pager || !first) return;
+      panel.scrollTop = 0;
+      const bounds = panel.getBoundingClientRect();
+      if (first.getBoundingClientRect().bottom > bounds.bottom) {
+        panel.scrollTop = pager.getBoundingClientRect().top - bounds.top;
+      }
+    });
   };
   return html`
     <div class="section-head">
