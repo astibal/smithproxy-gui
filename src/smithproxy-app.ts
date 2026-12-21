@@ -10691,8 +10691,16 @@ export class SmithproxyApp extends LitElement {
       </button>`;
     return html`
       <div class="content search-view" tabindex="0">
-        <div class="section-head"><div><h2>Search results</h2><p>${count} ${count === 1 ? 'match' : 'matches'} for “${this.searchQuery.trim()}”</p></div></div>
-        ${count === 0 ? html`<div class="empty-state"><h2>No matches</h2><p>Try a name, type, value, action, or reference.</p></div>` : html`
+        ${count === 0 ? html`
+          <div class="empty-state" role="status">
+            <h2>No matches</h2>
+            <p>Try a name, type, value, action, or reference.</p>
+          </div>
+        ` : html`
+          <div class="section-head">
+            <h2>Search results</h2>
+            <span class="list-filter-summary" role="status">${count} ${count === 1 ? 'match' : 'matches'}</span>
+          </div>
           <div class="table search-results" role="group" aria-label="Search results">
             <div class="row object-row heading" aria-hidden="true"><span>Name</span><span>Kind</span><span>Match context</span><span></span></div>
             ${policies.map(result => row(

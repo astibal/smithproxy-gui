@@ -12878,7 +12878,7 @@ test('searches the complete readable configuration without unsafe markup', async
   }
 
   await search.fill('default-ssh');
-  await expect(page.getByText('2 matches for “default-ssh”')).toBeVisible();
+  await expect(page.locator('.search-view').getByRole('status').filter({hasText: /^2 matches$/})).toBeVisible();
   await expect(results.getByText('Policy', {exact: true})).toBeVisible();
   await expect(results.getByText('Profile', {exact: true})).toBeVisible();
 
@@ -13328,8 +13328,11 @@ test('navigates configuration matches by keyboard and resumes at the opened resu
   await expect(rows.first()).toBeFocused();
   await page.keyboard.press('ArrowUp');
   await expect(search).toBeFocused();
-  await search.fill('no-matching-object-xyz');
-  await expect(page.getByRole('heading', {name: 'No matches'})).toBeVisible();
+  await search.fill('x'.repeat(128));
+  const panel = page.locator('.search-view');
+  await expect(panel.getByRole('heading', {name: 'No matches'})).toBeVisible();
+  await expect(panel.getByRole('heading')).toHaveCount(1);
+  expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
   await search.press('ArrowDown');
   await expect(search).toBeFocused();
 });
