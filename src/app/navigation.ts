@@ -148,7 +148,6 @@ export const systemViewPresentation: Readonly<Record<SystemView, {
   },
   administrators: {
     title: 'Administrators',
-    description: 'Manage identities and authenticated access to Smithproxy',
   },
   'gui-service': {
     title: 'GUI service',

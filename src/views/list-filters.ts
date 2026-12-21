@@ -1,8 +1,8 @@
 import {html} from 'lit';
 
-export function renderClearFilters(reset: () => void, disabled = false) {
+export function renderClearFilters(reset: () => void) {
   function clear(event: MouseEvent) {
-    // Reset removes or disables this button. Keep keyboard focus in the same filter bar.
+    // Reset removes this button. Keep keyboard focus in the same filter bar.
     const button = event.currentTarget as HTMLButtonElement;
     const search = button.parentElement?.querySelector<HTMLInputElement>('input[type="search"]');
     reset();
@@ -17,7 +17,7 @@ export function renderClearFilters(reset: () => void, disabled = false) {
     });
   }
 
-  return html`<button class="secondary" type="button" ?disabled=${disabled}
+  return html`<button class="secondary" type="button"
     @click=${clear}>Clear filters</button>`;
 }
 

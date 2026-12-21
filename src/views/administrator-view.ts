@@ -49,7 +49,8 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
   const {filters} = model;
   const query = filters.query.trim().toLowerCase();
   const byStatus = filters.status !== 'all';
-  const showFilter = accounts.length >= 5 || byStatus || Boolean(filters.query);
+  const hasFilters = byStatus || Boolean(filters.query);
+  const showFilter = accounts.length >= 5 || hasFilters;
   const visible = accounts.filter(item => {
     const matchesStatus = !byStatus || item.enabled === (filters.status === 'enabled');
     return matchesStatus && item.name.toLowerCase().includes(query);
@@ -205,7 +206,7 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
                 <option value="disabled">Disabled</option>
               </select>
             </label>
-            ${renderClearFilters(() => model.filter(defaultAdministratorFilters), !filters.query && !byStatus)}
+            ${hasFilters ? renderClearFilters(() => model.filter(defaultAdministratorFilters)) : nothing}
           </div>
         ` : nothing}
         <button class="primary" type="button"

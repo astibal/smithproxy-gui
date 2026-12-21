@@ -11019,6 +11019,8 @@ test('finds administrators without changing account protections or keeping confi
   await button('Administrators').click();
   const accounts = page.getByRole('list', {name: 'Configured administrators'});
   await expect(accounts.getByRole('listitem')).toHaveCount(8);
+  await expect(button('Clear filters')).toHaveCount(0);
+  await expect(accounts.getByRole('listitem').first()).toBeInViewport({ratio: 1});
   await expect(button('Add administrator')).toBeInViewport();
   const search = page.getByRole('searchbox', {name: 'Filter by name', exact: true});
   const status = page.getByRole('combobox', {name: 'Account status'});
@@ -11054,6 +11056,7 @@ test('finds administrators without changing account protections or keeping confi
   await expect(page.getByText('No administrators match this name.')).toBeVisible();
   await status.selectOption('disabled');
   await page.getByRole('button', {name: 'Clear filters'}).press('Enter');
+  await expect(button('Clear filters')).toHaveCount(0);
   await expect(search).toBeFocused();
   await expect(status).toHaveValue('all');
   await expect(accounts.getByRole('listitem')).toHaveCount(8);
@@ -11409,7 +11412,7 @@ test('exposes network, object, and system vertical slices', async ({page}) => {
   await expect(capturePosture.getByRole('heading', {name: 'Remote capture Disabled'})).toBeVisible();
   await expect(capturePosture.getByText('pcap_single / 1024 MiB')).toBeVisible();
   await page.getByRole('button', {name: 'Administrators', exact: true}).click();
-  await expect(page.getByText('Manage identities and authenticated access to Smithproxy')).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'Administrators', exact: true})).toBeVisible();
   await expect(page.getByRole('heading', {name: 'Management access'})).toBeVisible();
   await page.getByRole('button', {name: 'Integrations', exact: true}).click();
   await expect(page.getByText('Configure external management and enrichment services')).toBeVisible();
