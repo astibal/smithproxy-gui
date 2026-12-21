@@ -180,6 +180,9 @@ export function renderManagedResources(model: ResourceView) {
           ${model.operation === 'inventory' ? 'Loading…' : 'Refresh resources'}
         </button>
       </header>
+      ${model.notice ? html`
+        <div class="metrics-message" role="status">${model.notice}</div>
+      ` : nothing}
       ${managedResources.length > 0 ? html`
         <p class="metric-note">${managedResources.length.toLocaleString()}
           ${managedResources.length === 1 ? 'file' : 'files'} · ${model.formatBytes(storedBytes)}</p>
@@ -266,9 +269,6 @@ export function renderManagedResources(model: ResourceView) {
         </details>
       ` : nothing}
       ${model.error ? html`<div class="metrics-message danger" role="alert">${model.error}</div>` : nothing}
-      ${model.notice ? html`
-        <div class="metrics-message success" role="status">${model.notice}</div>
-      ` : nothing}
     </article>
   `;
 }

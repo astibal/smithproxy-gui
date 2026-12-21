@@ -1634,6 +1634,7 @@ export class SmithproxyApp extends LitElement {
 
   private async loadArchiveInventory(): Promise<void> {
     if (!this.systemClient || !this.configReadAvailable || this.archiveBusy) return;
+    const pendingRemoval = this.archiveResourceDeleteArmed;
     this.archiveOperation = 'inventory';
     this.archiveError = undefined;
     const accessEpoch = this.configurationAccessEpoch;
@@ -1641,6 +1642,11 @@ export class SmithproxyApp extends LitElement {
       const inventory = await this.systemClient.archiveInventory();
       if (!this.configurationAccessIsCurrent(accessEpoch)) return;
       this.archiveInventory = inventory;
+      if (pendingRemoval && this.activeSection === 'System' && this.systemView === 'configuration') {
+        const changed = pendingRemoval.archiveHash !== inventory.contentHash;
+        const reason = changed ? 'Startup archive changed.' : 'Resource list refreshed.';
+        this.archiveResourceNotice = `${reason} Removal canceled. Review the current list before removing a file.`;
+      }
     } catch (error) {
       if (!this.configurationAccessIsCurrent(accessEpoch)) return;
       this.archiveInventory = undefined;
@@ -2336,6 +2342,7 @@ export class SmithproxyApp extends LitElement {
     const archiveHash = this.archiveInventory?.contentHash;
     if (this.archiveBusy || !this.configSaveAvailable || !revision || !archiveHash) return;
 
+    this.beginResourceEdit();
     this.archiveResourceDeleteArmed = {path, revision, archiveHash};
     await this.updateComplete;
     this.renderRoot.querySelector<HTMLButtonElement>('.archive-removal .secondary')?.focus();

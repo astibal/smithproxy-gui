@@ -9592,10 +9592,16 @@ test('limits startup resource removal to the reviewed file and inventory', async
   await button('Startup & backups').click();
   await expect(button('Remove ' + other)).toBeEnabled();
   await remove.click();
+  await button('Refresh resources').click();
+  await expect(page.getByText(/Resource list refreshed. Removal canceled/)).toBeVisible();
+  await expect(confirm).toHaveCount(0);
+  await remove.click();
+  await expect(page.getByText(/Removal canceled/)).toHaveCount(0);
   hash = updated;
   await button('Refresh resources').click();
   await expect(remove).toBeEnabled();
   await expect(confirm).toHaveCount(0);
+  await expect(page.getByText(/Startup archive changed. Removal canceled/)).toBeVisible();
   expect(attempts).toEqual([]);
   await remove.click();
   await confirm.click();
