@@ -12533,16 +12533,20 @@ export class SmithproxyApp extends LitElement {
       }
     }
 
-    if (!(focused instanceof HTMLButtonElement)) return;
-    if (!focused.matches('.session-inspect, .session-detail-cell button')) return;
+    if (!(focused instanceof HTMLElement)) return;
+    const inspecting = focused.matches('.session-inspect, .session-detail-cell button');
+    const filteringPolicy = focused.matches('.session-policy select');
+    if (!inspecting && !filteringPolicy) return;
 
-    // A moved row keeps its button. If it disappears, return to its original
-    // table so the next keystroke cannot inspect a different connection.
-    const table = focused.closest('table');
+    // A vanished row must not redirect Enter to a different connection.
+    // If the policy filter disappears, continue at the next filter instead.
+    const fallback = filteringPolicy
+      ? focused.closest('.list-filters')?.querySelector<HTMLElement>('#session-transport')
+      : focused.closest('table');
     void this.updateComplete.then(() => {
       if (this.ownerDocument.activeElement !== this.ownerDocument.body) return;
       if (focused.isConnected) focused.focus({preventScroll: true});
-      else if (table?.isConnected) table.focus();
+      else if (fallback?.isConnected) fallback.focus();
     });
   }
 

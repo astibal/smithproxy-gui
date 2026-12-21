@@ -8045,6 +8045,13 @@ test('filters observed sessions by exact policy across changing samples', async 
   await expect(rows).toHaveCount(2);
   await expect(policy).toHaveValue('');
   await expect(policy.locator('option')).toHaveCount(3);
+
+  await policy.focus();
+  state.dnsPolicy = 'Policy 1';
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(policy).toHaveCount(0);
+  await expect(filters.getByRole('combobox', {name: 'Filter sessions by transport'})).toBeFocused();
+  await expect(rows).toHaveCount(2);
 });
 
 test('narrows observed connections from a transport summary without losing local filters', async ({page}) => {
