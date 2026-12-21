@@ -13776,6 +13776,22 @@ test('prepares an exact startup resource path without retargeting a selected fil
   await expect(picker).toHaveValue('');
   await expect(executable).not.toBeChecked();
   await expect(replace).toBeDisabled();
+  await picker.setInputFiles(file);
+  await executable.check();
+  await button('Remove ' + first).click();
+  await expect(button('Confirm removal of ' + first)).toBeVisible();
+  await page.route('**/api/v1/config/archive', route => route.fulfill({status: 404}), {times: 1});
+  await button('Refresh resources').click();
+  await expect(page.getByRole('alert')).toContainText('Could not load startup resources. System API returned HTTP 404.');
+  await expect(picker).toHaveCount(0);
+  await button('Refresh resources').click();
+  await expect(button('Remove ' + first)).toBeVisible();
+  await expect(button('Confirm removal of ' + first)).toHaveCount(0);
+  await button('Use path ' + second.trim()).click();
+  await expect(executable).not.toBeChecked();
+  await expect(picker).toHaveValue('');
+  await expect(replace).toBeDisabled();
+
   available = [first, second.trim()];
   await button('Refresh resources').click();
   await expect(page.getByText(/New path ends in whitespace/)).toBeVisible();

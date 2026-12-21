@@ -1644,9 +1644,12 @@ export class SmithproxyApp extends LitElement {
     } catch (error) {
       if (!this.configurationAccessIsCurrent(accessEpoch)) return;
       this.archiveInventory = undefined;
+      // The failed read unmounts the file picker. Keep only the typed path for retry.
       this.archiveResourceFile = undefined;
-      this.archiveError = error instanceof Error
-        ? error.message : 'Configuration archive inventory is unavailable.';
+      this.archiveResourceExecutable = false;
+      this.archiveResourceDeleteArmed = undefined;
+      const reason = error instanceof Error ? error.message : '';
+      this.archiveError = `Could not load startup resources. ${reason}`.trim();
     } finally {
       if (accessEpoch === this.configurationAccessEpoch) this.archiveOperation = undefined;
     }
