@@ -10258,6 +10258,13 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
   await expect(gui.getByRole('status')).toHaveText('No changes to publish.');
   await gui.getByLabel('Backend port').fill('18083');
   expect(await unloadPrevented(page)).toBe(true);
+  await page.getByRole('button', {name: 'Dashboard', exact: true}).click();
+  const workflow = page.getByRole('group', {name: 'Configuration changes'});
+  const resume = workflow.getByRole('button', {name: 'Unsaved GUI edits'});
+  await expect(resume).toBeVisible();
+  await expect(workflow).not.toContainText('Running configuration saved');
+  await resume.click();
+  await expect(gui.getByLabel('Backend port')).toHaveValue('18083');
   await expect(publish).toBeEnabled();
   await expect(gui.getByRole('status')).toHaveText('Changed sections: Listener');
   const review = gui.locator('.gui-changes');
@@ -10267,6 +10274,7 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
   await expect(review).not.toContainText('/run/credentials');
   await gui.getByLabel('Backend port').fill('18082');
   expect(await unloadPrevented(page)).toBe(false);
+  await expect(resume).toHaveCount(0);
   await expect(publish).toBeDisabled();
   await assets.check();
   await gui.getByLabel('Frontend asset root').fill('/srv/discard');
@@ -10459,6 +10467,8 @@ for (const requestedPort of ['20000', '19083']) {
     await expect(gui.getByRole('alert')).toBeInViewport({ratio: 0.99, timeout: 2000});
     const matchesSaved = requestedPort === '19083';
     expect(await unloadPrevented(page)).toBe(!matchesSaved);
+    const status = matchesSaved ? 'GUI restart pending' : 'GUI edits · restart pending';
+    await expect(page.getByRole('button', {name: status})).toBeInViewport({ratio: 1});
     const publish = gui.getByRole('button', {name: 'Publish GUI startup settings'});
     if (matchesSaved) {
       await expect(publish).toBeDisabled();

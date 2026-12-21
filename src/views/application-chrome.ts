@@ -16,6 +16,7 @@ export interface ApplicationHeaderViewModel {
   savingConfiguration: boolean;
   committingDraft: boolean;
   guiRestartPending: boolean;
+  guiEdits: boolean;
   configReadAvailable: boolean;
   configError: string | undefined;
   externalConfigNotice: boolean;
@@ -79,12 +80,15 @@ export interface StatusBarViewModel {
 
 /** Renders application-wide controls without owning configuration workflow state. */
 export function renderApplicationHeader(model: ApplicationHeaderViewModel): TemplateResult {
+  const guiPending = model.guiEdits || model.guiRestartPending;
+  let guiStatus = 'GUI restart pending';
+  if (model.guiEdits) guiStatus = model.guiRestartPending ? 'GUI edits · restart pending' : 'Unsaved GUI edits';
   return html`<header class="topbar">
     <h1>${model.title}</h1>
     <p>${model.description}</p>
     ${model.liveConfiguration ? html`
       <div class="config-workflow" role="group" aria-label="Configuration changes">
-        ${!model.runningUnsaved && !model.draftChangeCount && !model.guiRestartPending ? html`
+        ${!model.runningUnsaved && !model.draftChangeCount && !guiPending ? html`
           <span class="config-saved">${model.configurationCached ? 'Cached configuration' : 'Running configuration saved'}</span>
           <span class="config-saved compact">${model.configurationCached ? 'Cached' : 'Saved'}</span>
         ` : nothing}
@@ -110,11 +114,13 @@ export function renderApplicationHeader(model: ApplicationHeaderViewModel): Temp
             ${model.savingConfiguration ? 'Saving startup…' : 'Save startup'}
           </button>
         ` : nothing}
-        ${model.guiRestartPending ? html`
+        ${guiPending ? html`
           <button class="secondary restart-required" type="button"
-            title="Saved GUI service settings require a controlled restart to become active."
+            title=${model.guiEdits
+              ? 'Return to unpublished GUI service settings.'
+              : 'Saved GUI service settings require a controlled restart to become active.'}
             @click=${() => model.openGuiService()}>
-            GUI restart pending
+            ${guiStatus}
           </button>
         ` : nothing}
       </div>

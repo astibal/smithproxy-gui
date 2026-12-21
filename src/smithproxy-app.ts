@@ -16632,6 +16632,7 @@ export class SmithproxyApp extends LitElement {
             savingConfiguration: this.configSaving,
             committingDraft: this.draftCommitting,
             guiRestartPending,
+            guiEdits: this.hasGuiEdits(),
             configReadAvailable: this.configReadAvailable,
             configError: this.configError,
             externalConfigNotice: this.externalConfigNotice,
