@@ -7018,6 +7018,23 @@ test('opens every operational health subsystem from an actionable health matrix'
   }
 });
 
+test('identifies standalone access in management diagnostics without a gateway', async ({page}) => {
+  await mockSystemApi(page, {
+    smithproxy: 'ready', gatewayMode: 'standalone', gatewayAuthenticated: true,
+    gatewayAdministrator: 'local-admin',
+  }, true);
+  await page.goto('/');
+  const button = (name: string) => page.getByRole('button', {name, exact: true});
+  await button('System').click();
+  await button('Operations').click();
+  await page.getByRole('heading', {name: 'Management diagnostics'}).click();
+  const access = page.locator('#configuration-access');
+  await expect(access.getByRole('heading', {name: 'Administrator session'})).toBeVisible();
+  await expect(access).toContainText('Standalone administrator');
+  await expect(access).toContainText('local-admin');
+  await expect(access).not.toContainText(/gateway|Saslik/i);
+});
+
 test('reports a verified Saslik gateway handoff without exposing credentials', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
   await page.goto('/');

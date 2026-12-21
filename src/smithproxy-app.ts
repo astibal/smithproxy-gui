@@ -2399,7 +2399,7 @@ export class SmithproxyApp extends LitElement {
       return {label: 'Unavailable', tone: 'danger', detail: this.gatewaySessionError};
     }
     if (!this.gatewaySession) {
-      return {label: 'Discovering', tone: 'warning', detail: 'Checking trusted gateway handoff.'};
+      return {label: 'Discovering', tone: 'warning', detail: 'Checking administrator access.'};
     }
     if (this.gatewaySession.mode === 'standalone' && !this.gatewaySession.authenticated) {
       return {
@@ -12620,6 +12620,10 @@ export class SmithproxyApp extends LitElement {
 
   private renderSystemOperations() {
     const gateway = this.gatewayStatus();
+    const mode = this.gatewaySession?.mode;
+    let accessTitle = 'Configuration access';
+    if (mode === 'gateway') accessTitle = 'Saslik gateway';
+    else if (mode === 'standalone') accessTitle = 'Administrator session';
     const capabilityTone = this.capabilityBootstrapState === 'ready' ? 'success' :
       this.capabilityBootstrapState === 'unavailable' ? 'danger' : 'warning';
     const enabledCapabilityCount = this.enabledCapabilityCount();
@@ -12628,7 +12632,7 @@ export class SmithproxyApp extends LitElement {
         ?open=${this.diagnosticsExpanded}
         @toggle=${this.toggleDiagnostics}>
         <summary>
-          <div><h3>Management diagnostics</h3><p>Event delivery, GUI core, capability, trust, and gateway internals</p></div>
+          <div><h3>Management diagnostics</h3><p>Event delivery, service status and configuration access</p></div>
         </summary>
         <div class="management-diagnostics-actions">
           ${this.reportModule === 'failed' ? html`
@@ -12669,12 +12673,12 @@ export class SmithproxyApp extends LitElement {
           </article>
           <article class="domain-card" id="configuration-access" tabindex="-1">
             <header>
-              <div><h3>Saslik gateway</h3><p>Trusted per-instance request handoff</p></div>
+              <h3>${accessTitle}</h3>
               <span class="runtime-state ${gateway.tone}" title=${gateway.detail}>● ${gateway.label}</span>
             </header>
             <dl>
-              <dt>Core mode</dt><dd>${this.gatewaySession?.mode === 'gateway' ? 'Gateway configured' :
-                this.gatewaySession?.mode === 'standalone' ? 'Standalone administrator' : 'Unknown'}</dd>
+              <dt>Access mode</dt><dd>${mode === 'gateway' ? 'Gateway configured' :
+                mode === 'standalone' ? 'Standalone administrator' : 'Unknown'}</dd>
               <dt>Current request</dt><dd>${this.gatewaySession?.authenticated ? 'Verified' : 'Not verified'}</dd>
               <dt>Configuration read</dt><dd>${this.configReadAvailable ? 'Available' : 'Blocked'}</dd>
               <dt>Shared draft</dt><dd>${this.draftAvailable ? 'Available' : 'Blocked'}</dd>
