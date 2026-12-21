@@ -6778,6 +6778,30 @@ test('shows live Smithproxy status transitions', async ({page}) => {
   await expect(health).toHaveCount(0);
 });
 
+test('retires the monitoring badge until active alerts recover', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready', jobFailure: true}, true);
+  let unavailable = false;
+  await page.route('**/api/v1/alerts', route => unavailable ? route.fulfill({status: 503}) : route.fallback());
+  await page.goto('/');
+  const badge = page.locator('.monitoring-nav-item .nav-badge');
+  const panel = page.getByRole('region', {name: 'Active operational alerts'});
+  const refresh = () => page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(badge).toHaveText('1');
+  await expect(panel).toContainText('1 active');
+
+  unavailable = true;
+  await refresh();
+  await expect(page.getByRole('button', {name: /Alerts: Unavailable/})).toBeVisible();
+  await expect(panel).toContainText('Unavailable');
+  await expect(badge).toHaveCount(0);
+
+  unavailable = false;
+  await refresh();
+  await expect(page.getByRole('button', {name: /Alerts: 1 active/})).toBeVisible();
+  await expect(panel).toContainText('1 active');
+  await expect(badge).toHaveText('1');
+});
+
 test('opens stale listener alerts at the live traffic view from the status bar', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
   await page.route('**/api/v1/alerts', route => route.fulfill({json: {

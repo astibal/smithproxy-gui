@@ -11844,7 +11844,7 @@ export class SmithproxyApp extends LitElement {
     return html`
       <section class="monitor-panel" id="active-alerts" tabindex="-1" aria-label="Active operational alerts">
         <div class="runtime-heading">
-          <div><h3>Active alerts</h3><p>Conditions requiring administrator attention</p></div>
+          <h3>Active alerts</h3>
           <span class="runtime-state ${this.alertsError || alerts.some(item => item.severity === 'critical')
             ? 'danger' : 'warning'}">
             ${this.alertsError ? 'Unavailable' : `${alerts.length} active`}
@@ -16314,7 +16314,7 @@ export class SmithproxyApp extends LitElement {
       return this.renderBackendTrustFailure();
     }
     const controlFreshness = classifyFreshness(this.systemStatus.lastSuccessAtUnixMs, 5_000);
-    const activeAlertCount = this.operationalAlerts.alerts.length;
+    const activeAlertCount = this.alertsError ? 0 : this.operationalAlerts.alerts.length;
     const hasCriticalAlert = this.operationalAlerts.alerts.some(alert => alert.severity === 'critical');
     const alertTone = this.alertsError || hasCriticalAlert ? 'danger' : activeAlertCount > 0 ? 'warning' : 'success';
     const streamTone = this.eventStreamError || this.eventStreamState === 'invalid' ? 'danger' :
