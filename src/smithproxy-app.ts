@@ -81,11 +81,7 @@ import {describeCidr, normalizeCidr, parseCidr} from './config/cidr';
 import {isConfigGroupName} from './config/config-name';
 import {describeFqdn, parseFqdn} from './config/fqdn';
 import {referenceNameSummary} from './config/reference-summary';
-import {
-  buildDiagnosticsReport,
-  serializeDiagnosticsReport,
-  type GatewayDiagnosticState,
-} from './diagnostics/report';
+import type {GatewayDiagnosticState} from './diagnostics/report';
 import {classifyFreshness, freshnessLabel, type FreshnessState} from './monitoring/freshness';
 import {probeIncidents} from './monitoring/incidents';
 import {drawerRouteSearch, parseDrawerRoute} from './state/drawer-route';
@@ -2495,7 +2491,22 @@ export class SmithproxyApp extends LitElement {
     }
   }
 
+  @state() private reportModule: typeof import('./diagnostics/report') | 'loading' | 'failed' | undefined;
+
+  private async toggleDiagnostics(event: Event): Promise<void> {
+    this.diagnosticsExpanded = (event.currentTarget as HTMLDetailsElement).open;
+    if (!this.diagnosticsExpanded || this.reportModule) return;
+    this.reportModule = 'loading';
+    try {
+      this.reportModule = await import('./diagnostics/report');
+    } catch {
+      this.reportModule = 'failed';
+    }
+  }
+
   private downloadDiagnostics(): void {
+    if (typeof this.reportModule !== 'object') return;
+    const {buildDiagnosticsReport, serializeDiagnosticsReport} = this.reportModule;
     let gatewayState: GatewayDiagnosticState = 'verified';
     if (this.gatewaySessionError) gatewayState = 'unavailable';
     else if (!this.gatewaySession) gatewayState = 'discovering';
@@ -12615,15 +12626,17 @@ export class SmithproxyApp extends LitElement {
     return html`
       <details class="domain-card management-diagnostics" data-system-section="operations"
         ?open=${this.diagnosticsExpanded}
-        @toggle=${(event: Event) => { this.diagnosticsExpanded = (event.currentTarget as HTMLDetailsElement).open; }}>
+        @toggle=${this.toggleDiagnostics}>
         <summary>
           <div><h3>Management diagnostics</h3><p>Event delivery, GUI core, capability, trust, and gateway internals</p></div>
-          <span class="runtime-state ${this.capabilityBootstrapState === 'ready' && gateway.tone !== 'danger'
-            ? 'success' : 'warning'}">Advanced</span>
         </summary>
         <div class="management-diagnostics-actions">
-          <button class="secondary" type="button"
-            @click=${() => this.downloadDiagnostics()}>Download diagnostics</button>
+          ${this.reportModule === 'failed' ? html`
+            <span role="alert">Diagnostics export unavailable. Reload the page to try again.</span>
+          ` : html`
+            <button class="secondary" type="button" ?disabled=${typeof this.reportModule !== 'object'}
+              @click=${this.downloadDiagnostics}>Download diagnostics</button>
+          `}
         </div>
         <div class="management-diagnostics-grid">
           <div class="management-diagnostics-stream">

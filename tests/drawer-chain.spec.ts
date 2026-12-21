@@ -6819,6 +6819,28 @@ test('shows live Smithproxy status transitions', async ({page}) => {
   await expect(health).toHaveCount(0);
 });
 
+test('loads diagnostics export on expansion and keeps operations usable if it fails', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  let downloads = 0;
+  await page.route('**/assets/report-*.js', route => {
+    downloads++;
+    return route.abort();
+  });
+  await page.goto('/');
+  const button = (name: string) => page.getByRole('button', {name, exact: true});
+  await button('System').click();
+  await button('Operations').click();
+  const heading = page.getByRole('heading', {name: 'Management diagnostics'});
+  await expect(heading).toBeVisible();
+  expect(downloads).toBe(0);
+  await heading.click();
+  await expect(page.getByText(/Diagnostics export unavailable/)).toBeVisible();
+  expect(downloads).toBe(1);
+  await expect(page.getByRole('heading', {name: 'GUI core', exact: true})).toBeVisible();
+  await heading.click();
+  await expect(page.getByRole('heading', {name: 'Background operations'})).toBeVisible();
+});
+
 test('marks only stale counters in downloaded diagnostics', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready', jobFailure: true}, true);
   await page.goto('/');
