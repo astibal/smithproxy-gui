@@ -7849,8 +7849,8 @@ test('sorts session totals and keeps the inspected connection across reordering'
 test('keeps visible search text within the query limit across local lists', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
   await page.goto('/');
-  const limit = 'a'.repeat(128);
-  const check = async (label: string) => {
+  const check = async (label: string, length = 128) => {
+    const limit = 'a'.repeat(length);
     const field = page.getByRole('searchbox', {name: label});
     await field.fill(limit);
     await field.press('b');
@@ -7867,7 +7867,7 @@ test('keeps visible search text within the query limit across local lists', asyn
   await check('Filter object list');
   await click('Monitoring');
   await click('Sessions');
-  await check('Filter observed sessions');
+  await check('Filter observed sessions', 274);
 });
 
 test('clears local filters without leaving the selected category', async ({page}) => {
@@ -13450,6 +13450,47 @@ test('reveals matching classifications and LORED status in compact session rows'
   await expect(applications).toHaveText(['HTTPS · LORED: classified', 'DNS · LORED: classified']);
   await filter.clear();
   await expect(applications).toHaveText(['HTTPS · Web browsing', 'DNS']);
+});
+
+test('finds a long destination in a full sample and follows it through a refresh', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  const host = 'region.'.repeat(30) + 'service.example';
+  let reversed = false;
+  await page.route('**/api/v1/sessions', route => {
+    const now = Date.now();
+    const entries = Array.from({length: 512}, (_, index) => ({
+      id: `session-${index}`, source_address: '192.0.2.10', source_port: String(40000 + index),
+      destination_address: host, destination_port: String(50000 + index),
+      protocol: 'tls', policy: 'Policy 1', active: true,
+      speed_up: 100, speed_down: index, bytes_up: 1000, bytes_down: index,
+      first_seen_at_unix_ms: now - 10000, last_seen_at_unix_ms: now, closed_at_unix_ms: null,
+    }));
+    return route.fulfill({json: {
+      state: 'ready', detail: 'Current live sessions', checked_at_unix_ms: now,
+      last_success_at_unix_ms: now, closed_retention_seconds: 300,
+      entries: reversed ? entries.reverse() : entries,
+    }});
+  });
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Monitoring', exact: true}).click();
+  await page.getByRole('button', {name: 'Sessions', exact: true}).click();
+  const table = page.getByRole('table', {name: 'Observed proxy sessions'});
+  const filter = page.getByRole('searchbox', {name: 'Filter observed sessions'});
+  const rows = table.locator('tbody tr');
+  await expect(rows).toHaveCount(512);
+  const destination = await rows.last().locator('code').last().innerText();
+  await filter.fill(destination);
+  await expect(filter).toHaveValue(destination);
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('192.0.2.10:40511');
+  reversed = true;
+  const refreshed = page.waitForResponse('**/api/v1/sessions');
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await refreshed;
+  await expect(rows).toHaveCount(1);
+  await filter.fill('');
+  await expect(rows).toHaveCount(512);
+  await expect(rows.first()).toContainText(destination);
 });
 
 test('finds a connection by copying either displayed endpoint into the filter', async ({page}) => {

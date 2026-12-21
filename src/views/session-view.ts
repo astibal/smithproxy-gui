@@ -39,6 +39,9 @@ function sessionAgeLabel(view: ConnectionView, entry: LiveSessionSnapshot['entri
   return `Closed ${view.durationLabel(Date.now() - (entry.closedAtUnixMs ?? entry.lastSeenAtUnixMs))} ago`;
 }
 
+// Allow the entire displayed endpoint, including IPv6 brackets and the port separator.
+const endpointLimit = 255 + 2 + 1 + 16;
+
 /** Formats a session endpoint without making an IPv6 address ambiguous with its port. */
 function sessionEndpointLabel(address: string, port: string): string {
   const host = address.includes(':') && !(address.startsWith('[') && address.endsWith(']'))
@@ -105,10 +108,10 @@ export function renderConnections(view: ConnectionView) {
     ${view.notice}
     <div class="list-filters" role="search" aria-label="Filter observed sessions">
       <label class="list-filter">Endpoint, policy or application
-        <input type="search" maxlength="128" aria-label="Filter observed sessions"
+        <input type="search" maxlength=${endpointLimit} aria-label="Filter observed sessions"
           .value=${view.query}
           @input=${(event: Event) => {
-            view.onQuery((event.currentTarget as HTMLInputElement).value.slice(0, 128));
+            view.onQuery((event.currentTarget as HTMLInputElement).value.slice(0, endpointLimit));
           }} />
       </label>
       <label class="list-filter">Transport
