@@ -477,6 +477,8 @@ export interface AlertSnapshot {
 export type AuditOutcome = 'succeeded' | 'conflict' | 'rejected';
 export type AuditAuthentication = 'gateway' | 'session' | 'none';
 
+export const auditPathLimit = 512;
+
 export interface AuditEntry {
   id: string;
   occurredAtUnixMs: number;
@@ -1260,7 +1262,7 @@ function parseAudit(value: unknown): AuditSnapshot {
         !['gateway', 'session', 'none'].includes(String(item.authentication)) || item.actor !== null ||
         !isNonNegativeInteger(item.target_count) || item.target_count > 4096 ||
         !Array.isArray(item.targets) || item.targets.length > 32 ||
-        !item.targets.every(target => typeof target === 'string' && target.length > 0 && target.length <= 512 &&
+        !item.targets.every(target => typeof target === 'string' && target.length > 0 && target.length <= auditPathLimit &&
           /^[A-Za-z0-9_.\[\]-]+$/u.test(target)) || typeof item.targets_truncated !== 'boolean' ||
         item.targets.length > item.target_count || item.targets_truncated !== (item.targets.length < item.target_count)) {
       throw new Error('Invalid management audit entry.');

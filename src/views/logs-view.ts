@@ -1,7 +1,7 @@
 import {renderClearFilters} from './list-filters';
 import {html, nothing} from 'lit';
 import {repeat} from 'lit/directives/repeat.js';
-import type {AuditEntry, AuditSnapshot, EventSnapshot} from '../api/system-client';
+import {auditPathLimit, type AuditEntry, type AuditSnapshot, type EventSnapshot} from '../api/system-client';
 import {displayState} from '../state/system-status';
 import {defaultAuditFilters, defaultEventFilters, needsAttention, type AuditFilters, type EventFilters} from '../state/log-filters';
 
@@ -28,9 +28,9 @@ function resultCount(visible: number, total: number, unit: 'event' | 'record') {
   return `${count} ${unit}${total === 1 ? '' : 's'}`;
 }
 
-function searchField(label: string, value: string, update: (value: string) => void) {
+function searchField(label: string, value: string, update: (value: string) => void, limit = 128) {
   return html`<label class="list-filter">${label}
-    <input type="search" maxlength="128" .value=${value}
+    <input type="search" maxlength=${limit} .value=${value}
       @input=${(event: Event) => update((event.currentTarget as HTMLInputElement).value)} />
   </label>`;
 }
@@ -264,7 +264,7 @@ export function renderAudit(
     </div>
     <div class="list-filters audit-filters">
       ${searchField(filters.exactRequest ? 'Exact request ID' : 'Request ID, operation, path or authentication method',
-        filters.query, query => update({authentication: filters.authentication, outcome: filters.outcome, query}))}
+        filters.query, query => update({authentication: filters.authentication, outcome: filters.outcome, query}), auditPathLimit)}
       <label class="list-filter">Outcome
         <select .value=${filters.outcome} @change=${(event: Event) => {
           const outcome = (event.currentTarget as HTMLSelectElement).value as AuditFilters['outcome'];

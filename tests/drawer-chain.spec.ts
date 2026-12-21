@@ -13787,6 +13787,9 @@ test('finds audit records by authentication method without matching partial meth
 test('limits broad audit searches without hiding specific matches', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'});
   const targets = Array.from({length: 32}, (_, i) => `policy.[${i}].action`);
+  const prefix = 'policy.'.padEnd(500, 'x');
+  targets[30] = prefix + '.[30].action';
+  targets[31] = prefix + '.[31].action';
   await page.route('**/api/v1/audit/recent', route => route.fulfill({json: {
     source: 'gui-core', actor_available: false,
     entries: [{
@@ -13810,7 +13813,11 @@ test('limits broad audit searches without hiding specific matches', async ({page
   await search.fill('[1');
   await expect(audit.getByText('29 more paths · 8 matches')).toBeVisible();
   await search.fill('[31]');
-  await expect(paths).toHaveText(['policy.[31].action']);
+  await expect(paths).toHaveText([targets[31]!]);
+  const copied = await paths.first().innerText();
+  await search.fill(copied);
+  await expect(search).toHaveValue(copied);
+  await expect(paths).toHaveText([copied]);
   await expect(audit.getByText('31 more paths')).toBeVisible();
   await expect(audit).not.toContainText('omitted');
 });
