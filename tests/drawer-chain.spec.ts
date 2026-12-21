@@ -13395,8 +13395,14 @@ test('keeps session sorting and inspection reachable at narrow widths', async ({
   const table = page.getByRole('table', {name: 'Observed proxy sessions'});
   const summary = page.getByRole('table', {name: 'Session traffic by transport'});
   const inspect = table.getByRole('button', {name: /^Inspect session \[2001/});
-  for (const width of [390, 768, 1024, 1280]) {
+  for (const width of [320, 390, 768, 1024, 1280]) {
     await page.setViewportSize({width, height: 800});
+    for (const name of ['Transport', 'Sessions', 'Transferred']) {
+      const header = summary.getByRole('columnheader', {name, exact: true});
+      const label = header.locator('span:visible');
+      await expect(label).toBeVisible();
+      expect(await label.evaluate(el => el.getClientRects().length), name).toBe(1);
+    }
     await expect(table.getByRole('button', {name: 'Rate'})).toBeVisible();
     await inspect.click();
     const details = table.getByRole('group', {name: 'Session details'});
@@ -13483,6 +13489,16 @@ test('finds a long destination in a full sample and follows it through a refresh
   await expect(filter).toHaveValue(destination);
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText('192.0.2.10:40511');
+  for (const width of [320, 768, 1230, 1280, 1440]) {
+    await page.setViewportSize({width, height: 800});
+    const endpoint = rows.first().locator('code').last();
+    await expect(endpoint).toHaveText(destination);
+    expect(await table.evaluate(el => el.scrollWidth <= el.parentElement!.clientWidth), String(width)).toBe(true);
+    if (width >= 1280) {
+      const source = rows.first().locator('code').first();
+      expect(await source.evaluate(el => el.clientHeight <= parseFloat(getComputedStyle(el).fontSize) * 2)).toBe(true);
+    }
+  }
   reversed = true;
   const refreshed = page.waitForResponse('**/api/v1/sessions');
   await page.evaluate(() => window.dispatchEvent(new Event('online')));

@@ -455,9 +455,19 @@ export const smithproxyAppStyles = css`
   @container (min-width: 961px) and (max-width: 1160px) {
     .connection-list :is(th, td) { padding-inline: 7px; }
   }
+  @container (min-width: 961px) {
+    .connection-list td > code { display: inline-block; min-width: 17ch; }
+    .connection-list td[data-label="Policy"] { min-width: 9ch; }
+    .connection-list td[data-label="Seen"] { min-width: 10ch; }
+  }
+  .transport-summary th .compact { display: none; }
+  @container (max-width: 400px) {
+    .transport-summary th span { display: none; }
+    .transport-summary th .compact { display: inline; }
+  }
   @container (max-width: 580px) {
     .transport-summary th, .transport-summary td { padding: 6px 3px; font-size: 12px; }
-    .transport-summary th { overflow-wrap: anywhere; }
+    .transport-summary th { overflow-wrap: normal; }
   }
   @container (max-width: 960px) {
     .connection-list :is(table, thead, tbody) { display: block; }

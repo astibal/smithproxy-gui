@@ -12373,10 +12373,12 @@ export class SmithproxyApp extends LitElement {
           </div>
           <div class="table transport-summary">
             <table class="listener-table" aria-label="Session traffic by transport">
-              <thead><tr><th>Transport</th><th>Sessions</th>
+              <thead><tr>
+                <th aria-label="Transport"><span>Transport</span><span class="compact">Proto</span></th>
+                <th aria-label="Sessions"><span>Sessions</span><span class="compact">Count</span></th>
                 <th>${presentation.current ? 'Current up' : 'Last up'}</th>
                 <th>${presentation.current ? 'Current down' : 'Last down'}</th>
-                <th>Transferred</th></tr></thead>
+                <th aria-label="Transferred"><span>Transferred</span><span class="compact">Total</span></th></tr></thead>
               <tbody>
                 ${activity.protocols.map(protocol => html`
                   <tr>
