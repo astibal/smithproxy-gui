@@ -11638,8 +11638,8 @@ export class SmithproxyApp extends LitElement {
           <span class="runtime-state ${diagnosticsTone}">●&nbsp;${diagnosticsLabel}</span>
         </div>
         ${this.renderCollectorNotice(presentation, interfaces.lastSuccessAtUnixMs)}
-        ${renderInterfaceInventory(interfaces.inventory, this.interfaceFilter,
-          filter => { this.interfaceFilter = filter; })}
+        ${hasSample ? renderInterfaceInventory(interfaces.inventory, this.interfaceFilter,
+          filter => { this.interfaceFilter = filter; }) : nothing}
         <div class="runtime-heading role-heading">
           <div>
             <h3>Interface roles ${preview ? html`<span class="pending-badge">Draft preview</span>` : nothing}</h3>
@@ -11684,7 +11684,7 @@ export class SmithproxyApp extends LitElement {
             </tbody>
           </table>
         </div>
-        <details class="diagnostic-section">
+        ${hasSample ? html`<details class="diagnostic-section">
           <summary>
             <div><h4>Synchronization diagnostics</h4></div>
             ${invalidSample ? html`<span class="runtime-state danger">${diagnosticsLabel}</span>` : nothing}
@@ -11712,7 +11712,7 @@ export class SmithproxyApp extends LitElement {
               </table>
             </div>
           </div>
-        </details>
+        </details>` : nothing}
       </section>
     `;
   }
@@ -11771,7 +11771,7 @@ export class SmithproxyApp extends LitElement {
       ? 'Monitoring updates are delayed.'
       : 'Monitoring data is currently unavailable.';
     const dataStatus = lastSuccessAtUnixMs === null
-      ? 'No successful sample is available; values are not current.'
+      ? 'No successful sample is available.'
       : `Displaying the last successful sample from ${this.timeLabel(lastSuccessAtUnixMs)}; values are not current.`;
     return html`<div class="metrics-message" role="status">
       ${reason} ${dataStatus}

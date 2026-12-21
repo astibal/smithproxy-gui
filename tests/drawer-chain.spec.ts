@@ -11406,6 +11406,22 @@ test('organizes operational surfaces into focused administrator views', async ({
   await expectNoWcagViolations(page);
 });
 
+test('keeps interface rules editable without inventing synchronization results', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.route('**/api/v1/network/interfaces/summary', route => route.fulfill({status: 503}));
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Network', exact: true}).click();
+  await page.getByRole('button', {name: 'Interfaces', exact: true}).click();
+
+  const panel = page.getByRole('region', {name: 'Network interfaces'});
+  await expect(panel.getByRole('status')).toContainText('No successful sample');
+  await expect(panel.getByRole('status')).not.toContainText('values are not current');
+  await expect(panel.getByText('Synchronization diagnostics')).toHaveCount(0);
+  await expect(panel.getByRole('table', {name: 'Observed network interfaces'})).toHaveCount(0);
+  await expect(panel.getByRole('table', {name: 'Configured interface roles'})).toBeVisible();
+  await expect(panel.getByRole('button', {name: 'Edit role rules'})).toBeEnabled();
+});
+
 test('does not report invalid interface synchronization as healthy', async ({page}) => {
   await mockSystemApi(page, {
     smithproxy: 'ready', interfaceRolesValid: false, interfaceSynchronizationErrors: 2,
