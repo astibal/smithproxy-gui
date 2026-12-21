@@ -13016,8 +13016,6 @@ export class SmithproxyApp extends LitElement {
     const actionValue = text('action', 'accept');
     const natValue = text('nat', 'auto');
     const featureValues = list('features');
-    const legacyAction = !policyActions.some(value => value === actionValue);
-    const legacyNat = !policyNatModes.some(value => value === natValue);
     const legacyFeatures = featureValues.filter(
       feature => !policyFeatures.some(canonical => canonical === feature),
     );
@@ -13045,15 +13043,13 @@ export class SmithproxyApp extends LitElement {
             Accept traffic for evaluation</label>
           <label for="policy-create-action-${entry.id}">Action</label>
           <select id="policy-create-action-${entry.id}" .value=${actionValue} ?disabled=${readOnly}>
-            ${legacyAction ? html`
-              <option value=${actionValue}>Legacy value: ${actionValue || '(empty)'}</option>
-            ` : nothing}
+            ${this.policyFallbackOption(actionValue, policyActions, 'Choose an action')}
             <option value="accept">Accept</option><option value="deny">Deny</option>
             <option value="reject">Reject (legacy)</option>
           </select>
           <label for="policy-create-nat-${entry.id}">NAT</label>
           <select id="policy-create-nat-${entry.id}" .value=${natValue} ?disabled=${readOnly}>
-            ${legacyNat ? html`<option value=${natValue}>Legacy value: ${natValue || '(empty)'}</option>` : nothing}
+            ${this.policyFallbackOption(natValue, policyNatModes, 'Choose a NAT mode')}
             <option value="auto">Automatic</option><option value="none">None</option>
           </select>
         </div>
@@ -13125,6 +13121,12 @@ export class SmithproxyApp extends LitElement {
     `;
   }
 
+  // Existing rules may retain an empty field. Copies require an explicit choice.
+  private policyFallbackOption(value: string, supported: readonly string[], emptyLabel: string) {
+    if (supported.includes(value)) return nothing;
+    return html`<option value=${value}>${value ? 'Legacy value: ' + value : emptyLabel}</option>`;
+  }
+
   private renderPolicyEditor(entry: DrawerEntry) {
     const policy = this.snapshot?.policies.find(item => item.id === entry.id);
     if (!policy) return nothing;
@@ -13150,8 +13152,6 @@ export class SmithproxyApp extends LitElement {
     const actionValue = this.persistentValue(`${policyBase}.action`, policy.action);
     const natValue = this.persistentValue(`${policyBase}.nat`, policy.nat);
     const policyEnabled = !this.persistentValue(`${policyBase}.disabled`, !policy.enabled);
-    const legacyAction = !policyActions.some(value => value === actionValue);
-    const legacyNat = !policyNatModes.some(value => value === natValue);
     const protocol = this.snapshot?.protocols.find(item => item.name === protocolValue);
     const pendingMove = this.pendingPolicyMove(policy.id);
     const precedingPolicies = this.precedingDraftCreates(pendingMove?.localId ?? '', 'policy', null);
@@ -13208,16 +13208,14 @@ export class SmithproxyApp extends LitElement {
           <label for="action-${entry.id}">Action</label>
           <select id="action-${entry.id}" data-reference-preview="true" .value=${actionValue}
             ?disabled=${this.originReadOnly(`${policyBase}.action`, liveReadOnly)}>
-            ${legacyAction
-              ? html`<option value=${actionValue}>Legacy value: ${actionValue || '(empty)'}</option>` : nothing}
+            ${this.policyFallbackOption(actionValue, policyActions, 'Not set')}
             <option value="accept">Accept</option><option value="deny">Deny</option>
             <option value="reject">Reject (legacy)</option>
           </select>
           <label for="policy-nat-${entry.id}">NAT</label>
           <select id="policy-nat-${entry.id}" .value=${natValue}
             ?disabled=${this.originReadOnly(`${policyBase}.nat`, liveReadOnly)}>
-            ${legacyNat
-              ? html`<option value=${natValue}>Legacy value: ${natValue || '(empty)'}</option>` : nothing}
+            ${this.policyFallbackOption(natValue, policyNatModes, 'Not set')}
             <option value="auto">Automatic</option><option value="none">None</option>
           </select>
           ${showPlacement ? html`

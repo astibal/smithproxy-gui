@@ -194,6 +194,7 @@ type MockState = {
   structuralCollections?: string[];
   secondPolicy?: boolean;
   secondPolicyName?: string;
+  policyNat?: string;
   emptyPolicies?: boolean;
   unusedPrimitives?: boolean;
   unusedProfile?: boolean;
@@ -899,7 +900,7 @@ async function mockSystemApi(
         id: 'policy-0', name: 'Policy 1', enabled: true, protocol: 'tcp', sources: ['office'],
         source_ports: ['any'], destinations: ['internet'], destination_ports: ['https'],
         features: ['sinkhole'],
-        action: 'accept', nat: '', routing: 'main', tls_profile: 'inspect',
+        action: 'accept', nat: state.policyNat ?? '', routing: 'main', tls_profile: 'inspect',
         ssh_profile: 'default-ssh', detection_profile: 'detect', content_profile: 'capture', auth_profile: 'legacy-auth',
         dns_profile: 'resolver', script_profile: 'audit', ingress_role: 'Office', egress_role: 'Outside',
       }, ...(state.secondPolicy ? [{
@@ -1802,6 +1803,20 @@ test('discards a late FQDN evaluation after its nested editor closes', async ({p
   await expect(reopened.locator('.address-insight')).not.toContainText('resolves to');
 });
 
+test('preserves an unrecognized NAT mode when renaming a policy', async ({page}) => {
+  const state: MockState = {smithproxy: 'ready', policyNat: 'custom-nat', draftMutationBatches: []};
+  await mockSystemApi(page, state, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Policy', exact: true}).click();
+  await page.getByRole('button', {name: /Policy 1 office internet accept/i}).click();
+  const editor = page.getByRole('dialog', {name: 'Edit Policy 1'});
+  const nat = editor.getByLabel('NAT', {exact: true});
+  await expect(nat.locator('option:checked')).toHaveText('Legacy value: custom-nat');
+  await editor.getByLabel('Name').fill('Office');
+  await editor.getByRole('button', {name: 'Save to draft'}).click();
+  await expect.poll(() => state.draftMutationBatches).toEqual([[{path: 'policy.[0].name', value: 'Office'}]]);
+});
+
 test('saves only fields changed since the editor opened', async ({page}) => {
   const state: MockState = {smithproxy: 'ready', draftMutationBatches: []};
   await mockSystemApi(page, state, true);
@@ -1813,7 +1828,7 @@ test('saves only fields changed since the editor opened', async ({page}) => {
   let nat = editor.getByLabel('NAT', {exact: true});
   const features = editor.getByRole('group', {name: 'Features'});
   await expect(nat).toHaveValue('');
-  await expect(nat.locator('option:checked')).toHaveText('Legacy value: (empty)');
+  await expect(nat.locator('option:checked')).toHaveText('Not set');
   await expect(features.getByLabel('Legacy: sinkhole')).toBeChecked();
   await editor.getByLabel('Name').fill('Office minimal draft');
   await editor.getByLabel('Action', {exact: true}).selectOption('reject');
@@ -4411,7 +4426,7 @@ test('duplicates a real policy into an explicit draft create without baking augm
   );
   await expect(createEditor.getByRole('group', {name: 'Features'}).getByLabel('Legacy: sinkhole')).toBeChecked();
   await expect(createEditor.getByLabel('NAT', {exact: true}).locator('option:checked'))
-    .toHaveText('Legacy value: (empty)');
+    .toHaveText('Choose a NAT mode');
   expect(state.structuralMutationRequests).toEqual([]);
 
   await createEditor.getByRole('button', {name: 'Save to draft'}).click();
