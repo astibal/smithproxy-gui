@@ -12698,7 +12698,9 @@ export class SmithproxyApp extends LitElement {
         </div>` : nothing}
         <div class="system-grid" data-view=${this.systemView}>
           ${this.systemView === 'configuration'
-            ? renderRunningConfiguration(this.snapshot, this.configSaveAvailable, this.configSaveError)
+            ? renderRunningConfiguration(
+                this.snapshot, this.configurationCached, this.configSaveAvailable, this.configSaveError,
+              )
             : nothing}
           ${this.systemView === 'configuration' &&
             (this.snapshot?.unmappedSections.length || this.snapshot?.unmappedPaths.length) ? html`

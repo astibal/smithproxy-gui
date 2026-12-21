@@ -6825,6 +6825,11 @@ test('retires stale monitoring and log counts when the status probe fails', asyn
   await expect(page.getByText('Cached configuration', {exact: true})).toBeVisible();
   await expect(page.getByRole('row').filter({hasText: 'Configuration'})).toContainText('Cached');
   await expect(badges).toHaveCount(0);
+  await page.getByRole('button', {name: 'Open Configuration details'}).click();
+  const running = page.getByRole('article').filter({has: page.getByRole('heading', {name: 'Running configuration'})});
+  await expect(running).toContainText('Cached');
+  await expect(running.locator('time')).toBeVisible();
+  await expect(running).not.toContainText('Saved');
   await page.getByRole('button', {name: 'Logs', exact: true}).click();
   const logs = page.locator('.logs-content');
   await expect(logs.locator('.metrics-message time')).toBeVisible();
@@ -9172,6 +9177,13 @@ test('keeps an unsaved running configuration visible on mobile', async ({page}) 
   await expect(card).not.toContainText(archiveHash);
   await expect(card.getByTitle(`sha256:${'2'.repeat(64)}`)).toHaveText('sha256:22222222…');
   await expect(card.getByTitle(`sha256:${'1'.repeat(64)}`)).toHaveText('sha256:11111111…');
+
+  await page.route('**/api/v1/config/snapshot', route => route.fulfill({status: 503}));
+  await page.getByRole('button', {name: 'Refresh configuration'}).click();
+  await expect(card).toContainText('The last snapshot had unsaved changes.');
+  await expect(card.locator('.runtime-state')).toContainText('Cached');
+  await expect(card.locator('code:visible')).toHaveText(`sha256:${'2'.repeat(64)}`);
+  await expect.poll(() => card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
 test('surfaces unmapped configuration sections without exposing their values', async ({page}) => {
