@@ -10522,6 +10522,12 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
   await expect(gui.getByRole('button', {name: 'Publish GUI startup settings'})).toBeDisabled();
   const viewport = page.viewportSize();
   await page.setViewportSize({width: 320, height: 740});
+  const toggles = gui.getByRole('checkbox');
+  await expect(toggles.first()).toBeVisible();
+  expect(await toggles.evaluateAll(inputs => inputs.every(input => {
+    const {width, height} = input.getBoundingClientRect();
+    return width >= height && height > 0;
+  }))).toBe(true);
   await goToField.focus();
   await page.keyboard.press('Enter');
   await expect(gui.getByLabel('Bind address')).toBeFocused();

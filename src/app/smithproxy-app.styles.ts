@@ -734,7 +734,7 @@ export const smithproxyAppStyles = css`
   .gui-config-section legend { padding: 0 6px; font-weight: 650; }
   .gui-config-fields { display: grid; grid-template-columns: repeat(2, minmax(220px, 1fr)); gap: 12px; align-items: start; }
   .gui-config-fields > p { grid-column: 1 / -1; margin: 0; }
-  .gui-config-toggle { display: flex !important; grid-column: 1 / -1; grid-template-columns: auto minmax(0, 1fr) !important; gap: 8px !important; align-items: start; color: var(--app-muted); }
+  .gui-config-editor .gui-config-toggle { grid-column: 1 / -1; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: start; color: var(--app-muted); }
   .gui-config-toggle input { width: auto; margin-top: 2px; }
   .administrator-password { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
   .administrator-password label:first-child { grid-column: 1 / -1; max-width: 440px; }
