@@ -612,6 +612,7 @@ export class SmithproxyApp extends LitElement {
   @state() private archiveResourceExecutable = false;
   @state() private archiveResourceDeleteArmed: {path: string; revision: string; archiveHash: string} | undefined;
   @state() private startupView: DeferredView<StartupView> = 'idle';
+  private connectionLinkScrollTop: number | undefined;
   @state() private sessionView: DeferredView<SessionView> = 'idle';
   @state() private logViews: DeferredView<LogViews> = 'idle';
   @state() private managementViews: DeferredView<ManagementViews> = 'idle';
@@ -4958,11 +4959,15 @@ export class SmithproxyApp extends LitElement {
     if (showingSessions && this.sessionView === 'idle') {
       loadView(import('./views/session-view'), view => { this.sessionView = view; });
     }
-    // A deep link can only scroll as far as the loading placeholder allows.
-    // Finish positioning once, unless the user has already moved focus.
-    if (changed.has('sessionView') && typeof this.sessionView !== 'string') {
+    // Finish a deep link after the placeholder grows, unless the user moved on.
+    if (changed.has('sessionView') && this.sessionView !== 'loading') {
+      const expected = this.connectionLinkScrollTop;
+      this.connectionLinkScrollTop = undefined;
       const focused = this.shadowRoot?.activeElement;
-      if (focused?.id === 'observed-connections') focused.scrollIntoView({block: 'start'});
+      if (expected !== undefined && focused?.id === 'observed-connections' &&
+          focused.closest('.content')?.scrollTop === expected) {
+        focused.scrollIntoView({block: 'start'});
+      }
     }
     if (this.activeSection === 'Logs' && this.logViews === 'idle') {
       loadView(import('./views/logs-view'), view => { this.logViews = view; });
@@ -11905,6 +11910,9 @@ export class SmithproxyApp extends LitElement {
       if (details) details.open = true;
       panel.focus({preventScroll: true});
       panel.scrollIntoView({block: 'start'});
+      if (connections && this.sessionView === 'loading') {
+        this.connectionLinkScrollTop = panel.closest('.content')?.scrollTop;
+      }
       return;
     }
 
