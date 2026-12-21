@@ -127,7 +127,11 @@ export class SmithproxyConsole extends LitElement {
     await this.ensureTerminal();
     if (!this.expanded || !this.terminal) return;
     this.connect();
-    requestAnimationFrame(() => { this.fitAddon?.fit(); this.terminal?.focus(); });
+    requestAnimationFrame(() => {
+      if (!this.expanded) return;
+      this.fitAddon?.fit();
+      this.terminal?.focus();
+    });
   }
 
   private async ensureTerminal(): Promise<void> {
@@ -193,8 +197,8 @@ export class SmithproxyConsole extends LitElement {
       if (this.socket !== socket) return;
       this.connectionState = 'connected';
       this.connectionDetail = 'Connected to Smithproxy CLI';
+      // Focus belongs to openConsole. A delayed connection must not steal it back.
       this.flushPendingInput();
-      this.terminal?.focus();
     });
     socket.addEventListener('message', event => {
       if (this.socket !== socket) return;
@@ -240,6 +244,9 @@ export class SmithproxyConsole extends LitElement {
   }
 
   private requestToggle(): void {
+    if (this.expanded && !this.contextual) {
+      this.shadowRoot?.querySelector<HTMLButtonElement>('.toggle')?.focus({preventScroll: true});
+    }
     this.dispatchEvent(new CustomEvent('console-toggle', {
       bubbles: true, composed: true, detail: {expanded: !this.expanded},
     }));
@@ -264,7 +271,7 @@ export class SmithproxyConsole extends LitElement {
             : this.expanded ? 'Collapse console' : 'Expand console'}
             @click=${() => this.requestToggle()}>${this.expanded ? '⌄' : '⌃'}</button>
         </header>
-        <div class="terminal-host" aria-label="Interactive Smithproxy terminal"></div>
+        <div class="terminal-host" ?inert=${!this.expanded} aria-label="Interactive Smithproxy terminal"></div>
       </section>`;
   }
 }

@@ -1296,6 +1296,8 @@ test('reconnects the CLI after the broker closes a session', async ({page}) => {
 });
 
 test('keeps the collapsed console compact and toggles it with Backquote', async ({page}) => {
+  let connections = 0;
+  await page.routeWebSocket('**/api/v1/console', () => { connections += 1; });
   await mockSystemApi(page, {smithproxy: 'ready', consoleReady: true}, true, false);
   await page.goto('/');
 
@@ -1310,9 +1312,20 @@ test('keeps the collapsed console compact and toggles it with Backquote', async 
   await page.keyboard.press('`');
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await expect(consoleRegion.locator('.xterm')).toBeVisible();
-  await toggle.focus();
+  const input = consoleRegion.locator('.xterm-helper-textarea');
+  await expect(input).toBeFocused();
   await page.keyboard.press('`');
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(toggle).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(consoleRegion.getByRole('button', {name: 'Expand console'})).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(input).not.toBeFocused();
+  await toggle.press('Enter');
+  await expect(input).toBeFocused();
+  expect(connections).toBe(1);
+  await page.keyboard.press('`');
+  await expect(toggle).toBeFocused();
 
   // Backquote remains available as ordinary text inside configuration forms.
   const search = page.getByPlaceholder('Search configuration');
