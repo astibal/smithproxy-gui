@@ -8160,6 +8160,11 @@ test('keeps session details during an outage and forgets a removed connection', 
   await expect(details).toContainText('Upload2.05 kB · Last rate 512 B/s');
   await expect(details).toContainText('Download1.02 kB · Last rate 256 B/s');
 
+  const search = page.getByRole('searchbox', {name: 'Filter observed sessions'});
+  await search.fill('missing.example');
+  await expect(table).toContainText('No sessions matched the filters in the last successful sample.');
+  await search.clear();
+
   state.smithproxy = 'ready';
   await refresh();
   await expect(details).toContainText('Download1.02 kB · 256 B/s');
@@ -8168,6 +8173,10 @@ test('keeps session details during an outage and forgets a removed connection', 
   await refresh();
   await expect(table.getByText('192.0.2.10:51342')).toHaveCount(0);
   await expect(table).toBeFocused();
+  state.smithproxy = 'unreachable';
+  await refresh();
+  await expect(table).toContainText('The last successful sample contained no sessions.');
+  state.smithproxy = 'ready';
   state.emptySessions = false;
   await refresh();
   await expect(inspect).toHaveAttribute('aria-expanded', 'false');

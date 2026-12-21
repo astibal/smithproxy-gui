@@ -97,6 +97,17 @@ function currentPolicyLink(view: ConnectionView, name: string) {
   </button>`;
 }
 
+function emptySessionMessage(current: boolean, sampleEmpty: boolean) {
+  if (!current) {
+    return sampleEmpty
+      ? 'The last successful sample contained no sessions.'
+      : 'No sessions matched the filters in the last successful sample.';
+  }
+  return sampleEmpty
+    ? 'No active or recently closed sessions are available.'
+    : 'No sessions match the current filters.';
+}
+
 export function renderConnections(view: ConnectionView) {
   const {live, transports, presentation: livePresentation} = view;
   const closed = live.entries.filter(entry => !entry.active).length;
@@ -248,9 +259,7 @@ export function renderConnections(view: ConnectionView) {
             </tr>` : nothing}`;
           })}
           ${visibleSessions.length === 0 ? html`
-            <tr><td colspan="10">${live.entries.length === 0
-              ? 'No active or recently closed sessions are available.'
-              : 'No sessions match the current filters.'}</td></tr>
+            <tr><td colspan="10">${emptySessionMessage(livePresentation.current, live.entries.length === 0)}</td></tr>
           ` : nothing}
         </tbody>
       </table>
