@@ -10348,7 +10348,7 @@ test('exposes network, object, and system vertical slices', async ({page}) => {
   await audit.getByText('Technical details').click();
   await expect(audit.getByText('abc123-7')).toBeVisible();
   await expect(audit.getByText('config.draft.upsert')).toBeVisible();
-  await expect(page.getByText('User identity unavailable.', {exact: true})).toBeVisible();
+  await expect(page.getByText(/User names, configuration values and secrets are omitted/)).toBeVisible();
 
   await page.getByRole('button', {name: 'System', exact: true}).click();
   await page.getByRole('button', {name: 'Operations', exact: true}).click();
@@ -12940,6 +12940,31 @@ test('reports an audit read failure separately from an empty result', async ({pa
   await openAudit();
   await expect(logs).toContainText('No recent audit records.');
   await expect(logs).not.toContainText('Unavailable');
+});
+
+test('finds audit records by authentication method without matching partial method names', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'});
+  const entries = ['gateway', 'session', 'none'].map((authentication, index) => ({
+    id: `audit-${index + 1}`, occurred_at_unix_ms: Date.now(),
+    request_id: `abc-${index + 1}`, operation: 'api.mutation', outcome: 'rejected',
+    authentication, actor: null, target_count: 0, targets: [], targets_truncated: false,
+  }));
+  await page.route('**/api/v1/audit/recent', route => route.fulfill({json: {
+    source: 'gui-core', actor_available: false, entries,
+  }}));
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Logs', exact: true}).click();
+  await page.getByRole('button', {name: 'Management audit'}).click();
+  const search = page.getByRole('searchbox', {name: /authentication method/});
+  const rows = page.getByRole('list', {name: 'Management audit'}).getByRole('listitem');
+  await expect(rows).toHaveCount(3);
+  for (const entry of entries) {
+    await search.fill(entry.authentication.toUpperCase());
+    await expect(rows).toHaveCount(1);
+    await expect(rows.getByText(entry.request_id)).toBeVisible();
+  }
+  await search.fill('gate');
+  await expect(rows).toHaveCount(0);
 });
 
 test('limits broad audit searches without hiding specific matches', async ({page}) => {

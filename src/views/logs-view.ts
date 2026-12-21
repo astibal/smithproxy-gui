@@ -181,7 +181,7 @@ export function renderAudit(
   const auditEntries = snapshot.entries.filter(entry => {
     if (filters.outcome !== 'all' && filters.outcome !== entry.outcome) return false;
     if (filters.exactRequest) return entry.requestId === query;
-    return !query || [entry.requestId, entry.operation, auditOperationLabel(entry), ...entry.targets]
+    return !query || entry.authentication === query || [entry.requestId, entry.operation, auditOperationLabel(entry), ...entry.targets]
       .some(value => value.toLowerCase().includes(query));
   }).reverse();
 
@@ -210,7 +210,7 @@ export function renderAudit(
       <div>
         <h2>Management audit</h2>
         <small class="log-safety-note">
-          <strong>User identity unavailable.</strong> Values and secrets are omitted.
+          Records show the authentication method. User names, configuration values and secrets are omitted.
         </small>
       </div>
       <span role="status" class=${error ? 'runtime-state danger' : 'list-filter-summary'}>
@@ -218,7 +218,7 @@ export function renderAudit(
       </span>
     </div>
     <div class="list-filters">
-      ${searchField(filters.exactRequest ? 'Exact request ID' : 'Request ID, operation or path',
+      ${searchField(filters.exactRequest ? 'Exact request ID' : 'Request ID, operation, path or authentication method',
         filters.query, query => update({outcome: filters.outcome, query}))}
       <label class="list-filter">Outcome
         <select .value=${filters.outcome} @change=${(event: Event) => {
@@ -267,7 +267,7 @@ export function renderAudit(
                 ${remainingTargets ? html`<small>${remainingTargets} ${remainingTargets === 1 ? 'path' : 'paths'} omitted</small>` : nothing}
                 ${entry.targetCount === 0 ? html`<small>No accepted target path</small>` : nothing}
                 <details class="audit-details"
-                  ?open=${matchesTechnicalField(query, entry.requestId, entry.operation)}>
+                  ?open=${entry.authentication === query || matchesTechnicalField(query, entry.requestId, entry.operation)}>
                   <summary>Technical details</summary>
                   <dl>
                     <dt>Request ID</dt><dd><code>${entry.requestId}</code></dd>
