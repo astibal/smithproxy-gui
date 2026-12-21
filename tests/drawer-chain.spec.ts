@@ -7756,6 +7756,27 @@ test('avoids linking an inspected connection to an ambiguous policy name', async
   await expect(table.getByRole('button', {name: /^Open current policy/})).toHaveCount(0);
 });
 
+test('returns to the session table when a connection expires behind a policy editor', async ({page}) => {
+  const state: MockState = {smithproxy: 'ready'};
+  await mockSystemApi(page, state, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Monitoring', exact: true}).click();
+  await page.getByRole('button', {name: 'Sessions', exact: true}).click();
+  const table = page.getByRole('table', {name: 'Observed proxy sessions', includeHidden: true});
+  await table.getByRole('button', {name: /^Inspect session 192/}).click();
+  await table.getByRole('button', {name: 'Open current policy Policy 1'}).click();
+  const editor = page.getByRole('dialog', {name: 'Edit Policy 1'});
+  await expect(editor).toBeVisible();
+
+  state.emptySessions = true;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(table).toContainText('No active or recently closed sessions');
+  await expect(editor).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(editor).toHaveCount(0);
+  await expect(table).toBeFocused();
+});
+
 test('opens the current policy from an inspected connection and keeps its filters', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
   await page.goto('/');

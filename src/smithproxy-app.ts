@@ -12492,10 +12492,18 @@ export class SmithproxyApp extends LitElement {
     this.liveSessions = snapshot;
     if (snapshot.state === 'ready' && this.inspectedSessionId) {
       const stillListed = snapshot.entries.some(entry => entry.id === this.inspectedSessionId);
-      if (!stillListed) this.inspectedSessionId = undefined;
+      if (!stillListed) {
+        this.inspectedSessionId = undefined;
+        // Keep the original table as the return point before the row is detached.
+        const origin = this.drawerOrigins[0];
+        if (origin?.closest('.session-detail-cell')) {
+          this.drawerOrigins[0] = origin.closest('table') ?? undefined;
+        }
+      }
     }
 
-    if (!(focused instanceof HTMLButtonElement) || !focused.classList.contains('session-inspect')) return;
+    if (!(focused instanceof HTMLButtonElement)) return;
+    if (!focused.matches('.session-inspect, .session-detail-cell button')) return;
 
     // A moved row keeps its button. If it disappears, return to its original
     // table so the next keystroke cannot inspect a different connection.
