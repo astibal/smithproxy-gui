@@ -139,7 +139,7 @@ import {systemTuningFields} from './app/tuning-fields';
 import {renderSidebarNavigation, type ExpandableNavigationItem} from './views/sidebar-navigation';
 import {
   actionTone, draftDependencyLabel, draftEntityNames, draftOperationSummary, draftValueSummary, renderDraftDependencies,
-  matchFrequency, renderDraftOperation, renderDraftSections, renderDraftValue,
+  draftResultSummary, matchFrequency, renderDraftOperation, renderDraftSections, renderDraftValue,
 } from './views/draft-review';
 import {parsePlacement, placementValue, renderPlacementOptions} from './views/draft-placement';
 import {renderApplicationHeader, renderStatusBar} from './views/application-chrome';
@@ -8904,9 +8904,7 @@ export class SmithproxyApp extends LitElement {
               ` : nothing}
               ${this.draftValidation ? html`
                 <p class="metric-note" role="status">
-                  Smithproxy validated ${this.draftValidation.validatedOperations} operations ·
-                  ${this.draftValidation.warningCount} warnings ·
-                  restart ${this.draftValidation.restart.replaceAll('-', ' ')}.
+                  Smithproxy validated ${draftResultSummary(this.draftValidation.validatedOperations, this.draftValidation)}.
                 </p>
               ` : this.draftValidationError ? html`
                 <div class="metrics-message" role="alert">${this.renderDraftFailure(this.draftValidationError)}</div>
@@ -8928,9 +8926,7 @@ export class SmithproxyApp extends LitElement {
         ` : nothing}
         ${this.draftCommitResult ? html`
           <div class="metrics-message" role="status">
-            Configuration committed: ${this.draftCommitResult.committedOperations} operations ·
-            ${this.draftCommitResult.warningCount} warnings · restart
-            ${this.draftCommitResult.restart.replaceAll('-', ' ')}.
+            Configuration committed: ${draftResultSummary(this.draftCommitResult.committedOperations, this.draftCommitResult)}.
             ${this.draftCommitResult.refreshJobId
               ? 'The configuration refresh job is being tracked.'
               : 'Configuration refresh tracking is unavailable.'}

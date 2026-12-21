@@ -1,12 +1,19 @@
 import {describe, expect, it} from 'vitest';
 import type {DraftCreateOperation, DraftPosition} from '../api/draft-client';
-import {draftOperationSummary, draftEntityNames, matchFrequency} from './draft-review';
+import {draftOperationSummary, draftEntityNames, draftResultSummary, matchFrequency} from './draft-review';
 
 const anchor: DraftCreateOperation = {
   op: 'create', clientId: 'anchor', localId: 'create-anchor', collection: 'policy',
   fields: {name: 'Office'}, position: {kind: 'first', reference: null}, parentId: null,
 };
 const names = draftEntityNames(undefined, [anchor], () => undefined);
+
+it('summarizes operations and warnings independently of the restart decision', () => {
+  expect(draftResultSummary(1, {warningCount: 0, restart: 'not-required'}))
+    .toBe('1 operation · 0 warnings · restart not required');
+  expect(draftResultSummary(3, {warningCount: 1, restart: 'scheduled'}))
+    .toBe('3 operations · 1 warning · restart scheduled');
+});
 
 describe('draft placement descriptions', () => {
   const cases: Array<[DraftPosition, string]> = [

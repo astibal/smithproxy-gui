@@ -1,10 +1,17 @@
 import {html, nothing} from 'lit';
 import type {ConfigSnapshot, ProfileObject} from '../api/models';
-import type {DraftAuthIdentity, DraftCreateOperation, DraftPreflight, DraftScalar, DraftSnapshot, DraftStructuralOperation} from '../api/draft-client';
+import type {DraftAuthIdentity, DraftCreateOperation, DraftPreflight, DraftScalar, DraftSnapshot, DraftStructuralOperation, DraftValidation} from '../api/draft-client';
 import type {RemovalBlocker} from '../state/draft-dependencies';
 import {displayState} from '../state/system-status';
 
 type RevealRow = (key: string) => void;
+
+export function draftResultSummary(
+  operations: number, {warningCount, restart}: Pick<DraftValidation, 'warningCount' | 'restart'>,
+): string {
+  return `${operations} operation${operations === 1 ? '' : 's'} · ` +
+    `${warningCount} warning${warningCount === 1 ? '' : 's'} · restart ${restart.replaceAll('-', ' ')}`;
+}
 
 export function draftValueSummary(value: DraftScalar): string {
   if (value === '[redacted:clear]') return 'Cleared · redacted';
