@@ -10627,9 +10627,11 @@ test('manages Core-owned administrators independently from GUI service settings'
   await expect(keys).toHaveAccessibleDescription(/All SSH keys will be removed/);
   await expect(saveKeys).toBeEnabled();
   await card.getByRole('button', {name: 'Cancel'}).click();
-  await page.setViewportSize({width: 1280, height: 800});
+  await page.setViewportSize({width: 390, height: 520});
+  const result = (message: string) => card.getByRole('status').filter({hasText: message});
   await card.getByRole('button', {name: 'Disable password login for operations-admin'}).click();
   await card.getByRole('button', {name: 'Confirm disable password login for operations-admin'}).click();
+  await expect(result('operations-admin password login was disabled')).toBeInViewport({ratio: 1});
   await expect.poll(() => mutations.at(-1)).toEqual({
     path: '/api/v1/admin/administrators/password-authentication',
     body: {name: 'operations-admin', enabled: false},
@@ -10637,6 +10639,7 @@ test('manages Core-owned administrators independently from GUI service settings'
   await expect(card).toContainText('key-only login');
   await card.getByRole('button', {name: 'Disable operations-admin'}).click();
   await card.getByRole('button', {name: 'Confirm disable operations-admin'}).click();
+  await expect(result('operations-admin was disabled')).toBeInViewport({ratio: 1});
   await expect.poll(() => mutations.at(-1)).toEqual({
     path: '/api/v1/admin/administrators/enabled',
     body: {name: 'operations-admin', enabled: false},
@@ -10644,6 +10647,7 @@ test('manages Core-owned administrators independently from GUI service settings'
   await expect(card).toContainText('disabled');
   await card.getByRole('button', {name: 'Remove operations-admin'}).click();
   await card.getByRole('button', {name: 'Confirm remove operations-admin'}).click();
+  await expect(result('operations-admin was removed')).toBeInViewport({ratio: 1});
   await expect.poll(() => mutations.at(-1)).toEqual({
     path: '/api/v1/admin/administrators/remove',
     body: {name: 'operations-admin'},
@@ -10651,6 +10655,7 @@ test('manages Core-owned administrators independently from GUI service settings'
   await expect(card.getByRole('list', {name: 'Configured administrators'}))
     .not.toContainText('operations-admin');
 
+  await page.setViewportSize({width: 1280, height: 800});
   await card.getByRole('button', {name: 'Change password for security-admin'}).click();
   await expect(card.getByText(/Changing your password ends your sessions/)).toBeVisible();
   await card.getByLabel('New password').fill('replacement-security-password');
@@ -10820,6 +10825,7 @@ test('keeps administrator management independent from configuration read access'
 });
 
 test('reloads administrator inventory after a concurrent mutation conflict', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 520});
   const initialRevision = `sha256:${'2'.repeat(64)}`;
   const currentRevision = `sha256:${'3'.repeat(64)}`;
   const archiveHash = `sha256:${'a'.repeat(64)}`;
@@ -10866,6 +10872,7 @@ test('reloads administrator inventory after a concurrent mutation conflict', asy
   );
   await expect(card.getByRole('listitem').filter({hasText: 'operations-admin'}))
     .toContainText('Disabled');
+  await expect(card.getByRole('alert')).toBeInViewport({ratio: 1});
   await expect.poll(() => inventoryReads).toBe(2);
   expect(mutationRequests).toBe(1);
 });

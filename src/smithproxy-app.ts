@@ -1774,14 +1774,15 @@ export class SmithproxyApp extends LitElement {
       return;
     }
 
-    if (reload) await this.refreshAfterAdministratorEdit(accessEpoch);
+    await this.finishAdministratorEdit(accessEpoch, reload);
   }
 
-  private async refreshAfterAdministratorEdit(accessEpoch: number): Promise<void> {
-    await this.loadAdministratorInventory();
+  private async finishAdministratorEdit(accessEpoch: number, reload: boolean): Promise<void> {
+    // A conflict already refreshed the inventory in handleAdministratorMutationFailure.
+    if (reload) await this.loadAdministratorInventory();
     await this.updateComplete;
     if (this.administratorAccessIsCurrent(accessEpoch)) {
-      this.renderRoot.querySelector('[data-admin-success]')?.scrollIntoView({block: 'nearest'});
+      this.renderRoot.querySelector('[data-admin-result]')?.scrollIntoView({block: 'nearest'});
     }
   }
 
@@ -1836,7 +1837,7 @@ export class SmithproxyApp extends LitElement {
       return;
     }
 
-    if (reload) await this.loadAdministratorInventory();
+    await this.finishAdministratorEdit(accessEpoch, reload);
   }
 
   /** Reloads authoritative administrator state after an optimistic concurrency conflict. */
@@ -1904,7 +1905,7 @@ export class SmithproxyApp extends LitElement {
       await this.logoutAdministrator('Password changed. Sign in again with the new password.');
       return;
     }
-    if (reload) await this.refreshAfterAdministratorEdit(accessEpoch);
+    await this.finishAdministratorEdit(accessEpoch, reload);
   }
 
   private async setCoreAdministratorEnabled(name: string, enabled: boolean): Promise<void> {
@@ -1940,7 +1941,7 @@ export class SmithproxyApp extends LitElement {
     } finally {
       if (accessEpoch === this.administratorAccessEpoch) this.administratorInventoryBusy = false;
     }
-    if (reload) await this.loadAdministratorInventory();
+    await this.finishAdministratorEdit(accessEpoch, reload);
   }
 
   private async removeCoreAdministrator(name: string): Promise<void> {
@@ -1974,7 +1975,7 @@ export class SmithproxyApp extends LitElement {
     } finally {
       if (accessEpoch === this.administratorAccessEpoch) this.administratorInventoryBusy = false;
     }
-    if (reload) await this.loadAdministratorInventory();
+    await this.finishAdministratorEdit(accessEpoch, reload);
   }
 
   private async loadStartupView(): Promise<void> {
