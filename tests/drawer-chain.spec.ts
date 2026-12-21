@@ -1217,6 +1217,24 @@ async function expectNoWcagViolations(page: Page): Promise<void> {
   expect(result.violations, summary).toEqual([]);
 }
 
+test('keeps disabled and pending policy state visible in compact rows', async ({page}) => {
+  await mockSystemApi(page, {
+    smithproxy: 'ready', secondPolicy: true,
+    initialDraftChanges: [{path: 'policy.[1].disabled', value: true}],
+  }, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Policy', exact: true}).click();
+  const policies = page.getByRole('group', {name: 'Policies', exact: true});
+  const changed = policies.getByRole('button', {name: /^Policy 2 /});
+  for (const width of [320, 621, 900]) {
+    await page.setViewportSize({width, height: 800});
+    await expect(changed.getByText('Disabled', {exact: true})).toBeVisible();
+    await expect(changed.getByText('Pending', {exact: true})).toBeVisible();
+    await expect(policies.getByText('Enabled', {exact: true})).toBeHidden();
+    expect(await policies.evaluate(el => el.scrollWidth <= el.clientWidth), String(width)).toBe(true);
+  }
+});
+
 test('keeps both policy endpoints visible across the sidebar breakpoint', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'}, true, false);
   await page.goto('/');

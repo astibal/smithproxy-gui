@@ -1083,6 +1083,11 @@
     .policy-row-main > :is(:nth-child(2), :nth-child(3)) { overflow-wrap: anywhere; }
     .policy-column-resizer { display: none; }
     .policy-row-main > :nth-child(5), .policy-row-main > :nth-child(6) { display: none; }
+    /* A hidden status column must not make disabled or pending rules look live. */
+    .policy-row-main > .row-meta:has(.disabled, .pending-badge, .overlay-badge) {
+      display: flex;
+      grid-column: 1 / -1;
+    }
     .metric-grid { grid-template-columns: repeat(2, minmax(150px, 1fr)); }
     .trend-grid { grid-template-columns: 1fr; }
     .system-grid { grid-template-columns: minmax(0, 1fr); }
