@@ -236,6 +236,10 @@ export function renderAudit(
     </div>
     ${auditEntries.length > pageSize || start > 0 ? html`
       <div class="event-filters audit-pages" role="group" aria-label="Audit pages">
+        ${newer > 0 ? html`
+          <button class="secondary" type="button"
+            @click=${(event: MouseEvent) => showPage(event, 0)}>Latest</button>
+        ` : nothing}
         <button class="secondary" type="button" ?disabled=${start === 0}
           @click=${(event: MouseEvent) => showPage(event, newer)}>Newer</button>
         <span class="list-filter-summary" role="status" tabindex="-1">${start + 1}–${start + rows.length} of ${auditEntries.length}</span>
