@@ -67,8 +67,10 @@ export function renderEvents(
   snapshot: EventSnapshot | undefined, error: string | undefined, receivedAt: number | undefined,
   filters: EventFilters, update: (filters: EventFilters) => void,
 ) {
-  if (!snapshot?.events.length) {
-    return emptyHistory('Operational events', error, snapshot ? 'No recent operational events.' : undefined);
+  const hasFilters = Boolean(filters.query) || filters.category !== 'all' || filters.severity !== 'all';
+  const emptyMessage = 'No recent operational events.';
+  if (!snapshot || (!snapshot.events.length && !hasFilters)) {
+    return emptyHistory('Operational events', error, snapshot ? emptyMessage : undefined);
   }
   const allEvents = [...snapshot.events].reverse();
   const query = filters.query.trim().toLowerCase();
@@ -111,7 +113,7 @@ export function renderEvents(
           <option value="info">Info</option>
         </select>
       </label>
-      ${filters.query || filters.category !== 'all' || filters.severity !== 'all'
+      ${hasFilters
         ? renderClearFilters(() => update(defaultEventFilters)) : nothing}
     </div>
     <div class="event-filters" role="group" aria-label="Operational event category">
@@ -127,7 +129,7 @@ export function renderEvents(
     </div>
     ${historyWarning(error, receivedAt)}
     ${events.length === 0 ? html`
-      <div class="metrics-message">No events match the current filters.</div>
+      <div class="metrics-message" role="status">${allEvents.length ? 'No events match the current filters.' : emptyMessage}</div>
     ` : html`
       <div class="event-list" role="list" aria-label="Operational events">
         ${repeat(events, event => event.id, event => html`

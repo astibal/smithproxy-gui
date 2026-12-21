@@ -14182,24 +14182,35 @@ test('reports an audit read failure separately from an empty result', async ({pa
   await expect(logs).not.toContainText('Unavailable');
 });
 
-test('keeps active audit filters editable when a refresh empties the history', async ({page}) => {
-  await mockSystemApi(page, {smithproxy: 'ready'}, true);
-  await page.goto('/');
-  await page.getByRole('button', {name: 'Logs', exact: true}).click();
-  await page.getByRole('button', {name: 'Management audit'}).click();
-  const logs = page.locator('.logs-content');
-  const outcome = logs.getByRole('combobox', {name: 'Outcome'});
-  await outcome.selectOption('conflict');
-  await page.route('**/api/v1/audit/recent', route => route.fulfill({json: {
-    source: 'gui-core', actor_available: false, entries: [],
-  }}));
-  await page.evaluate(() => window.dispatchEvent(new Event('online')));
-  await expect(logs).toContainText('No recent audit records.');
-  await expect(outcome).toHaveValue('conflict');
-  await logs.getByRole('button', {name: 'Clear filters'}).click();
-  await expect(outcome).toHaveCount(0);
-  await expect(logs).toContainText('No recent audit records.');
-});
+for (const history of [
+  {
+    endpoint: 'audit', filter: 'Outcome', value: 'conflict', message: 'No recent audit records.',
+    empty: {source: 'gui-core', actor_available: false, entries: []},
+  },
+  {
+    endpoint: 'events', filter: 'Severity', value: 'attention', message: 'No recent operational events.',
+    empty: {source: 'gui-core', smithproxy_events_available: false, events: []},
+  },
+]) {
+  test(`keeps active ${history.endpoint} filters editable when a refresh empties the history`, async ({page}) => {
+    await mockSystemApi(page, {smithproxy: 'ready'}, true);
+    await page.goto('/');
+    await page.getByRole('button', {name: 'Logs', exact: true}).click();
+    if (history.endpoint === 'audit') {
+      await page.getByRole('button', {name: 'Management audit'}).click();
+    }
+    const logs = page.locator('.logs-content');
+    const filter = logs.getByRole('combobox', {name: history.filter});
+    await filter.selectOption(history.value);
+    await page.route(`**/api/v1/${history.endpoint}/recent`, route => route.fulfill({json: history.empty}));
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(logs).toContainText(history.message);
+    await expect(filter).toHaveValue(history.value);
+    await logs.getByRole('button', {name: 'Clear filters'}).click();
+    await expect(filter).toHaveCount(0);
+    await expect(logs).toContainText(history.message);
+  });
+}
 
 test('finds audit records by authentication method without matching partial method names', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'});
