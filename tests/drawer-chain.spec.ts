@@ -7834,16 +7834,21 @@ test('keeps session details during an outage and forgets a removed connection', 
   const refresh = () => page.evaluate(() => window.dispatchEvent(new Event('online')));
   const table = page.getByRole('table', {name: 'Observed proxy sessions'});
   const inspect = table.getByRole('button', {name: /^Inspect session 192/});
+  const details = table.getByRole('group', {name: 'Session details'});
   await inspect.click();
+  await expect(details).toContainText('Upload2.05 kB · 512 B/s');
 
   state.smithproxy = 'unreachable';
   await refresh();
   await expect(table.getByText('Last active', {exact: true})).toBeVisible();
   await expect(table).toContainText('Last seen');
   await expect(table.getByRole('button', {name: 'Last rate'})).toBeVisible();
-  await expect(table.getByRole('group', {name: 'Session details'})).toBeVisible();
+  await expect(details).toContainText('Upload2.05 kB · Last rate 512 B/s');
+  await expect(details).toContainText('Download1.02 kB · Last rate 256 B/s');
 
   state.smithproxy = 'ready';
+  await refresh();
+  await expect(details).toContainText('Download1.02 kB · 256 B/s');
   await table.getByRole('button', {name: /^Hide session 192/}).focus();
   state.emptySessions = true;
   await refresh();

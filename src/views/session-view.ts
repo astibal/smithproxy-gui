@@ -30,6 +30,11 @@ interface ConnectionView {
   searchMatches(values: string[], query: string): boolean;
 }
 
+function transferDetail(view: ConnectionView, bytes: number, speed: number, activeNow: boolean): string {
+  const rate = `${view.formatBytes(speed).replace(' ', '\u00a0')}/s`;
+  return `${view.formatBytes(bytes)} · ${activeNow ? rate : 'Last rate ' + rate}`;
+}
+
 function sessionAgeLabel(view: ConnectionView, entry: LiveSessionSnapshot['entries'][number], current: boolean): string {
   if (entry.active && !current) {
     return `Last seen ${view.durationLabel(Date.now() - entry.lastSeenAtUnixMs)} ago`;
@@ -187,8 +192,8 @@ export function renderConnections(view: ConnectionView) {
                   <div class="session-context"><dt>Destination endpoint</dt><dd><code>${destinationEndpoint}</code></dd></div>
                   <div class="session-context"><dt>Policy</dt><dd>${entry.policy}</dd></div>
                   <div class="session-context"><dt>Transport</dt><dd>${entry.protocol}</dd></div>
-                  <div><dt>Upload</dt><dd>${view.formatBytes(entry.bytesUp)} · ${view.formatBytes(entry.speedUp)}/s</dd></div>
-                  <div><dt>Download</dt><dd>${view.formatBytes(entry.bytesDown)} · ${view.formatBytes(entry.speedDown)}/s</dd></div>
+                  <div><dt>Upload</dt><dd>${transferDetail(view, entry.bytesUp, entry.speedUp, activeNow)}</dd></div>
+                  <div><dt>Download</dt><dd>${transferDetail(view, entry.bytesDown, entry.speedDown, activeNow)}</dd></div>
                   <div><dt>First observed</dt><dd>${view.timeLabel(entry.firstSeenAtUnixMs)}</dd></div>
                   <div><dt>${entry.active ? 'Last observed' : 'Closed'}</dt>
                     <dd>${view.timeLabel(entry.active ? entry.lastSeenAtUnixMs : entry.closedAtUnixMs)}</dd></div>
