@@ -1,4 +1,5 @@
 import {html, nothing} from 'lit';
+import {renderClearFilters} from './list-filters';
 import {repeat} from 'lit/directives/repeat.js';
 import type {InterfaceInventoryEntry} from '../api/system-client';
 
@@ -24,7 +25,7 @@ export function renderInterfaceInventory(
         </label>
         ${filter ? html`
           <span class="list-filter-summary" role="status">${rows.length} of ${inventory.length}</span>
-          <button type="button" class="secondary" @click=${() => update('')}>Clear filter</button>
+          ${renderClearFilters(() => update(''))}
         ` : nothing}
       </div>
     ` : nothing}

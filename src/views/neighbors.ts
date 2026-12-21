@@ -1,4 +1,5 @@
 import {html, nothing} from 'lit';
+import {renderClearFilters} from './list-filters';
 import {repeat} from 'lit/directives/repeat.js';
 import type {NeighborEntrySnapshot} from '../api/system-client';
 import {neighborTotals, orderNeighbors, type NeighborOrder} from '../monitoring/neighbor-order';
@@ -82,9 +83,7 @@ export function renderNeighbors(
             </select>
           </label>
         ` : nothing}
-        ${canClear ? html`
-          <button type="button" class="secondary" @click=${() => update({...defaultNeighborFilters, order: filters.order})}>Clear filter</button>
-        ` : nothing}
+        ${canClear ? renderClearFilters(() => update({...defaultNeighborFilters, order: filters.order})) : nothing}
       </div>
     ` : nothing}
     ${filters.activity !== 'all' && results.length ? html`

@@ -13063,7 +13063,8 @@ test('filters observed interfaces without hiding configured role rules', async (
   await filter.fill('unknown');
   await expect(live).toContainText('No matching interfaces');
   await expect(page.getByRole('table', {name: 'Configured interface roles'})).toContainText('Inside');
-  await page.getByRole('button', {name: 'Clear filter', exact: true}).click();
+  await page.getByRole('button', {name: 'Clear filters', exact: true}).press('Enter');
+  await expect(filter).toBeFocused();
   await expect(rows).toHaveCount(3);
 });
 
@@ -13291,7 +13292,8 @@ test('pages neighborhood endpoints and searches all activity before slicing the 
   await expect(panel).toContainText('103 known endpoints');
   await activity.selectOption('all');
   await expect(rows).toHaveCount(2);
-  await panel.getByRole('button', {name: 'Clear filter'}).click();
+  await panel.getByRole('button', {name: 'Clear filters'}).press('Enter');
+  await expect(panel.getByRole('searchbox')).toBeFocused();
   await expect(rows.first()).toContainText('client-102.example');
   await order.selectOption('upload');
   await expect(panel.getByRole('columnheader', {name: 'Upload'})).toHaveCount(1);
@@ -13327,7 +13329,8 @@ test('filters neighborhood details independently of aggregate host counts', asyn
   await filter.fill('absent');
   await expect(neighbors).toContainText('No matching endpoints');
   await expect(neighbors).toContainText('8 known endpoints');
-  await neighbors.getByRole('button', {name: 'Clear filter'}).click();
+  await neighbors.getByRole('button', {name: 'Clear filters'}).click();
+  await expect(filter).not.toBeFocused();
   await expect(neighbors).toContainText('workstation.example');
 });
 
