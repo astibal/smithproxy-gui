@@ -3181,6 +3181,10 @@ test('shows and reopens pending security rules and flow creates in context', asy
   const trust = await selectSecurityCategory(page, 'Trust');
   const pendingAuthority = trust.getByRole('button').filter({hasText: 'pending-ca'});
   await expect(pendingAuthority).toContainText('Pending create');
+  const search = page.getByRole('searchbox', {name: 'Filter object list'});
+  await search.fill('unknown-ca');
+  await expect(page.getByText('1 new object hidden by filters')).toBeVisible();
+  await search.clear();
   await pendingAuthority.click();
   let editor = page.getByRole('dialog', {name: 'Create certificate authority'});
   await expect(editor.getByLabel('Name')).toHaveValue('pending-ca');
@@ -5915,6 +5919,8 @@ test('follows a changed profile type only after a successful draft save', async 
   await tls.click();
   const create = page.getByRole('button', {name: 'New profile'});
   const editor = page.getByRole('dialog', {name: 'Create profile'});
+  const usage = page.getByRole('combobox', {name: 'Filter objects by usage'});
+  await usage.selectOption('used');
   await create.click();
   await editor.getByLabel('Profile type').selectOption('detection');
   await editor.getByLabel('Name').fill('detect');
@@ -5924,8 +5930,16 @@ test('follows a changed profile type only after a successful draft save', async 
   await editor.getByRole('button', {name: 'Save to draft'}).click();
   await expect(editor).toBeHidden();
   await expect(categories.getByRole('button', {name: 'Detection'})).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('button', {name: /branch-detector/})).toContainText('Pending create');
   await expect(create).toBeFocused();
+  await expect(usage).toHaveValue('used');
+  const hidden = page.getByText('1 new object hidden by filters');
+  await expect(hidden).toBeVisible();
+  await tls.click();
+  await expect(hidden).toHaveCount(0);
+  await categories.getByRole('button', {name: 'Detection'}).click();
+  await page.getByRole('button', {name: 'Clear filters'}).click();
+  await expect(hidden).toHaveCount(0);
+  await expect(page.getByRole('button', {name: /branch-detector/})).toContainText('Pending create');
 });
 
 test('does not offer a first script profile when its config collection is absent', async ({page}) => {
@@ -8154,6 +8168,9 @@ test('filters real configuration objects by value, kind, and effective usage', a
     .toBeVisible();
   await expect(profiles.getByRole('button', {name: /capture content 2 rules · PCAP_SINGLE capture off · webhook on/i}))
     .toBeVisible();
+  await query.fill('routing');
+  await expect(profiles.getByRole('button')).toHaveCount(1);
+  await expect(profiles).toContainText('main');
   await query.fill('pcap_single');
   await expect(profiles.getByRole('button')).toHaveCount(1);
   await expect(profiles).toContainText('capture');

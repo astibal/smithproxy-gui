@@ -10689,6 +10689,14 @@ export class SmithproxyApp extends LitElement {
       const name = fieldText(operation, 'name');
       return name ? draftReferences(this.workspaceDraft, name, operation.collection, operation.localId).length : 0;
     };
+    // Count only creations that clearing search and usage can reveal.
+    // Child rules and other categories are outside the current inventory.
+    const scopedAddresses = kindMatches('address') ? pendingAddresses : [];
+    const scopedPorts = kindMatches('port') ? pendingPorts : [];
+    const scopedProtocols = kindMatches('protocol') ? pendingProtocols : [];
+    const scopedProfiles = kindMatches('profile')
+      ? pendingProfiles.filter(item => profileTypeMatches(profileTypes.get(item.collection))) : [];
+    const scopedAuthorities = kindMatches('security') && securityTypeMatches('trust') ? pendingAuthorities : [];
     const addressRows = (this.snapshot?.addresses ?? []).map((item, index) => {
       const base = `address_objects.[${index}]`;
       const name = this.presentedValue(`${base}.name`, item.name);
@@ -10697,8 +10705,8 @@ export class SmithproxyApp extends LitElement {
       return {item, index, name, type, value, usage: liveUsage(name, item.usedBy.length, 'address_objects')};
     }).filter(row => kindMatches('address') && usageMatches(row.usage.used) &&
       queryMatches([row.name, row.type, row.value, 'address']));
-    const pendingAddressRows = pendingAddresses.map(operation => ({operation, usage: pendingUsage(operation)}))
-      .filter(row => kindMatches('address') && usageMatches(row.usage > 0) && queryMatches([
+    const pendingAddressRows = scopedAddresses.map(operation => ({operation, usage: pendingUsage(operation)}))
+      .filter(row => usageMatches(row.usage > 0) && queryMatches([
         fieldText(row.operation, 'name'), fieldText(row.operation, 'type'),
         fieldText(row.operation, 'value'), 'address', 'pending',
       ]));
@@ -10710,8 +10718,8 @@ export class SmithproxyApp extends LitElement {
       return {item, index, name, start, end, usage: liveUsage(name, item.usedBy.length, 'port_objects')};
     }).filter(row => kindMatches('port') && usageMatches(row.usage.used) &&
       queryMatches([row.name, row.start, row.end, 'port']));
-    const pendingPortRows = pendingPorts.map(operation => ({operation, usage: pendingUsage(operation)}))
-      .filter(row => kindMatches('port') && usageMatches(row.usage > 0) && queryMatches([
+    const pendingPortRows = scopedPorts.map(operation => ({operation, usage: pendingUsage(operation)}))
+      .filter(row => usageMatches(row.usage > 0) && queryMatches([
         fieldText(row.operation, 'name'), fieldNumber(row.operation, 'start') ?? '',
         fieldNumber(row.operation, 'end') ?? '', 'port', 'pending',
       ]));
@@ -10722,9 +10730,9 @@ export class SmithproxyApp extends LitElement {
       return {item, index, name, number, usage: liveUsage(name, item.usedBy.length, 'proto_objects')};
     }).filter(row => kindMatches('protocol') && usageMatches(row.usage.used) &&
       queryMatches([row.name, row.number, 'protocol']));
-    const pendingProtocolRows = pendingProtocols
+    const pendingProtocolRows = scopedProtocols
       .map(operation => ({operation, usage: pendingUsage(operation)}))
-      .filter(row => kindMatches('protocol') && usageMatches(row.usage > 0) && queryMatches([
+      .filter(row => usageMatches(row.usage > 0) && queryMatches([
         fieldText(row.operation, 'name'), fieldNumber(row.operation, 'id') ?? '', 'protocol', 'pending',
       ]));
     const profileRows = (this.snapshot?.profiles ?? []).map(item => {
@@ -10737,14 +10745,13 @@ export class SmithproxyApp extends LitElement {
         {used: liveCount > 0, label: String(liveCount), pendingCount: 0};
       return {item, prefix, name, summary, usage};
     }).filter(row => kindMatches('profile') && profileTypeMatches(row.item.type) && usageMatches(row.usage.used) &&
-      queryMatches([row.name, row.item.type, row.summary, 'profile', 'routing']));
-    const pendingProfileRows = pendingProfiles.map(operation => {
+      queryMatches([row.name, row.item.type, row.summary, 'profile']));
+    const pendingProfileRows = scopedProfiles.map(operation => {
       const type = profileTypes.get(operation.collection);
       return {operation, type, summary: this.pendingProfileInventorySummary(operation, type),
         usage: pendingUsage(operation)};
     })
-      .filter(row => kindMatches('profile') && profileTypeMatches(row.type) &&
-        usageMatches(row.usage > 0) && queryMatches([
+      .filter(row => usageMatches(row.usage > 0) && queryMatches([
         fieldText(row.operation, 'name'), row.type ?? 'profile', row.summary, 'profile', 'pending',
       ]));
     // Trust and signature records have no usage data. Preserve the previous
@@ -10758,11 +10765,11 @@ export class SmithproxyApp extends LitElement {
       return {item, prefix, name, summary};
     }).filter(row => kindMatches('security') && securityTypeMatches('trust') && !usageActive &&
       queryMatches([row.name, row.summary, 'certificate authority', 'ca', 'trust']));
-    const pendingAuthorityRows = pendingAuthorities.map(operation => ({
+    const pendingAuthorityRows = scopedAuthorities.map(operation => ({
       operation,
       name: fieldText(operation, 'name', 'New certificate authority'),
       summary: fieldText(operation, 'path', 'CA path not configured'),
-    })).filter(row => kindMatches('security') && securityTypeMatches('trust') && !usageActive &&
+    })).filter(row => !usageActive &&
       queryMatches([row.name, row.summary, 'certificate authority', 'ca', 'trust', 'pending']));
     const signatureIndexes = {starttls: 0, detection: 0};
     const signatureRows = (this.snapshot?.securityAssets?.signatures ?? []).map(item => {
@@ -10787,7 +10794,7 @@ export class SmithproxyApp extends LitElement {
       return {item, prefix: `${base}.`, name, summary};
     }).filter(row => kindMatches('security') && securityTypeMatches(row.item.kind) && !usageActive &&
       queryMatches([row.name, row.summary, row.item.kind, 'signature', 'trust']));
-    const pendingSignatureRows = pendingSignatures.map(operation => {
+    const scopedSignatures = pendingSignatures.map(operation => {
       const kind: 'starttls' | 'detection' = operation.collection === 'starttls_signatures'
         ? 'starttls' : 'detection';
       const flowCount = pendingSignatureFlows.filter(flow =>
@@ -10798,7 +10805,8 @@ export class SmithproxyApp extends LitElement {
         fieldText(operation, 'engine', '') || 'default engine'} · ${flowCount} flow ${
         flowCount === 1 ? 'step' : 'steps'}`;
       return {operation, kind, name, summary};
-    }).filter(row => kindMatches('security') && securityTypeMatches(row.kind) && !usageActive &&
+    }).filter(row => kindMatches('security') && securityTypeMatches(row.kind));
+    const pendingSignatureRows = scopedSignatures.filter(row => !usageActive &&
       queryMatches([row.name, row.summary, row.kind, 'signature', 'trust', 'pending']));
     const liveProfileCount = this.snapshot?.profiles.length ?? 0;
     const pendingProfileCount = pendingProfiles.length;
@@ -10808,11 +10816,15 @@ export class SmithproxyApp extends LitElement {
       (this.snapshot?.securityAssets?.signatures.length ?? 0) + pendingAddresses.length +
       pendingPorts.length + pendingProtocols.length + pendingProfileCount + pendingAuthorities.length +
       pendingSignatures.length;
+    const scopedCreates = scopedAddresses.length + scopedPorts.length + scopedProtocols.length +
+      scopedProfiles.length + scopedAuthorities.length + scopedSignatures.length;
+    const visibleCreates = pendingAddressRows.length + pendingPortRows.length + pendingProtocolRows.length +
+      pendingProfileRows.length + pendingAuthorityRows.length + pendingSignatureRows.length;
+    const hiddenCreates = scopedCreates - visibleCreates;
     const securityCount = authorityRows.length + pendingAuthorityRows.length +
       signatureRows.length + pendingSignatureRows.length;
-    const visibleCount = addressRows.length + pendingAddressRows.length + portRows.length +
-      pendingPortRows.length + protocolRows.length + pendingProtocolRows.length +
-      profileRows.length + pendingProfileRows.length + securityCount;
+    const visibleCount = addressRows.length + portRows.length + protocolRows.length +
+      profileRows.length + authorityRows.length + signatureRows.length + visibleCreates;
     const narrowing = query.length > 0 || usageActive;
     const filtersActive = narrowing || this.objectKindFilter !== 'all' ||
       this.profileObjectFilter !== 'all' || this.securityObjectFilter !== 'all';
@@ -10957,6 +10969,11 @@ export class SmithproxyApp extends LitElement {
             if (!securityOnly) this.objectUsageFilter = 'all';
             this.resetObjectFilterScope();
           }) : nothing}
+          ${hiddenCreates > 0 ? html`
+            <span class="list-filter-summary" role="status">
+              ${hiddenCreates.toLocaleString()} new ${hiddenCreates === 1 ? 'object' : 'objects'} hidden by filters
+            </span>
+          ` : nothing}
           ${narrowing && visibleCount > 0 ? html`
             <span class="list-filter-summary" role="status">
               ${visibleCount.toLocaleString()} ${visibleCount === 1 ? 'match' : 'matches'}
