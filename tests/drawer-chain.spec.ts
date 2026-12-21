@@ -11004,12 +11004,23 @@ test('finds administrators without changing account protections or keeping confi
     smithproxy: 'ready', gatewayMode: 'standalone', gatewayAuthenticated: true,
     gatewayAdministrator: 'admin-1',
   }, true);
+  const initial = {revision: `sha256:${'2'.repeat(64)}`, content_hash: `sha256:${'a'.repeat(64)}`};
+  const updated = {revision: `sha256:${'3'.repeat(64)}`, content_hash: `sha256:${'b'.repeat(64)}`};
+  let enabled = false;
+  await page.route('**/api/v1/admin/administrators/enabled', async route => {
+    expect(route.request().postDataJSON()).toEqual({name: 'admin-7', enabled: true});
+    enabled = true;
+    await route.fulfill({json: {
+      state: 'enabled_changed', administrator: 'admin-7', changed: true,
+      ...updated, restart_required: false,
+    }});
+  });
   await page.route('**/api/v1/admin/administrators', async route => route.fulfill({json: {
-    state: 'ready', revision: `sha256:${'2'.repeat(64)}`, content_hash: `sha256:${'a'.repeat(64)}`,
+    state: 'ready', ...(enabled ? updated : initial),
     restart_required: false,
     authentication: {socket_enabled: true, socket_path: '/run/smithproxy/admin-auth.sock'},
     administrators: Array.from({length: 8}, (_, i) => ({
-      name: `admin-${i + 1}`, enabled: i !== 6, password_authentication: true, authorized_keys: [],
+      name: `admin-${i + 1}`, enabled: i !== 6 || enabled, password_authentication: true, authorized_keys: [],
     })),
   }}));
   await page.setViewportSize({width: 390, height: 800});
@@ -11063,6 +11074,17 @@ test('finds administrators without changing account protections or keeping confi
   await expect(search).toBeFocused();
   await expect(status).toHaveValue('all');
   await expect(accounts.getByRole('listitem')).toHaveCount(8);
+
+  await status.selectOption('disabled');
+  await button('Enable admin-7').press('Enter');
+  const result = page.getByText(/admin-7 was enabled/);
+  await expect(result).toBeFocused();
+  await expect(status).toHaveValue('disabled');
+  await expect(page.getByText('No disabled administrators.')).toBeVisible();
+  await button('Clear filters').press('Enter');
+  await expect(search).toBeFocused();
+  await expect(page.getByText('8 enabled', {exact: true})).toBeVisible();
+  await expect(button('Disable admin-7')).toBeEnabled();
 });
 
 test('protects the final enabled administrator in gateway mode', async ({page}) => {

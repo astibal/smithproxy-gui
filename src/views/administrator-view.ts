@@ -67,6 +67,11 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
     if (!disabledCount) return `${enabledCount} enabled`;
     return `${enabledCount} enabled · ${disabledCount} disabled`;
   };
+  const noMatches = () => {
+    if (!byStatus) return 'No administrators match this name.';
+    if (query) return 'No administrators match these filters.';
+    return `No ${filters.status} administrators.`;
+  };
   const signedInName = model.authenticated ? model.currentAdministrator : undefined;
   const showSessionIdentity = inventory && signedInName &&
     !accounts.some(item => item.name === signedInName);
@@ -309,7 +314,7 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
         })}
         </div>
       ` : accounts.length ? html`
-        <p role="status">${byStatus ? 'No administrators match these filters.' : 'No administrators match this name.'}</p>
+        <p role="status">${noMatches()}</p>
       ` : inventory ? html`
         <p>No administrator accounts are configured.</p>
       ` : html`<p>${inventoryUnavailableMessage}</p>`}
