@@ -10490,7 +10490,7 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
   await expect(goToField).toHaveCount(0);
   await gui.getByLabel('Frontend asset root').fill('/srv/smithproxy-gui/assets');
   await gui.getByLabel('Require a trusted frontend gateway for browser access').uncheck();
-  await expect(gui.getByText('Direct standalone browser authentication is used')).toBeVisible();
+  await expect(gui.getByText('Direct standalone browser authentication requires')).toBeVisible();
   await gui.getByLabel('Bind address').fill('0.0.0.0');
   const gateway = gui.getByLabel('Require a trusted frontend gateway for browser access');
   await expect(gateway).toHaveAttribute('aria-invalid', 'true');
@@ -10500,6 +10500,15 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
   await goToField.click();
   await expect(gateway).toBeFocused();
   await expect(gui.locator('.gui-field-error')).toHaveCount(1);
+  const editBind = gui.getByRole('button', {name: 'Edit bind address (0.0.0.0)'});
+  await editBind.click();
+  const bind = gui.getByLabel('Bind address');
+  await expect(bind).toBeFocused();
+  await expect(bind).toBeInViewport();
+  await bind.fill('127.0.0.1');
+  await expect(editBind).toHaveCount(0);
+  await expect(goToField).toHaveCount(0);
+  await bind.fill('0.0.0.0');
   await gateway.check();
   const credential = gui.getByLabel('Expose the rotating browser gateway credential');
   await credential.uncheck();

@@ -88,10 +88,12 @@ type SecondsField = (
   update: (next: number) => void,
 ) => TemplateResult;
 
-function focusInvalidField(event: Event) {
+function focusEditorField(event: Event) {
   const button = event.currentTarget;
   if (!(button instanceof HTMLButtonElement)) return;
-  const field = button.closest('article')?.querySelector<HTMLInputElement>('input[aria-invalid="true"]');
+  const selector = button.hasAttribute('data-edit-bind')
+    ? 'input[data-bind-address]' : 'input[aria-invalid="true"]';
+  const field = button.closest('article')?.querySelector<HTMLInputElement>(selector);
   field?.focus({preventScroll: true});
   field?.scrollIntoView({block: 'center'});
 }
@@ -287,7 +289,15 @@ function renderEditor(
                 ...draft, gateway: {...draft.gateway!, overlapSeconds: next},
               }),
             )}
-          ` : html`<p>Direct standalone browser authentication is used on a loopback listener.</p>`}
+          ` : nothing}
+          ${gatewayRequired ? html`
+            <p><button class="secondary" type="button" data-edit-bind @click=${focusEditorField}>
+              Edit bind address (${draft.backend.bindAddress})
+            </button></p>
+          ` : nothing}
+          ${!draft.gateway && !gatewayRequired ? html`
+            <p>Direct standalone browser authentication requires a loopback address.</p>
+          ` : nothing}
         </div>
       </fieldset>
     </div>
@@ -296,7 +306,7 @@ function renderEditor(
     ${validationIssue ? html`
       <div class="gui-validation">
         <span id="gui-configuration-error" role="alert">${validationIssue.message}</span>
-        <button class="secondary" type="button" @click=${focusInvalidField}>Go to field</button>
+        <button class="secondary" type="button" @click=${focusEditorField}>Go to field</button>
       </div>
     ` : nothing}
     <div class="archive-actions">
@@ -425,7 +435,7 @@ export function renderGuiConfigurationCard(model: GuiConfigurationViewModel) {
   const draft = model.draft;
   const validationIssue = draft ? guiBootstrapConfigurationIssue(draft) : undefined;
   const textField: TextField = (field, label, current, update, placeholder = '') => html`
-    <label><span>${label}</span><input type="text" maxlength="4096"
+    <label><span>${label}</span><input type="text" maxlength="4096" ?data-bind-address=${field === 'backend.bindAddress'}
       aria-invalid=${validationIssue?.field === field ? 'true' : 'false'}
       aria-describedby=${validationIssue?.field === field ? 'gui-configuration-error' : nothing}
       .value=${current} placeholder=${placeholder}
