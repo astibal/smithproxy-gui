@@ -1,14 +1,19 @@
 import {html, nothing} from 'lit';
-import {renderClearFilters} from './list-filters';
 import {repeat} from 'lit/directives/repeat.js';
-import type {InterfaceInventoryEntry} from '../api/system-client';
+import {renderClearFilters} from './list-filters';
+import type {InterfaceAddressSnapshot, InterfaceInventoryEntry} from '../api/system-client';
+
+function addressLabel(address: InterfaceAddressSnapshot) {
+  return `${address.family} · ${interfaceScopeLabel(address.scope)}`;
+}
 
 function matches(item: InterfaceInventoryEntry, query: string) {
-  const values = [item.name, item.role || 'Unassigned', '#' + item.index];
+  const values = [item.name, item.role || 'Unassigned', '#' + item.index, interfaceFlagsLabel(item.flags)];
   if (item.uplink) values.push('Default-route uplink');
+  if (!item.addresses.length) values.push('No addresses');
   const includes = (value: string) => value.toLowerCase().includes(query);
   return values.some(includes) || item.addresses.some(address =>
-    includes(address.family) || includes(`${address.address}/${address.prefixLength}`));
+    includes(addressLabel(address)) || includes(`${address.address}/${address.prefixLength}`));
 }
 
 export function renderInterfaceInventory(
@@ -19,7 +24,7 @@ export function renderInterfaceInventory(
   return html`
     ${inventory.length > 1 || filter ? html`
       <div class="list-filters interface-filters">
-        <label class="list-filter">Interface, role or address
+        <label class="list-filter">Interface, role, link or address
           <input type="search" maxlength="128" .value=${filter}
             @input=${(event: Event) => update((event.currentTarget as HTMLInputElement).value)} />
         </label>
@@ -51,7 +56,7 @@ export function renderInterfaceInventory(
             <td><span class="interface-addresses">
               ${item.addresses.map(address => html`<span class="interface-address">
                 <code>${address.address}/${address.prefixLength}</code>
-                <small>${address.family} · ${interfaceScopeLabel(address.scope)}</small>
+                <small>${addressLabel(address)}</small>
               </span>`)}
               ${item.addresses.length === 0 ? html`<span class="runtime-state">No addresses</span>` : nothing}
             </span></td>

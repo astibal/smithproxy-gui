@@ -13045,9 +13045,20 @@ test('filters observed interfaces without hiding configured role rules', async (
   await page.getByRole('button', {name: 'Network', exact: true}).click();
   await page.getByRole('button', {name: 'Interfaces', exact: true}).click();
   const live = page.getByRole('table', {name: 'Observed network interfaces'});
-  const filter = page.getByRole('searchbox', {name: 'Interface, role or address'});
+  const filter = page.getByRole('searchbox', {name: 'Interface, role, link or address'});
   const rows = live.locator('tbody tr');
   await expect(rows).toHaveCount(3);
+  for (const query of ['loopback', 'HOST', 'IPv6 · host']) {
+    await filter.fill(query);
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText('127.0.0.1/8');
+  }
+  for (const query of ['Lower up', 'global']) {
+    await filter.fill(query);
+    await expect(rows).toHaveCount(2);
+    await expect(live).toContainText('lan0');
+    await expect(live).toContainText('wan0');
+  }
   for (const query of ['wan0', 'OUTSIDE', 'uplink', '2001:DB8::2/64']) {
     await filter.fill(query);
     await expect(rows).toHaveCount(1);
