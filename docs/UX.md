@@ -43,6 +43,25 @@ snapshotu. Ukazuje poslední otevření spojení, poslední validovaný payload,
 poslední přerušení a počet reconnectů. Nevalidní stream se sám bez vědomí
 operátora znovu neaktivuje; explicitní retry je přímo v transportní kartě.
 
+## Monitoring → Sessions
+
+**Session activity** ukazuje celkové počty a provoz podle transportu.
+**Observed connections** ukazuje omezený vzorek aktivních a nedávno uzavřených
+spojení. Obě části se obnovují samostatně. Při rozdílných počtech proto nejdřív
+porovnej čas vzorků a nastavené filtry. Při výpadku jedné části zůstává druhá
+použitelná. Označení `Last rate` znamená poslední známou rychlost.
+
+- Hledání odpovídá části textu. Dotaz `Policy 1` najde i `Policy 10`.
+  Pro jedinou politiku použij `Exact policy`. Výběr se objeví při více názvech
+  ve vzorku a zůstane dostupný, dokud je filtr aktivní.
+- Filtry se kombinují. Kliknutí na název transportu v souhrnu změní pouze
+  transport. Odkaz na aktivní spojení z dashboardu naopak vyčistí předchozí
+  filtry a nastaví `Active only`.
+- Když poslední odpovídající spojení zmizí, filtr zůstane nastavený.
+  Tlačítko `Clear filters` vrátí celý dostupný vzorek.
+- Řazení podle rychlosti a objemu přenosu prochází sestupné, vzestupné
+  a původní pořadí. Rozbalený detail sleduje stejné spojení i po změně pořadí.
+
 ## Drawer chain
 
 První editor se vysune zprava přes přibližně 75–80 % pracovní plochy. Seznam
@@ -63,7 +82,7 @@ breadcrumbů, aby se aktivní editor nezmenšoval.
 ### Pravidla editoru
 
 - sticky hlavička s typem, názvem, stavem draftu a zavřením;
-- sticky patička s validací a akcemi;
+- patička se zobrazí, když má zprávu nebo dostupnou akci;
 - skupiny polí používají více sloupců tam, kde je to čitelné;
 - dlouhé pokročilé sekce jsou sbalitelné;
 - interní scroll vzniká až při skutečně delším obsahu;
@@ -78,7 +97,11 @@ breadcrumbů, aby se aktivní editor nezmenšoval.
   označují výrazným `Pending` badge;
 - System a Captures souhrny používají stejné pending hodnoty jako editory a
   výslovně odlišují draft konfiguraci od dosud nezměněného runtime stavu;
-- `Esc` zavře aktuální úroveň až po vyřešení neuložených změn;
+- při neuložených změnách otevře `Esc` dotaz na jejich zahození. Další
+  `Esc` nebo `Keep editing` zachová změny a vrátí fokus do původního pole,
+  pokud je stále dostupné;
+- po výběru sekce systémových nastavení klávesou Enter nebo mezerníkem
+  přejde Tab na první dostupný ovládací prvek této sekce;
 - browser Back a opuštění stránky používají stejnou ochranu rozepsaných změn;
 - stav řetězce je reprezentován v URL a lze jej obnovit po reloadu.
 
