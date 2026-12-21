@@ -1,4 +1,4 @@
-import {renderClearFilters} from './list-filters';
+import {renderClearFilters, revealPage} from './list-filters';
 import {html, nothing} from 'lit';
 import {repeat} from 'lit/directives/repeat.js';
 import {auditPathLimit, type AuditEntry, type AuditSnapshot, type EventSnapshot} from '../api/system-client';
@@ -240,29 +240,8 @@ export function renderAudit(
     update({...filters, firstRecordId: lastOpen ? undefined : rows[0]?.id});
   };
   const showPage = (event: MouseEvent, next: number) => {
-    const button = event.currentTarget as HTMLButtonElement;
-    const panel = button.closest('.logs-content');
-    // At either end the pressed button becomes disabled. Keep keyboard
-    // navigation in the pager without reversing direction on another Enter.
-    const atBoundary = next === 0 || next + pageSize >= auditEntries.length;
-    if (atBoundary && event.detail === 0) {
-      button.parentElement?.querySelector<HTMLElement>('[role="status"]')?.focus({preventScroll: true});
-    }
+    revealPage(event, next === 0 || next + pageSize >= auditEntries.length, '.audit-row');
     update({...filters, firstRecordId: next === 0 ? undefined : auditEntries[next]?.id});
-
-    // Keep filters visible when they fit. On short screens start at the pager
-    // so the focused control and the first result stay together.
-    requestAnimationFrame(() => {
-      if (!panel?.isConnected) return;
-      const pager = panel.querySelector('.audit-pages');
-      const first = panel.querySelector('.audit-row');
-      if (!pager || !first) return;
-      panel.scrollTop = 0;
-      const bounds = panel.getBoundingClientRect();
-      if (first.getBoundingClientRect().bottom > bounds.bottom) {
-        panel.scrollTop = pager.getBoundingClientRect().top - bounds.top;
-      }
-    });
   };
   return html`
     <div class="section-head">

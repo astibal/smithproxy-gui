@@ -1,5 +1,5 @@
 import {html, nothing} from 'lit';
-import {renderClearFilters} from './list-filters';
+import {renderClearFilters, revealPage} from './list-filters';
 import {repeat} from 'lit/directives/repeat.js';
 import type {NeighborEntrySnapshot} from '../api/system-client';
 import {neighborTotals, orderNeighbors, type NeighborOrder} from '../monitoring/neighbor-order';
@@ -38,12 +38,9 @@ export function renderNeighbors(
   const page = Math.max(0, Math.min(filters.page, pages - 1));
   const start = page * pageSize;
   const rows = results.slice(start, start + pageSize);
-  function changePage(event: Event, page: number) {
-    const button = event.currentTarget as HTMLButtonElement;
-    const controls = button.closest('section')?.querySelector('.neighbor-filters');
+  function changePage(event: MouseEvent, page: number) {
+    revealPage(event, page === 0 || page === pages - 1, '.neighbor-table tbody tr');
     update({...filters, page});
-    // Scroll after replacing the keyed rows so scroll anchoring cannot undo the move.
-    requestAnimationFrame(() => controls?.scrollIntoView({block: 'start'}));
   }
 
   const metric = filters.order === 'upload' || filters.order === 'download' ? filters.order : 'traffic';
@@ -91,13 +88,13 @@ export function renderNeighbors(
     ` : nothing}
     ${pages > 1 || filtered ? html`
       <div class="neighbor-results">
-        <span class="list-filter-summary" role="status">${range}${results.length}
+        <span class="list-filter-summary" role="status" tabindex="-1">${range}${results.length}
           ${filtered ? 'matching' : ''} ${results.length === 1 ? 'endpoint' : 'endpoints'}</span>
         ${pages > 1 ? html`
           <button class="secondary" type="button" ?disabled=${page === 0}
-            @click=${(event: Event) => changePage(event, page - 1)}>Previous</button>
+            @click=${(event: MouseEvent) => changePage(event, page - 1)}>Previous</button>
           <button class="secondary" type="button" ?disabled=${page + 1 >= pages}
-            @click=${(event: Event) => changePage(event, page + 1)}>Next</button>
+            @click=${(event: MouseEvent) => changePage(event, page + 1)}>Next</button>
         ` : nothing}
       </div>
     ` : nothing}
