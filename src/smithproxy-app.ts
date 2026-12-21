@@ -640,7 +640,7 @@ export class SmithproxyApp extends LitElement {
   private localCommitPending = false;
   private drawerHistoryDepth = 0;
   private drawerHistoryNavigationPending = false;
-  private drawerOrigins: HTMLElement[] = [];
+  private drawerOrigins: Array<HTMLElement | undefined> = [];
   private readonly drawerInitialChanges = new Map<string, ReadonlyMap<string, DraftScalar>>();
   private readonly referencePreviewValues = new Map<string, string>();
   private readonly addressPreviewValues = new Map<string, {type?: string; value?: string}>();
@@ -883,9 +883,6 @@ export class SmithproxyApp extends LitElement {
     }
     this.drawerHistoryDepth = 0;
     this.restoreDrawerRoute();
-    const target = this.pendingReturnFocus;
-    this.pendingReturnFocus = undefined;
-    if (target?.isConnected) void this.updateComplete.then(() => target.focus());
   };
 
   private clearSystemProbe(): void {
@@ -4622,10 +4619,9 @@ export class SmithproxyApp extends LitElement {
     }
     this.drawerError = undefined;
     this.pendingCloseIndex = undefined;
-    this.drawerOrigins = [
-      ...this.drawerOrigins.slice(0, this.drawerStore.entries.length - 1),
-      ...(origin ? [origin] : []),
-    ];
+    // A deep link can open parent drawers without a corresponding DOM opener.
+    this.drawerOrigins.length = this.drawerStore.entries.length - 1;
+    this.drawerOrigins.push(origin);
     this.focusMode = false;
     this.syncDrawers(true);
     void this.updateComplete.then(() => this.captureDrawerInitialChanges(entry));
@@ -5160,7 +5156,6 @@ export class SmithproxyApp extends LitElement {
     ]));
     this.drawerStore.clear();
     this.drawerInitialChanges.clear();
-    this.drawerOrigins = [];
     let valid = true;
     for (const entry of route) {
       const candidate = this.drawerCandidate(entry) ?? openEntries.get(`${entry.kind}:${entry.id}`);
@@ -5181,6 +5176,17 @@ export class SmithproxyApp extends LitElement {
         `${location.pathname}${search ? `?${search}` : ''}${location.hash}`,
       );
     }
+    // Only a return to an ancestor should focus the first closed drawer's opener.
+    const restored = this.drawerStore.entries;
+    let shared = 0;
+    for (const entry of restored) {
+      const current = this.drawers[shared];
+      if (!current || this.drawerKey(current) !== this.drawerKey(entry)) break;
+      shared++;
+    }
+    const returning = valid && shared === restored.length && shared < this.drawers.length;
+    const opener = returning ? this.drawerOrigins[shared] : undefined;
+    this.drawerOrigins = this.drawerOrigins.slice(0, shared);
     this.drawers = [...this.drawerStore.entries];
     if (this.drawers[0]?.kind === 'policy') this.activeSection = 'Policy';
     if (this.drawers[0] && [
@@ -5192,7 +5198,10 @@ export class SmithproxyApp extends LitElement {
     }
     else if (this.drawers[0] && this.drawers[0].kind !== 'policy') this.activeSection = 'Objects';
     this.focusMode = false;
-    void this.updateComplete.then(() => this.focusActiveDrawer());
+    void this.updateComplete.then(() => {
+      if (opener?.isConnected) opener.focus();
+      else this.focusActiveDrawer();
+    });
     void this.updateComplete.then(() => {
       for (const entry of this.drawerStore.entries) this.captureDrawerInitialChanges(entry);
     });

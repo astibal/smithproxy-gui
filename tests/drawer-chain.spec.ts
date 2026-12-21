@@ -6512,6 +6512,28 @@ test('does not reopen an editor when a snapshot during drawer close precedes pop
   await expect(editor).toBeVisible();
 });
 
+test('returns keyboard focus to each policy opener on browser Back', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Policy', exact: true}).click();
+  const policy = page.getByRole('button', {name: /Policy 1 office/i});
+  await policy.press('Enter');
+  const reference = page.getByRole('button', {name: 'office', exact: true});
+  await reference.press('Enter');
+  await expect(page.getByRole('dialog', {name: 'Edit office'})).toBeVisible();
+
+  await page.goBack();
+  await expect(reference).toBeFocused();
+  await expect(reference).toBeInViewport();
+  await page.goForward();
+  await expect(page.getByRole('dialog', {name: 'Edit office'})).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('dialog', {name: 'Edit office'})).toHaveCount(0);
+  await page.goBack();
+  await expect(policy).toBeFocused();
+  await expect(policy).toBeInViewport();
+});
+
 test('restores drawer routes and manages focus across the chain', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
   await page.goto('/');
