@@ -1084,8 +1084,22 @@ export const smithproxyAppStyles = css`
     .object-subnav { margin-left: 5px; padding-left: 2px; }
   }
 
+  /* Keep the account and search together when restart actions fill the first row. */
+  @media (min-width: 621px) {
+    .main:has(.config-workflow .restart-required) {
+      grid-template-rows: auto minmax(0, 1fr) var(--console-height, 0px);
+    }
+    .topbar:has(.restart-required) { flex-wrap: wrap; gap: 6px 8px; padding-block: 8px; }
+    .topbar:has(.restart-required) h1 { flex: none; }
+    .topbar:has(.restart-required) p { display: none; }
+    .topbar:has(.restart-required) .header-tools {
+      display: flex; flex: 1 0 auto; align-items: center; gap: 8px;
+    }
+    .topbar:has(.restart-required) .search { flex: 1; min-width: 120px; max-width: 300px; margin-left: auto; }
+  }
+
   /* A pending restart can coexist with both draft review and startup save. */
-  @media (max-width: 900px) {
+  @media (max-width: 620px) {
     .main:has(.config-workflow .primary ~ .restart-required) {
       grid-template-rows: auto minmax(0, 1fr) var(--console-height, 0px);
     }

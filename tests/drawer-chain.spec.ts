@@ -13411,7 +13411,7 @@ for (const draft of [false, true]) {
   test(`keeps pending GUI restart and sign out reachable with ${draft ? 'draft and startup actions' : 'saved configuration'}`, async ({page}) => {
     await mockSystemApi(page, {
       smithproxy: 'ready', gatewayMode: 'standalone', gatewayAuthenticated: true,
-      gatewayAdministrator: 'admin', unsavedConfig: draft, configSaveReady: true,
+      gatewayAdministrator: 'regional-operations-administrator', unsavedConfig: draft, configSaveReady: true,
       initialDraftChanges: draft ? [{path: 'policy.[0].action', value: 'reject'}] : [],
     }, true);
     await page.route('**/api/v1/config/gui', route => route.fulfill({json: {
@@ -13423,9 +13423,12 @@ for (const draft of [false, true]) {
     const header = page.locator('.topbar');
     const restart = header.getByRole('button', {name: 'GUI restart pending'});
     await expect(restart).toBeVisible();
-    for (const width of [390, 360, 621, 768, 901, 1024, 1152, 1280]) {
+    for (const width of [320, 390, 360, 621, 768, 901, 1024, 1121, 1200, 1280, 1321]) {
       await page.setViewportSize({width, height: 844});
       await expect(restart).toBeInViewport({ratio: 1});
+      const title = header.getByRole('heading', {name: 'Dashboard'});
+      await expect(title).toBeVisible();
+      expect(await title.evaluate(node => node.clientWidth >= node.scrollWidth), String(width)).toBe(true);
       await expect(header.getByRole('button', {name: 'Sign out'})).toBeInViewport({ratio: 1});
       if (draft) {
         await expect(header.getByRole('button', {name: /Review draft/})).toBeInViewport({ratio: 1});
