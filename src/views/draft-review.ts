@@ -54,13 +54,13 @@ export function renderDraftValue(value: DraftScalar) {
     return html`<details class="draft-full-value">
       <summary><span>${summary.length > 160 ? summary.slice(0, 157) + '…' : summary}</span>
         <span>${value.length} ${value.length === 1 ? 'item' : 'items'}</span></summary>
-      <ol>${value.map(item => html`<li>${item}</li>`)}</ol>
+      <ol tabindex="0">${value.map(item => html`<li>${item}</li>`)}</ol>
     </details>`;
   }
   if (typeof value === 'string' && value.length > 160) {
     return html`<details class="draft-full-value">
       <summary><span>${summary}</span><span>Full value</span></summary>
-      <pre>${value}</pre>
+      <pre tabindex="0">${value}</pre>
     </details>`;
   }
   return summary;

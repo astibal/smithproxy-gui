@@ -5078,6 +5078,35 @@ test('keeps draft disclosure and keyboard focus with surviving rows after remova
   await expect(page.getByRole('heading', {name: 'No pending changes'})).toBeFocused();
 });
 
+test('reads long draft values to the end using only the keyboard', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 800});
+  const names = Array.from({length: 40}, (_, i) => 'office-network-' + i);
+  await mockSystemApi(page, {
+    smithproxy: 'ready',
+    initialDraftChanges: [
+      {path: 'policy.[0].dst', value: names},
+      {path: 'settings.webhook.url', value: 'https://example.test/' + 'segment/'.repeat(75)},
+    ],
+  }, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Review draft · 2'}).click();
+  const table = page.getByRole('table', {name: 'Pending draft changes'});
+  for (const selector of ['ol', 'pre']) {
+    const detail = table.locator('details').filter({has: page.locator(selector)});
+    await detail.locator('summary').press('Enter');
+    const value = detail.locator(selector);
+    expect(await value.evaluate(node => node.scrollHeight > node.clientHeight)).toBe(true);
+    await page.keyboard.press('Tab');
+    await expect(value).toBeFocused();
+    await page.keyboard.press('End');
+    await expect.poll(() => value.evaluate(node =>
+      node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThan(2);
+    await page.keyboard.press('Shift+Tab');
+    await expect(detail.locator('summary')).toBeFocused();
+    await page.keyboard.press('Enter');
+  }
+});
+
 test('reveals values beyond draft previews without entering an editor', async ({page}) => {
   const name = 'office-'.repeat(24) + 'east';
   const state: MockState = {
