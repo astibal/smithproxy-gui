@@ -6,6 +6,7 @@ export interface ApplicationHeaderViewModel {
   title: string;
   description: string;
   liveConfiguration: boolean;
+  configurationCached: boolean;
   runningUnsaved: boolean;
   draftChangeCount: number;
   reviewingDraft: boolean;
@@ -83,8 +84,8 @@ export function renderApplicationHeader(model: ApplicationHeaderViewModel): Temp
     ${model.liveConfiguration ? html`
       <div class="config-workflow" role="group" aria-label="Configuration changes">
         ${!model.runningUnsaved && !model.draftChangeCount && !model.guiRestartPending ? html`
-          <span class="config-saved">Running configuration saved</span>
-          <span class="config-saved compact">Saved</span>
+          <span class="config-saved">${model.configurationCached ? 'Cached configuration' : 'Running configuration saved'}</span>
+          <span class="config-saved compact">${model.configurationCached ? 'Cached' : 'Saved'}</span>
         ` : nothing}
         ${model.draftChangeCount > 0 && !model.reviewingDraft ? html`
           <button class="primary" type="button"

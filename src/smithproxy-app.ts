@@ -1066,6 +1066,11 @@ export class SmithproxyApp extends LitElement {
         state: 'unavailable',
         detail: 'Interface monitoring is unavailable while the management service is offline.',
       };
+      // A successful status retry alone cannot confirm the cached configuration.
+      if (this.snapshot && this.configReadAvailable) {
+        this.configError ??= 'Showing the last configuration snapshot after a management outage.';
+        this.nextConfigRefreshAt = 0;
+      }
       // A stream update may have arrived while the status request was pending.
       if (this.eventsAvailable && this.operationalEvents === eventsBeforeProbe) {
         this.eventsError = 'Event history could not be refreshed while management was offline.';
@@ -11708,13 +11713,23 @@ export class SmithproxyApp extends LitElement {
     ];
   }
 
+  private get configurationCached(): boolean {
+    return this.snapshot !== undefined && this.configError !== undefined;
+  }
+
+  private configurationStatusLabel(): string {
+    if (!this.snapshot) return this.configError || !this.configReadAvailable ? 'Unavailable' : 'Loading';
+    const state = this.configurationCached ? 'Cached' : displayState(this.snapshot.state);
+    return this.configRefreshDeferred ? `${state} · update waiting` : state;
+  }
+
   private renderOperationalHealth() {
     const items = [
       {name: 'Management connection', state: this.systemStatus.smithproxy, checked: this.systemStatus.checkedAtUnixMs,
         lastSuccess: this.systemStatus.lastSuccessAtUnixMs, intervalMs: 5_000, target: 'connectivity'},
       ...this.monitoringSources(),
       ...(this.configReadAvailable || this.snapshot ? [{
-        name: 'Configuration', state: this.snapshot?.state ?? 'starting',
+        name: 'Configuration', state: this.configurationCached ? 'cached' : this.snapshot?.state ?? 'starting',
         checked: this.snapshot?.checkedAtUnixMs ?? null,
         lastSuccess: this.snapshot?.lastSuccessAtUnixMs ?? null, intervalMs: 30_000, target: 'configuration',
       }] : []),
@@ -16460,6 +16475,7 @@ export class SmithproxyApp extends LitElement {
             title: sectionTitle,
             description: sectionDescriptions[this.activeSection],
             liveConfiguration: this.snapshot?.source === 'live',
+            configurationCached: this.configurationCached,
             runningUnsaved: this.snapshot?.unsaved === true,
             draftChangeCount: this.draftChangeCount,
             reviewingDraft: this.activeSection === 'Draft',
@@ -16551,14 +16567,10 @@ export class SmithproxyApp extends LitElement {
           draftChangeCount: this.draftChangeCount,
           reviewingDraft: this.activeSection === 'Draft',
           unmappedConfigurationCount,
-          configurationTitle: this.configRefreshDeferred
+          configurationTitle: this.configError ?? (this.configRefreshDeferred
             ? 'The current view is held while an editor or draft is active. Pending updates will load afterward.'
-            : this.configError ?? this.snapshot?.detail ?? '',
-          configurationLabel: `${this.snapshot
-            ? `${displayState(this.snapshot.state)}${this.configError ? ' · refresh failed' : ''}`
-            : this.configError ? 'Unavailable'
-            : this.configReadAvailable ? 'Loading' : 'Unavailable'}${
-            this.configRefreshDeferred ? ' · update waiting' : ''}`,
+            : this.snapshot?.detail ?? ''),
+          configurationLabel: this.configurationStatusLabel(),
           configurationAccess: {
             visible: gateway.label !== 'Verified',
             tone: gateway.tone,

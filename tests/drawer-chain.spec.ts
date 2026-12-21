@@ -6821,15 +6821,33 @@ test('retires stale monitoring and log counts when the status probe fails', asyn
   await expect(management).toContainText('Unknown');
   await expect(management).not.toContainText('Never sampled');
   await expect(status).not.toContainText('Freshness: No data');
+  await expect(status).toContainText('Config: Cached');
+  await expect(page.getByText('Cached configuration', {exact: true})).toBeVisible();
+  await expect(page.getByRole('row').filter({hasText: 'Configuration'})).toContainText('Cached');
   await expect(badges).toHaveCount(0);
   await page.getByRole('button', {name: 'Logs', exact: true}).click();
   const logs = page.locator('.logs-content');
   await expect(logs.locator('.metrics-message time')).toBeVisible();
   await expect(logs.getByRole('list')).toContainText('Configuration refresh did not converge');
 
+  let releaseSnapshot!: () => void;
+  const held = new Promise<void>(resolve => { releaseSnapshot = resolve; });
+  await page.route('**/api/v1/config/snapshot', async route => {
+    await held;
+    await route.fallback();
+  });
+  const retry = page.waitForRequest('**/api/v1/config/snapshot');
   offline = false;
-  await refresh();
-  await expect(status).toContainText('Management: Online');
+  try {
+    await refresh();
+    await retry;
+    await expect(status).toContainText('Management: Online');
+    await expect(status).toContainText('Config: Cached');
+  } finally {
+    releaseSnapshot();
+  }
+  await expect(status).toContainText('Config: Ready');
+  await expect(page.getByText('Running configuration saved')).toBeVisible();
   await expect(status).toContainText('Alerts: 1 active');
   await expect(badges).toHaveText(['1', '1']);
   await expect(logs.locator('.metrics-message time')).toHaveCount(0);
