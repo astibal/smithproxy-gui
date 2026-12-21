@@ -1781,9 +1781,15 @@ export class SmithproxyApp extends LitElement {
     // A conflict already refreshed the inventory in handleAdministratorMutationFailure.
     if (reload) await this.loadAdministratorInventory();
     await this.updateComplete;
-    if (this.administratorAccessIsCurrent(accessEpoch)) {
-      this.renderRoot.querySelector('[data-admin-result]')?.scrollIntoView({block: 'nearest'});
-    }
+    if (!this.administratorAccessIsCurrent(accessEpoch)) return;
+
+    // The form or action may have disappeared while the inventory reloaded.
+    // Leave focus alone if the administrator already moved to another control.
+    const result = this.renderRoot.querySelector<HTMLElement>('[data-admin-result]');
+    if (!result) return;
+    const focusLost = this.ownerDocument.activeElement === this.ownerDocument.body;
+    if (focusLost) result.focus({preventScroll: true});
+    result.scrollIntoView({block: 'nearest'});
   }
 
   /** Toggles native password login without weakening the independent SSH-key path. */

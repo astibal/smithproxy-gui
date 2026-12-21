@@ -74,7 +74,7 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
     : 'Administrator inventory is unavailable until configuration access is verified.';
 
   const errorNotice = model.error ? html`
-    <div class="metrics-message danger" role="alert" data-admin-result>${model.error}</div>` : nothing;
+    <div class="metrics-message danger" role="alert" tabindex="-1" data-admin-result>${model.error}</div>` : nothing;
 
   return html`<article class="domain-card job-card" data-system-section="administrators">
     <header>
@@ -92,7 +92,7 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
     ` : nothing}
     ${editor || keysEditor ? nothing : errorNotice}
     ${model.success ? html`
-      <div class="metrics-message success" role="status" data-admin-result>${model.success}</div>` : nothing}
+      <div class="metrics-message success" role="status" tabindex="-1" data-admin-result>${model.success}</div>` : nothing}
     ${editor ? html`
       <form class="archive-resource-editor gui-config-editor administrator-password"
         @submit=${(event: SubmitEvent) => {

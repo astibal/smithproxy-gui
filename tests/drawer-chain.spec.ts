@@ -10610,7 +10610,7 @@ test('manages Core-owned administrators independently from GUI service settings'
     'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMSbCxvjqfJdrGJXrJ7rAF/rLnd6PhPkzxGfYOwPp2D/ operations@host',
   );
   await expect(keys).toHaveAccessibleDescription(/1 of 32 keys/);
-  await saveKeys.click();
+  await saveKeys.press('Enter');
   await expect.poll(() => mutations.at(-1)).toEqual({
     path: '/api/v1/admin/administrators/authorized-keys',
     body: {name: 'operations-admin', authorized_keys: [
@@ -10619,6 +10619,9 @@ test('manages Core-owned administrators independently from GUI service settings'
   });
   const saved = card.getByRole('status').filter({hasText: 'operations-admin SSH keys changed'});
   await expect(saved).toBeInViewport({ratio: 1});
+  await expect(saved).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(card.getByRole('button', {name: 'Add administrator'})).toBeFocused();
   await expect(operations).toContainText('1 SSH key');
   await card.getByRole('button', {name: 'Edit SSH keys for operations-admin'}).click();
   await keys.fill('  ' + await keys.inputValue() + '\n\n');
