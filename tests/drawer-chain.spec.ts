@@ -1259,6 +1259,19 @@ test('offers the slide-out CLI only when a real broker capability is available',
   await expect.poll(() => cliInputs.map(input => input.toString())).toEqual(
     Array(3).fill('configure engine\redit policy\redit [0]\r'),
   );
+
+  for (const [width, height] of [[568, 320], [375, 640]]) {
+    await page.setViewportSize({width, height});
+    await objectConsole.scrollIntoViewIfNeeded();
+    await expect(objectConsole).toBeInViewport({ratio: 0.99});
+    const body = editor.locator('.drawer-body');
+    await body.scrollIntoViewIfNeeded();
+    await expect(body).toBeInViewport({ratio: 0.99});
+    const close = editor.locator('.drawer-foot').getByRole('button', {name: 'Close', exact: true});
+    await close.click({trial: true});
+  }
+  await editor.getByRole('button', {name: 'Close object CLI panel'}).click();
+  await expect(page.getByPlaceholder('Search configuration')).toBeVisible();
 });
 
 test('keeps terminal Escape inside the CLI while reviewing search results', async ({page}) => {
