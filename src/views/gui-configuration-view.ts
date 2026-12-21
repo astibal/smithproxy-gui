@@ -15,7 +15,7 @@ export type EditableGuiConfiguration = GuiBootstrapConfiguration & {
   disabled?: Partial<OptionalSections>;
 };
 
-export const guiSectionDefaults = {
+const guiSectionDefaults = {
   frontend: {
     assetRoot: '/usr/share/smithproxy-gui',
   },
@@ -39,6 +39,18 @@ export const guiSectionDefaults = {
     overlapSeconds: 3600,
   },
 };
+
+export function createGuiDraft(value: GuiConfiguration | undefined): EditableGuiConfiguration {
+  const current = value?.state === 'ready' ? value : undefined;
+  return {
+    backend: current?.backend ? {...current.backend} : {
+      bindAddress: '127.0.0.1', port: 18082, basePath: '/smithproxy-gui',
+    },
+    frontend: current?.frontend ? {...current.frontend} : undefined,
+    smithproxy: current ? current.smithproxy : guiSectionDefaults.smithproxy,
+    gateway: current?.gateway ? {...current.gateway} : undefined,
+  };
+}
 
 function toggleSection(draft: EditableGuiConfiguration, section: keyof OptionalSections, enabled: boolean) {
   if (enabled) {

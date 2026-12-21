@@ -143,7 +143,6 @@ import {
 } from './views/draft-review';
 import {parsePlacement, placementValue, renderPlacementOptions} from './views/draft-placement';
 import {renderApplicationHeader, renderStatusBar} from './views/application-chrome';
-import {guiStartupChanges} from './app/gui-startup-changes';
 import type {EditableGuiConfiguration, GuiConfigurationViewModel} from './views/gui-configuration-view';
 import {renderTrafficHistory, SamplePosition} from './views/traffic-history';
 import {initialArchiveList, renderCoverageList} from './views/archive-list';
@@ -2023,15 +2022,7 @@ export class SmithproxyApp extends LitElement {
 
   private editGuiConfiguration(): void {
     if (typeof this.managementViews === 'string') return;
-    const current = this.guiConfiguration?.state === 'ready' ? this.guiConfiguration : undefined;
-    this.guiConfigurationDraft = {
-      backend: current?.backend ? {...current.backend} : {
-        bindAddress: '127.0.0.1', port: 18082, basePath: '/smithproxy-gui',
-      },
-      frontend: current?.frontend ? {...current.frontend} : undefined,
-      smithproxy: current ? current.smithproxy : this.managementViews.guiSectionDefaults.smithproxy,
-      gateway: current?.gateway ? {...current.gateway} : undefined,
-    };
+    this.guiConfigurationDraft = this.managementViews.createGuiDraft(this.guiConfiguration);
     this.guiConfigurationError = undefined;
   }
 
@@ -2145,7 +2136,8 @@ export class SmithproxyApp extends LitElement {
     const draft = this.guiConfigurationDraft;
     if (!this.systemClient || !this.configSaveAvailable || !draft || !revision || !archiveHash ||
         this.guiConfigurationBusy) return;
-    if (!guiStartupChanges(this.guiConfiguration, draft).length) return;
+    if (typeof this.managementViews === 'string') return;
+    if (!this.managementViews.guiStartupChanges(this.guiConfiguration, draft).length) return;
     this.guiConfigurationBusy = true;
     this.guiConfigurationError = undefined;
     const accessEpoch = this.configurationAccessEpoch;
