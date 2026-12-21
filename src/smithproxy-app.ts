@@ -151,7 +151,7 @@ import {guiStartupChanges} from './app/gui-startup-changes';
 import type {EditableGuiConfiguration} from './views/gui-configuration-view';
 import {renderTrafficHistory, SamplePosition} from './views/traffic-history';
 import {initialArchiveList, renderCoverageList} from './views/archive-list';
-import {renderBackgroundOperations} from './views/background-operations';
+import {operationCounts, renderBackgroundOperations} from './views/background-operations';
 import {renderRunningConfiguration} from './views/running-configuration';
 import type {ArchiveOperation} from './views/startup-configuration';
 import {renderInterfaceInventory} from './views/interface-inventory';
@@ -2568,10 +2568,7 @@ export class SmithproxyApp extends LitElement {
         eventCount: this.operationalEvents.events.length,
         activeAlertCount: this.operationalAlerts.alerts.length,
         auditEntryCount: this.managementAudit.entries.length,
-        jobCount: this.backendJobs.jobs.length,
-        activeJobCount: this.backendJobs.jobs.filter(job =>
-          job.state === 'queued' || job.state === 'running' || job.state === 'cancelling').length,
-        failedJobCount: this.backendJobs.jobs.filter(job => job.state === 'failed').length,
+        ...operationCounts(this.backendJobs),
       },
       configuration: {
         source: this.snapshot?.source ?? 'unavailable',
@@ -16322,12 +16319,11 @@ export class SmithproxyApp extends LitElement {
     const alertTone = this.alertsError || hasCriticalAlert ? 'danger' : activeAlertCount > 0 ? 'warning' : 'success';
     const streamTone = this.eventStreamError || this.eventStreamState === 'invalid' ? 'danger' :
       this.eventStreamState === 'live' ? 'success' : 'warning';
-    const activeJobCount = this.backendJobs.jobs.filter(job =>
-      job.state === 'queued' || job.state === 'running' || job.state === 'cancelling').length;
-    const failedJobCount = this.backendJobs.jobs.filter(job => job.state === 'failed').length;
+    const {activeJobCount, failedJobCount} = operationCounts(this.backendJobs);
+    const jobsUnavailable = this.jobsError !== undefined || !this.jobsAvailable;
     const jobTone = this.jobsError ? 'danger' : !this.jobsAvailable ? 'warning' :
       failedJobCount > 0 ? 'danger' : activeJobCount > 0 ? 'warning' : 'success';
-    const attentionJobCount = activeJobCount + failedJobCount;
+    const attentionJobCount = jobsUnavailable ? 0 : activeJobCount + failedJobCount;
     const attentionEventCount = this.operationalEvents.events.filter(needsAttention).length;
     const unmappedConfigurationCount = (this.snapshot?.unmappedSections.length ?? 0) +
       (this.snapshot?.unmappedPaths.length ?? 0);
@@ -16516,10 +16512,10 @@ export class SmithproxyApp extends LitElement {
           eventTitle: this.eventStreamError ?? this.eventsError ??
             'Open operational event transport health',
           eventLabel: displayState(this.eventStreamState),
-          operationVisible: this.jobsError !== undefined || !this.jobsAvailable || attentionJobCount > 0,
+          operationVisible: jobsUnavailable || attentionJobCount > 0,
           operationTone: jobTone,
-          operationTitle: this.jobsError ?? 'Open the bounded background operation queue',
-          operationLabel: this.jobsError || !this.jobsAvailable
+          operationTitle: this.jobsError ?? 'Open background operations',
+          operationLabel: jobsUnavailable
             ? 'Unavailable'
             : failedJobCount > 0 && activeJobCount > 0
               ? `${activeJobCount} active · ${failedJobCount} failed`

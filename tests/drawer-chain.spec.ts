@@ -8726,6 +8726,40 @@ test('surfaces active backend work in the status bar and System view', async ({p
   await expect(jobsCard).not.toContainText('sha256:');
 });
 
+test('retires stale operation counts and restores live progress after recovery', async ({page}) => {
+  const now = Date.now();
+  await mockSystemApi(page, {smithproxy: 'ready', now, backendJobs: [{
+    id: 'job-01234567-89ab-4def-8123-456789abcdef', type: 'config-refresh',
+    state: 'running', phase: 'refreshing', progress_percent: 50, cancelable: false,
+    created_at_unix_ms: now - 1000, updated_at_unix_ms: now, deadline_at_unix_ms: now + 30000,
+    owner: null, result: null,
+  }]});
+  let unavailable = false;
+  await page.route('**/api/v1/jobs', route => unavailable ? route.fulfill({status: 503}) : route.fallback());
+  await page.goto('/');
+  const active = page.getByRole('button', {name: /Operations: 1 active/});
+  await active.click();
+  const badge = page.locator('.system-nav-item .nav-badge');
+  const progress = page.getByRole('progressbar', {name: 'Configuration refresh'});
+  await expect(badge).toHaveText('1');
+  await expect(progress).toBeVisible();
+
+  const refresh = () => page.evaluate(() => window.dispatchEvent(new Event('online')));
+  unavailable = true;
+  await refresh();
+  await expect(page.getByRole('button', {name: /Operations: Unavailable/})).toBeVisible();
+  await expect(badge).toHaveCount(0);
+  await expect(progress).toHaveCount(0);
+  await expect(page.getByText('Last seen at 50%')).toBeVisible();
+
+  unavailable = false;
+  await refresh();
+  await expect(active).toBeVisible();
+  await expect(badge).toHaveText('1');
+  await expect(progress).toBeVisible();
+  await expect(page.getByText('Last seen at 50%')).toHaveCount(0);
+});
+
 test('keeps older failures visible ahead of completed work in Operations', async ({page}) => {
   const now = Date.now();
   const backendJobs = Array.from({length: 8}, (_, index) => ({

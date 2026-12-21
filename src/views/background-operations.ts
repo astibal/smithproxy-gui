@@ -1,7 +1,17 @@
 import {html, nothing} from 'lit';
 import type {JobRecord, JobSnapshot} from '../api/system-client';
 
-function operationRow(job: JobRecord) {
+export function operationCounts(snapshot: JobSnapshot) {
+  let activeJobCount = 0;
+  let failedJobCount = 0;
+  for (const {state} of snapshot.jobs) {
+    if (state === 'queued' || state === 'running' || state === 'cancelling') activeJobCount++;
+    if (state === 'failed') failedJobCount++;
+  }
+  return {jobCount: snapshot.jobs.length, activeJobCount, failedJobCount};
+}
+
+function operationRow(job: JobRecord, current: boolean) {
   const running = job.state === 'running';
   const failed = job.state === 'failed';
   const updated = new Date(job.updatedAtUnixMs);
@@ -17,8 +27,10 @@ function operationRow(job: JobRecord) {
     </span>
     ${running ? html`
       <span>${phase}<small>Deadline ${new Date(job.deadlineAtUnixMs).toLocaleString()}</small></span>
-      <span class="job-progress"><progress aria-label="Configuration refresh" max="100"
-        .value=${job.progressPercent}></progress><small>${job.progressPercent}%</small></span>
+      ${current ? html`
+        <span class="job-progress"><progress aria-label="Configuration refresh" max="100"
+          .value=${job.progressPercent}></progress><small>${job.progressPercent}%</small></span>
+      ` : html`<span class="system-state warning">Last seen at ${job.progressPercent}%</span>`}
     ` : html`
       <span>${job.result}</span>
       <span class="system-state ${failed ? 'danger' : 'success'}">${failed ? 'Failed' : 'Succeeded'}</span>
@@ -31,6 +43,7 @@ export function renderBackgroundOperations(snapshot: JobSnapshot, available: boo
   const ready = available && !error && received;
   // The status bar counts the entire queue. Keep all active and failed jobs
   // visible even when newer successes would push them out of a recent list.
+  const renderRow = (job: JobRecord) => operationRow(job, ready);
   const newest = [...snapshot.jobs].reverse();
   const attention = newest.filter(job => job.state !== 'succeeded');
   const completed = newest.filter(job => job.state === 'succeeded');
@@ -49,11 +62,11 @@ export function renderBackgroundOperations(snapshot: JobSnapshot, available: boo
     ${newest.length ? html`
       ${!ready ? html`<p class="impact">Last known states from ${new Date(snapshot.generatedAtUnixMs).toLocaleString()}.</p>` : nothing}
       <div class="job-list">
-        ${attention.map(operationRow)}
-        ${completed.slice(0, recent).map(operationRow)}
+        ${attention.map(renderRow)}
+        ${completed.slice(0, recent).map(renderRow)}
         ${older.length ? html`<details>
           <summary>More successful operations (${older.length})</summary>
-          <div class="job-list">${older.map(operationRow)}</div>
+          <div class="job-list">${older.map(renderRow)}</div>
         </details>` : nothing}
       </div>
     ` : nothing}
