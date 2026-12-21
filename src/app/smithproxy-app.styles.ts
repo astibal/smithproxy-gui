@@ -220,6 +220,7 @@ export const smithproxyAppStyles = css`
   .list-filters > .list-filter:first-of-type { flex: 1 1 260px; }
   .list-filter input, .list-filter select,
   .gui-config-section input:not([type='checkbox']) { width: 100%; min-height: 36px; padding: 7px 9px; border: 1px solid var(--app-border); border-radius: 3px; background: var(--app-input); color: var(--app-text); }
+  .session-policy { max-width: min(220px, 100%); grid-template-columns: minmax(0, 1fr); }
   .list-filter-summary { align-self: center; color: var(--app-muted); font-size: 12px; white-space: nowrap; }
   .policy-bulk-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--app-border); background: var(--app-raised); }
   .policy-bulk-actions strong { margin-right: auto; }

@@ -128,6 +128,7 @@ type MockState = {
   emptySecurityAssets?: boolean;
   staleActivity?: boolean;
   dnsBytes?: number;
+  dnsPolicy?: string;
   sessionClassifications?: string[];
   configFetches?: number;
   configFailuresRemaining?: number;
@@ -444,7 +445,7 @@ async function mockSystemApi(
          first_seen_at_unix_ms: sampledAt - 30_000, last_seen_at_unix_ms: sampledAt,
          closed_at_unix_ms: null},
         {id: 'session-2', source_address: '2001:db8::11', source_port: '49820',
-         destination_address: '2001:db8::53', destination_port: '53', protocol: 'udp', policy: 'DNS',
+         destination_address: '2001:db8::53', destination_port: '53', protocol: 'udp', policy: state.dnsPolicy ?? 'DNS',
          sift_classifications: ['DNS'], lored_classifications: [], lored_status: 'classified',
          speed_up: 0, speed_down: 0, bytes_up: state.dnsBytes ?? 128, bytes_down: 256, active: false,
          first_seen_at_unix_ms: sampledAt - 80_000, last_seen_at_unix_ms: sampledAt - 20_000,
@@ -7427,6 +7428,8 @@ test('opens active sessions without stale filters from the dashboard', async ({p
   const state = page.getByRole('combobox', {name: 'Filter sessions by state'});
   const transport = page.getByRole('combobox', {name: 'Filter sessions by transport'});
   const query = page.getByRole('searchbox', {name: 'Filter observed sessions'});
+  const policy = page.getByRole('combobox', {name: 'Filter sessions by exact policy'});
+  await policy.selectOption('DNS');
   await state.selectOption('closed');
   await transport.selectOption('udp');
   await query.fill('DNS');
@@ -7436,6 +7439,7 @@ test('opens active sessions without stale filters from the dashboard', async ({p
   await expect(state).toHaveValue('active');
   await expect(transport).toHaveValue('');
   await expect(query).toHaveValue('');
+  await expect(policy).toHaveValue('');
   await expect(page.getByRole('table', {name: 'Observed proxy sessions'})).toContainText('Policy 1');
 });
 
@@ -7738,6 +7742,34 @@ test('keeps session totals available if the connection table fails to load', asy
   await expect(activity.getByRole('alert')).toContainText('Could not load connections');
   await expect(activity.getByRole('table', {name: 'Session traffic by transport'})).toContainText('tls');
   await expect(activity.getByRole('button', {name: /Filter connections by/})).toHaveCount(0);
+});
+
+test('filters observed sessions by exact policy across changing samples', async ({page}) => {
+  const state: MockState = {smithproxy: 'ready', dnsPolicy: 'Policy 10'};
+  await mockSystemApi(page, state, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Monitoring', exact: true}).click();
+  await page.getByRole('button', {name: 'Sessions', exact: true}).click();
+  const filters = page.getByRole('search', {name: 'Filter observed sessions'});
+  const policy = filters.getByRole('combobox', {name: 'Filter sessions by exact policy'});
+  const rows = page.getByRole('table', {name: 'Observed proxy sessions'}).locator('tbody tr');
+  await filters.getByRole('searchbox').fill('Policy 1');
+  await expect(rows).toHaveCount(2);
+  await policy.selectOption('Policy 1');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('192.0.2.10');
+  await policy.selectOption('Policy 10');
+  await expect(rows).toContainText('2001:db8::11');
+  state.dnsPolicy = 'Long policy '.repeat(10).trim();
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(rows).toContainText('No sessions match');
+  await expect(policy).toHaveValue('Policy 10');
+  await page.setViewportSize({width: 320, height: 800});
+  expect(await filters.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await filters.getByRole('button', {name: 'Clear filters'}).click();
+  await expect(rows).toHaveCount(2);
+  await expect(policy).toHaveValue('');
+  await expect(policy.locator('option')).toHaveCount(3);
 });
 
 test('narrows observed connections from a transport summary without losing local filters', async ({page}) => {
@@ -13570,6 +13602,7 @@ test('finds a long destination in a full sample and follows it through a refresh
   const filter = page.getByRole('searchbox', {name: 'Filter observed sessions'});
   const rows = table.locator('tbody tr');
   await expect(rows).toHaveCount(512);
+  await expect(page.getByRole('combobox', {name: 'Filter sessions by exact policy'})).toHaveCount(0);
   const destination = await rows.last().locator('code').last().innerText();
   await filter.fill(destination);
   await expect(filter).toHaveValue(destination);

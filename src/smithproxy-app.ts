@@ -470,6 +470,7 @@ export class SmithproxyApp extends LitElement {
   @state() private sessionActivity: SessionActivitySnapshot = initialSessionActivity;
   @state() private liveSessions: LiveSessionSnapshot = initialLiveSessions;
   @state() private sessionSort: SessionSort | undefined;
+  @state() private sessionPolicy = '';
   @state() private sessionTransport = '';
   @state() private sessionListQuery = '';
   @state() private sessionStateFilter: SessionStateFilter = 'all';
@@ -12053,6 +12054,7 @@ export class SmithproxyApp extends LitElement {
     if (target === 'sessions') {
       this.sessionStateFilter = 'active';
       this.sessionTransport = '';
+      this.sessionPolicy = '';
       this.sessionListQuery = '';
       this.inspectedSessionId = undefined;
     }
@@ -12499,11 +12501,13 @@ export class SmithproxyApp extends LitElement {
       notice: this.renderCollectorNotice(presentation, live.lastSuccessAtUnixMs),
       query: this.sessionListQuery,
       transport: this.sessionTransport,
+      policy: this.sessionPolicy,
       state: this.sessionStateFilter,
       sort: this.sessionSort,
       inspected: this.inspectedSessionId,
       onQuery: value => { this.sessionListQuery = value; },
       onTransport: value => { this.sessionTransport = value; },
+      onPolicy: value => { this.sessionPolicy = value; },
       onState: value => { this.sessionStateFilter = value; },
       onSort: value => { this.sessionSort = value; },
       onInspect: id => this.toggleSessionDetails(id),

@@ -16,11 +16,13 @@ interface ConnectionView {
   notice: TemplateResult | typeof nothing;
   query: string;
   transport: string;
+  policy: string;
   state: SessionStateFilter;
   sort: SessionSort | undefined;
   inspected: string | undefined;
   onQuery(value: string): void;
   onTransport(value: string): void;
+  onPolicy(value: string): void;
   onState(value: SessionStateFilter): void;
   onSort(value?: SessionSort): void;
   onInspect(id: string): void;
@@ -88,7 +90,11 @@ export function renderConnections(view: ConnectionView) {
   const rateLabel = livePresentation.current ? 'Rate' : 'Last rate';
   const activeLabel = livePresentation.current ? 'Active' : 'Last active';
   const query = view.query.trim().toLocaleLowerCase();
+  // Keep the selected policy available even after its last connection expires.
+  const policies = new Set(live.entries.map(entry => entry.policy));
+  if (view.policy) policies.add(view.policy);
   const visibleSessions = live.entries.filter(entry => {
+    if (view.policy && entry.policy !== view.policy) return false;
     if (view.transport && entry.protocol !== view.transport) return false;
     const stateMatches = view.state === 'all' ||
       (view.state === 'active') === entry.active;
@@ -128,6 +134,17 @@ export function renderConnections(view: ConnectionView) {
             view.onQuery((event.currentTarget as HTMLInputElement).value.slice(0, endpointLimit));
           }} />
       </label>
+      ${policies.size > 1 || view.policy ? html`
+        <label class="list-filter session-policy">Exact policy
+          <select aria-label="Filter sessions by exact policy" title=${view.policy || 'All policies'}
+            @change=${(event: Event) => view.onPolicy((event.currentTarget as HTMLSelectElement).value)}>
+            <option value="" .selected=${!view.policy}>All policies</option>
+            ${[...policies].sort().map(policy => html`
+              <option value=${policy} .selected=${policy === view.policy}>${policy}</option>
+            `)}
+          </select>
+        </label>
+      ` : nothing}
       <label class="list-filter">Transport
         <select id="session-transport" aria-label="Filter sessions by transport"
           @change=${(event: Event) => {
@@ -149,9 +166,10 @@ export function renderConnections(view: ConnectionView) {
           <option value="closed">Recently closed only</option>
         </select>
       </label>
-      ${view.query || view.transport || view.state !== 'all' ? renderClearFilters(() => {
+      ${view.query || view.policy || view.transport || view.state !== 'all' ? renderClearFilters(() => {
         view.onQuery('');
         view.onTransport('');
+        view.onPolicy('');
         view.onState('all');
       }) : nothing}
       <span class="list-filter-summary" role="status">
