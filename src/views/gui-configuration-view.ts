@@ -106,17 +106,33 @@ function fieldHint(issue: GuiBootstrapConfigurationIssue | undefined, field: Gui
     : nothing;
 }
 
+function renderRemovedSection(section: ReturnType<typeof guiStartupChanges>[number]) {
+  return html`
+    <section class="gui-change" aria-label=${section.label}>
+      <button type="button" data-target=${section.key} @click=${focusEditorField}>
+        ${section.label} — removed from draft
+      </button>
+      <details>
+        <summary>Saved settings</summary>
+        <dl>
+          ${section.rows.map(row => html`<dt>${row.label}</dt><dd><code>${row.saved}</code></dd>`)}
+        </dl>
+      </details>
+    </section>
+  `;
+}
+
 function renderChanges(changes: ReturnType<typeof guiStartupChanges>, expanded: boolean) {
   if (!changes.length) return html`<p class="metric-note" role="status">No changes to publish.</p>`;
   return html`
     <details class="gui-changes" ?open=${expanded}>
       <summary><span role="status">Changed sections: ${changes.map(change => change.label).join(', ')}</span></summary>
-      ${changes.map(section => html`
+      ${changes.map(section => section.removed ? renderRemovedSection(section) : html`
         <section aria-label=${section.label}>
           ${changes.length > 1 ? html`<h4>${section.label}</h4>` : nothing}
           ${section.rows.map(row => html`
             <div class="gui-change">
-              <button type="button" data-target=${row.target} @click=${focusEditorField}
+              <button type="button" data-target=${`${section.key}.${row.key}`} @click=${focusEditorField}
                 title=${`Go to ${row.label}`}>${row.label}</button>
               <span>Saved</span><code>${row.saved}</code>
               <span>Draft</span><code>${row.draft}</code>

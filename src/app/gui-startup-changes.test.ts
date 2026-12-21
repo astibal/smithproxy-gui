@@ -15,18 +15,22 @@ describe('GUI startup comparison', () => {
 
   it('distinguishes removing a section from adding one', () => {
     const frontend = {assetRoot: '/srv/gui'};
-    expect(guiStartupChanges({...saved, frontend}, draft)[0]?.rows).toEqual([
-      {target: 'frontend', label: 'Frontend asset root', saved: '/srv/gui', draft: 'Not configured'},
+    const removed = guiStartupChanges({...saved, frontend}, draft)[0];
+    expect(removed).toMatchObject({key: 'frontend', removed: true});
+    expect(removed?.rows).toEqual([
+      {key: 'assetRoot', label: 'Frontend asset root', saved: '/srv/gui', draft: 'Not configured'},
     ]);
     expect(guiStartupChanges(saved, {...draft, frontend})[0]?.rows).toEqual([
-      {target: 'frontend.assetRoot', label: 'Frontend asset root', saved: 'Not configured', draft: '/srv/gui'},
+      {key: 'assetRoot', label: 'Frontend asset root', saved: 'Not configured', draft: '/srv/gui'},
     ]);
   });
 
   it('compares the saved listener independently of the running one', () => {
     const activeBackend = {...backend, port: 18083};
     expect(guiStartupChanges({...saved, activeBackend}, {...draft, backend: activeBackend})).toEqual([
-      {label: 'Listener', rows: [{target: 'backend.port', label: 'Backend port', saved: '18082', draft: '18083'}]},
+      {key: 'backend', label: 'Listener', removed: false, rows: [
+        {key: 'port', label: 'Backend port', saved: '18082', draft: '18083'},
+      ]},
     ]);
   });
 });
