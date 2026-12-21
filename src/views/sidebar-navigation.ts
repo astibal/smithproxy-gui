@@ -2,7 +2,6 @@ import {html, nothing, type TemplateResult} from 'lit';
 import {
   logsNavigation,
   monitoringNavigation,
-  navigationIcons,
   networkNavigation,
   objectNavigation,
   systemNavigation,
@@ -15,6 +14,19 @@ import {
   type SecurityObjectFilter,
   type SystemView,
 } from '../app/navigation';
+
+// Primary buttons collapse to icons on phones. Each section needs a distinct
+// silhouette even without a label or a particular system font.
+const iconPaths: Record<PrimaryNavigationItem, string> = {
+  Dashboard: 'M3 3h7v10H3z M14 3h7v6h-7z M3 17h7v4H3z M14 13h7v8h-7z',
+  Network: 'M9 3h6v5H9z M3 16h6v5H3z M15 16h6v5h-6z M12 8v4 M6 16v-4h12v4',
+  Objects: 'M12 2 2 7l10 5 10-5z M2 12l10 5 10-5 M2 17l10 5 10-5',
+  Policy: 'M12 2 4 5v6q0 7 8 11 8-4 8-11V5z M8.5 11.5l2.5 2.5 5-5',
+  Draft: 'M4 16 17 3l4 4L8 20l-5 1z M14 6l4 4 M13 21h8',
+  Monitoring: 'M2 12h5l3-9 4 18 3-9h5',
+  Logs: 'M5 2h10l4 4v16H5z M14 2v5h5 M9 11h6 M9 15h6 M9 19h3',
+  System: 'M3 6h4m4 0h10 M3 12h11m4 0h3 M3 18h4m4 0h10 M7 4h4v4H7z M14 10h4v4h-4z M7 16h4v4H7z',
+};
 
 const expandableItems = ['Network', 'Objects', 'Monitoring', 'Logs', 'System'] as const;
 export type ExpandableNavigationItem = (typeof expandableItems)[number];
@@ -64,7 +76,10 @@ export function renderSidebarNavigation(model: SidebarNavigationViewModel): Temp
               aria-current=${model.activeSection === item ? 'page' : nothing}
               aria-expanded=${expandable ? String(expanded) : nothing}
               title=${item} @click=${() => model.selectPrimary(item)}>
-              <span class="nav-icon" aria-hidden="true">${navigationIcons[item]}</span>
+              <svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d=${iconPaths[item]}></path>
+              </svg>
               <span class="nav-label">${item}</span>
               ${expandable ? html`<span class="nav-expand" aria-hidden="true">›</span>` : nothing}
             </button>

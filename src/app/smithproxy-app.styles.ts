@@ -65,6 +65,7 @@ export const smithproxyAppStyles = css`
   nav button:hover { background: var(--app-raised); color: var(--app-text); }
   nav button[aria-current='page'] { background: var(--app-raised); color: var(--app-text); box-shadow: inset 3px 0 var(--app-brand); }
   .nav-icon { color: var(--app-muted); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; text-align: center; }
+  svg.nav-icon { width: 18px; height: 18px; color: inherit; }
   .nav-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .nav-badge { position: absolute; top: 20px; right: 10px; min-width: 20px; padding: 1px 5px; translate: 0 -50%; border: 1px solid var(--app-border); border-radius: 9px; color: var(--app-muted); font-size: 10px; font-variant-numeric: tabular-nums; pointer-events: none; text-align: center; }
   nav button[aria-current='page'] + .nav-badge { border-color: color-mix(in srgb, var(--app-brand) 55%, var(--app-border)); color: var(--app-text); }
@@ -1096,6 +1097,8 @@ export const smithproxyAppStyles = css`
     nav { display: flex; flex-wrap: wrap; flex: 1; min-width: 0; gap: 2px; }
     .nav-item { display: contents; }
     .nav-item > button { display: grid; place-items: center; grid-template-columns: 1fr; flex: 1; min-width: 0; height: 42px; padding: 0; }
+    svg.nav-icon { width: 21px; height: 21px; }
+    .nav-item > button[aria-current='page'] { box-shadow: inset 0 -3px var(--app-brand); }
     .nav-badge, .nav-expand, .nav-item > button .nav-label { display: none; }
     .object-subnav { display: flex; order: 1; flex: 0 0 100%; min-width: 0; overflow-x: auto; margin: 0; padding: 0; border-left: 0; }
     .object-subnav button { display: flex; flex: none; width: auto; min-height: 42px; padding: 0 10px; }

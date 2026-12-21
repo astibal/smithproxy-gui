@@ -12207,6 +12207,11 @@ test('keeps mobile navigation in bounds when switching expanded groups', async (
   }));
   await expect(nav).toBeVisible();
   const initial = await positions();
+  const paths = await primary.locator('svg[aria-hidden="true"] path').evaluateAll(
+    icons => icons.map(icon => icon.getAttribute('d')),
+  );
+  expect(paths).toHaveLength(initial.length);
+  expect(new Set(paths).size).toBe(initial.length);
   for (const section of ['Objects', 'Monitoring', 'Network', 'Logs', 'System']) {
     await nav.getByRole('button', {name: section, exact: true}).click();
     const group = nav.getByRole('group');
