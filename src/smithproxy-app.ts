@@ -1,3 +1,4 @@
+import {renderClearFilters} from './views/list-filters';
 import {profileMatch} from './config/profile-search';
 import {presentedValue, presentedListValue} from './config/presented-values';
 import {profileModeLabel, profileModes, type ProfileMode} from './config/profile-modes';
@@ -9494,14 +9495,12 @@ export class SmithproxyApp extends LitElement {
               ${actions.map(action => html`<option value=${action}>${displayState(action)}</option>`)}
             </select>
           </label>
-          ${this.policyListQuery || this.policyStatusFilter !== 'all' || this.policyActionFilter !== 'all' ? html`
-            <button type="button" class="secondary" @click=${() => {
-              this.cancelPolicyConfirmation();
-              this.policyListQuery = '';
-              this.policyStatusFilter = 'all';
-              this.policyActionFilter = 'all';
-            }}>Clear filters</button>
-          ` : nothing}
+          ${this.policyListQuery || this.policyStatusFilter !== 'all' || this.policyActionFilter !== 'all' ? renderClearFilters(() => {
+            this.cancelPolicyConfirmation();
+            this.policyListQuery = '';
+            this.policyStatusFilter = 'all';
+            this.policyActionFilter = 'all';
+          }) : nothing}
           <span class="list-filter-summary" role="status">
             Showing ${visiblePolicyRows.length.toLocaleString()} of ${policyRows.length.toLocaleString()}
           </span>
@@ -10940,13 +10939,11 @@ export class SmithproxyApp extends LitElement {
               <option value="unused">Unused</option>
             </select>
           </label>
-          ${this.objectListQuery || this.objectUsageFilter !== 'all' ? html`
-            <button type="button" class="secondary" @click=${() => {
-              this.objectListQuery = '';
-              this.objectUsageFilter = 'all';
-              this.resetObjectFilterScope();
-            }}>Clear filters</button>
-          ` : nothing}
+          ${this.objectListQuery || this.objectUsageFilter !== 'all' ? renderClearFilters(() => {
+            this.objectListQuery = '';
+            this.objectUsageFilter = 'all';
+            this.resetObjectFilterScope();
+          }) : nothing}
           <span class="list-filter-summary" role="status">
             Showing ${visibleCount.toLocaleString()} of ${totalCount.toLocaleString()}
           </span>

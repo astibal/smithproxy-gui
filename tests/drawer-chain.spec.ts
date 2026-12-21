@@ -7366,6 +7366,7 @@ test('narrows observed connections from a transport summary without losing local
     await expect(table.locator('tbody tr')).toHaveCount(1);
     await expect(table).toContainText(protocol === 'udp' ? 'DNS' : 'Policy 1');
     await page.getByRole('button', {name: 'Clear filters'}).click();
+    await expect(search).not.toBeFocused();
     await expect(transport).toHaveValue('');
     await expect(table.locator('tbody tr')).toHaveCount(2);
   }
@@ -7462,7 +7463,8 @@ test('clears local filters without leaving the selected category', async ({page}
     const select = page.getByLabel(filter, {exact: true});
     await query.fill('missing-entry');
     await select.selectOption(value);
-    await clear.click();
+    await clear.press('Enter');
+    await expect(query).toBeFocused();
     await expect(query).toHaveValue('');
     await expect(select).toHaveValue('all');
     await expect(clear).toHaveCount(0);
@@ -8651,7 +8653,8 @@ test('combines operational severity with search and category counts', async ({pa
   await expect(logs).toContainText('Background work · 0');
   await severity.selectOption('warning');
   await expect(logs.getByRole('listitem')).toHaveCount(1);
-  await click('Clear filters');
+  await page.getByRole('button', {name: 'Clear filters'}).press('Enter');
+  await expect(search).toBeFocused();
   await expect(severity).toHaveValue('all');
   await expect(search).toHaveValue('');
   await expect(logs.getByRole('listitem')).toHaveCount(2);
@@ -8697,7 +8700,8 @@ test('filters logs by technical code, request ID, path and outcome independently
   await request.fill('abc123-7');
   await page.getByRole('combobox', {name: 'Outcome', exact: true}).selectOption('conflict');
   await expect(page.getByText('No audit records match the current filters.')).toBeVisible();
-  await click('Clear filters');
+  await page.getByRole('button', {name: 'Clear filters'}).press('Enter');
+  await expect(request).toBeFocused();
   await expect(audit).toBeVisible();
   await click('Operational events');
   await expect(search).toHaveValue('warning');
@@ -10044,7 +10048,8 @@ test('finds administrators without changing account protections or keeping confi
   await search.fill('absent');
   await expect(page.getByText('No administrators match this name.')).toBeVisible();
   await status.selectOption('disabled');
-  await button('Clear filters').click();
+  await page.getByRole('button', {name: 'Clear filters'}).press('Enter');
+  await expect(search).toBeFocused();
   await expect(status).toHaveValue('all');
   await expect(accounts.getByRole('listitem')).toHaveCount(8);
 });

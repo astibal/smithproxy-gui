@@ -1,3 +1,4 @@
+import {renderClearFilters} from './list-filters';
 import {html, nothing, type TemplateResult} from 'lit';
 import {
   administratorPasswordMin, administratorPasswordMax,
@@ -204,8 +205,7 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
                 <option value="disabled">Disabled</option>
               </select>
             </label>
-            <button type="button" class="secondary" ?disabled=${!filters.query && !byStatus}
-              @click=${() => model.filter(defaultAdministratorFilters)}>Clear filters</button>
+            ${renderClearFilters(() => model.filter(defaultAdministratorFilters), !filters.query && !byStatus)}
           </div>
         ` : nothing}
         <button class="primary" type="button"

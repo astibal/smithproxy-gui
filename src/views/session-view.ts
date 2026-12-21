@@ -1,3 +1,4 @@
+import {renderClearFilters} from './list-filters';
 import {html, nothing, type TemplateResult} from 'lit';
 import {repeat} from 'lit/directives/repeat.js';
 import type {LiveSessionSnapshot} from '../api/system-client';
@@ -130,13 +131,11 @@ export function renderConnections(view: ConnectionView) {
           <option value="closed">Recently closed only</option>
         </select>
       </label>
-      ${view.query || view.transport || view.state !== 'all' ? html`
-        <button type="button" class="secondary" @click=${() => {
-          view.onQuery('');
-          view.onTransport('');
-          view.onState('all');
-        }}>Clear filters</button>
-      ` : nothing}
+      ${view.query || view.transport || view.state !== 'all' ? renderClearFilters(() => {
+        view.onQuery('');
+        view.onTransport('');
+        view.onState('all');
+      }) : nothing}
       <span class="list-filter-summary" role="status">
         Showing ${visibleSessions.length.toLocaleString()} of
         ${live.entries.length.toLocaleString()}

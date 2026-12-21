@@ -1,3 +1,4 @@
+import {renderClearFilters} from './list-filters';
 import {html, nothing} from 'lit';
 import {repeat} from 'lit/directives/repeat.js';
 import type {AuditEntry, AuditSnapshot, EventSnapshot} from '../api/system-client';
@@ -80,10 +81,8 @@ export function renderEvents(
           <option value="info">Info</option>
         </select>
       </label>
-      ${filters.query || filters.category !== 'all' || filters.severity !== 'all' ? html`
-        <button class="secondary" type="button" @click=${() => update(defaultEventFilters)}>
-          Clear filters
-        </button>` : nothing}
+      ${filters.query || filters.category !== 'all' || filters.severity !== 'all'
+        ? renderClearFilters(() => update(defaultEventFilters)) : nothing}
     </div>
     <div class="event-filters" role="group" aria-label="Operational event category">
       ${([
@@ -223,10 +222,8 @@ export function renderAudit(
           <option value="rejected">Rejected</option>
         </select>
       </label>
-      ${filters.query || filters.outcome !== 'all' ? html`
-        <button class="secondary" type="button" @click=${() => update({outcome: 'all', query: ''})}>
-          Clear filters
-        </button>` : nothing}
+      ${filters.query || filters.outcome !== 'all'
+        ? renderClearFilters(() => update({outcome: 'all', query: ''})) : nothing}
     </div>
     ${lastPage > 0 ? html`
       <div class="event-filters audit-pages" role="group" aria-label="Audit pages">
