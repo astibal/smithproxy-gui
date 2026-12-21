@@ -12707,6 +12707,11 @@ test('starts a new configuration search at the top after browsing a long result 
   await expect.poll(lastRowInView).toBe(true);
   await page.keyboard.press('Enter');
   await expect(page.getByRole('dialog')).toBeVisible();
+  await page.goBack();
+  await expect(rows.last()).toBeFocused();
+  await expect.poll(lastRowInView).toBe(true);
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(rows.last()).toBeFocused();
   await expect.poll(lastRowInView).toBe(true);
