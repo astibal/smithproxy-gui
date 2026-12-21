@@ -7040,6 +7040,35 @@ test('keeps the first traffic chart in reach below the mobile dashboard counters
   await expect(page.getByRole('table', {name: 'Observed proxy sessions'})).toBeVisible();
 });
 
+test('opens active sessions without stale filters from the dashboard', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.goto('/');
+  const button = (name: string) => page.getByRole('button', {name, exact: true});
+  await button('Monitoring').click();
+  await button('Sessions').click();
+  const state = page.getByRole('combobox', {name: 'Filter sessions by state'});
+  const transport = page.getByRole('combobox', {name: 'Filter sessions by transport'});
+  const query = page.getByRole('searchbox', {name: 'Filter observed sessions'});
+  await state.selectOption('closed');
+  await transport.selectOption('udp');
+  await query.fill('DNS');
+
+  await button('Dashboard').click();
+  await page.getByTitle('Open active sessions').click();
+  await expect(state).toHaveValue('active');
+  await expect(transport).toHaveValue('');
+  await expect(query).toHaveValue('');
+  await expect(page.getByRole('table', {name: 'Observed proxy sessions'})).toContainText('Policy 1');
+});
+
+test('keeps active sessions read-only when only aggregate metrics are available', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready', disabledMonitoringFeatures: ['session_activity']}, true);
+  await page.goto('/');
+  const runtime = page.getByRole('region', {name: 'Runtime metrics summary'});
+  await expect(runtime.getByRole('article').filter({hasText: 'Active sessions'})).toBeVisible();
+  await expect(runtime.getByRole('button', {name: /Traffic processed/u})).toBeVisible();
+});
+
 test('opens real operational views from dashboard runtime metrics', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
   await page.goto('/');

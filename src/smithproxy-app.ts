@@ -11910,6 +11910,17 @@ export class SmithproxyApp extends LitElement {
     `;
   }
 
+  private openRuntimeMetric(target: 'sessions' | 'traffic' | 'listener-workload') {
+    // The card counts all active connections, regardless of earlier table filters.
+    if (target === 'sessions') {
+      this.sessionStateFilter = 'active';
+      this.sessionTransport = '';
+      this.sessionListQuery = '';
+      this.inspectedSessionId = undefined;
+    }
+    void this.openOperationalHealthDetails(target);
+  }
+
   private renderRuntimeSummary(interactive = false) {
     if (!this.metricsAvailable) {
       return this.renderUnavailableMonitoringSection(
@@ -11927,9 +11938,9 @@ export class SmithproxyApp extends LitElement {
     const listenersWithWorkers = metrics.listeners.filter(listener => listener.workers > 0).length;
     const metric = (
       target: 'sessions' | 'traffic' | 'listener-workload', label: string, content: unknown,
-    ) => interactive ? html`
+    ) => interactive && (target !== 'sessions' || this.sessionActivityAvailable) ? html`
       <button class="metric metric-action" type="button" title=${label}
-        @click=${() => this.openOperationalHealthDetails(target)}>${content}</button>
+        @click=${() => this.openRuntimeMetric(target)}>${content}</button>
     ` : html`<article class="metric">${content}</article>`;
     return html`
       <section class="runtime-summary traffic-summary" aria-label="Runtime metrics summary">
