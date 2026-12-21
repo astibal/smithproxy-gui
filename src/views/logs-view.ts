@@ -205,14 +205,15 @@ export function renderAudit(
   // The newest page follows incoming records. Older pages keep their first
   // record until it leaves the retained history, then return to the newest.
   const anchor = filters.firstRecordId;
-  const start = anchor ? Math.max(0, auditEntries.findIndex(entry => entry.id === anchor)) : 0;
+  const paged = auditEntries.length > pageSize;
+  const start = paged && anchor ? Math.max(0, auditEntries.findIndex(entry => entry.id === anchor)) : 0;
   const older = start + pageSize;
   const newer = Math.max(0, start - pageSize);
   const rows = auditEntries.slice(start, start + pageSize);
-  // Opening details on a full first page makes it a reading position, just
-  // like an older page. Search-expanded details should still follow updates.
+  // Remember a manually opened page before it overflows. Keep showing all
+  // records while they fit, including arrivals during inspection.
   const trackDetails = (event: MouseEvent) => {
-    if (start !== 0 || rows.length < pageSize) return;
+    if (start !== 0) return;
     const target = event.target;
     if (!(target instanceof Element) || !target.closest('summary')) return;
     const list = event.currentTarget as HTMLElement;
@@ -271,7 +272,7 @@ export function renderAudit(
       ${filters.query || filterOutcome || filterMethod
         ? renderClearFilters(() => update(defaultAuditFilters)) : nothing}
     </div>
-    ${auditEntries.length > pageSize || start > 0 ? html`
+    ${paged ? html`
       <div class="event-filters audit-pages" role="group" aria-label="Audit pages">
         ${newer > 0 ? html`
           <button class="secondary" type="button"
