@@ -10241,6 +10241,8 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
   await expect(gui).toContainText('127.0.0.1:19083/smithproxy-gui');
   await expect(gui).toContainText('/srv/smithproxy-gui/canonical-assets');
   await expect(gui).toContainText('Restart pending');
+  await expect(gui.locator('header .runtime-state')).toBeFocused();
+  await expect(gui.getByText(/Restart the GUI service/)).toBeInViewport();
   await expect(gui).toContainText('Running listener');
   await expect(gui).toContainText('Saved startup listener');
   await expect(gui).toContainText('127.0.0.1:18082/smithproxy-gui');
@@ -10348,6 +10350,7 @@ for (const requestedPort of ['20000', '19083']) {
     expect(publicationRequests).toBe(1);
 
     await gui.getByRole('button', {name: 'Cancel'}).click();
+    await expect(gui.getByRole('button', {name: 'Edit GUI startup settings'})).toBeFocused();
     await expect(gui).toContainText('127.0.0.1:19083/smithproxy-gui');
     await expect(gui).toContainText('Restart pending');
   });

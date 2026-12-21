@@ -392,7 +392,7 @@ function renderSummary(model: GuiConfigurationViewModel) {
     ` : nothing}
     <div class="archive-actions">
       <button class="primary" type="button" ?disabled=${model.busy || !model.canPublish}
-        @click=${model.edit}>${value.state === 'ready'
+        data-gui-focus="edit" @click=${model.edit}>${value.state === 'ready'
           ? 'Edit GUI startup settings' : 'Configure GUI service'}</button>
       <button class="secondary" type="button" ?disabled=${model.busy}
         @click=${model.refresh}>Refresh</button>
@@ -433,7 +433,7 @@ export function renderGuiConfigurationCard(model: GuiConfigurationViewModel) {
         ${draft ? html`<p>Published changes take effect after a controlled restart.</p>` : nothing}
       </div>
       ${draft ? nothing : html`
-        <span class="runtime-state ${!model.busy && value?.state === 'ready' && !value.restartRequired
+        <span tabindex="-1" data-gui-focus="status" class="runtime-state ${!model.busy && value?.state === 'ready' && !value.restartRequired
           ? 'success' : 'warning'}">● ${startupStatus(model)}</span>
       `}
     </header>

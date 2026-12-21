@@ -2179,8 +2179,17 @@ export class SmithproxyApp extends LitElement {
       if (accessEpoch === this.configurationAccessEpoch) {
         this.guiConfigurationBusy = false;
         if (this.guiConfigurationError) await this.revealGuiPublicationError(accessEpoch);
+        else if (published) await this.focusGuiSummary('status');
       }
     }
+  }
+
+  private async focusGuiSummary(target: 'edit' | 'status'): Promise<void> {
+    await this.updateComplete;
+    // Publishing can finish after the operator has moved to another control.
+    if (this.ownerDocument.activeElement !== this.ownerDocument.body) return;
+    const card = this.renderRoot.querySelector('[data-system-section="gui-service"]');
+    card?.querySelector<HTMLElement>(`[data-gui-focus="${target}"]`)?.focus();
   }
 
   private async revealGuiPublicationError(accessEpoch: number): Promise<void> {
@@ -12563,7 +12572,10 @@ export class SmithproxyApp extends LitElement {
       busy: this.guiConfigurationBusy,
       error: this.guiConfigurationError ?? archiveFailure,
       canPublish: this.configSaveAvailable && Boolean(this.archiveInventory && this.snapshot?.revision),
-      updateDraft: draft => { this.guiConfigurationDraft = draft; },
+      updateDraft: draft => {
+        this.guiConfigurationDraft = draft;
+        if (!draft) void this.focusGuiSummary('edit');
+      },
       edit: () => this.editGuiConfiguration(),
       save: () => { void this.saveGuiConfiguration(); },
       refresh: () => {
