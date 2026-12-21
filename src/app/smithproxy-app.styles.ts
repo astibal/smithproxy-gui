@@ -633,14 +633,8 @@ export const smithproxyAppStyles = css`
   .system-grid .summary-groups dl { margin-top: 12px; }
   .system-grid .capture-settings dl { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .system-grid .job-card { grid-column: 1 / -1; }
-  .system-grid[data-view] > [data-system-section] { display: none; }
-  .system-grid[data-view='configuration'] > [data-system-section~='configuration'],
-  .system-grid[data-view='settings'] > [data-system-section~='settings'],
-  .system-grid[data-view='captures'] > [data-system-section~='captures'],
-  .system-grid[data-view='administrators'] > [data-system-section~='administrators'],
-  .system-grid[data-view='gui-service'] > [data-system-section~='gui-service'],
-  .system-grid[data-view='integrations'] > [data-system-section~='integrations'],
-  .system-grid[data-view='operations'] > [data-system-section~='operations'] { display: block; }
+  /* Only an active archive file selection survives a System tab change. */
+  .system-grid:not([data-view='configuration']) > [data-system-section='configuration'] { display: none; }
   .archive-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 16px; }
   :is(.archive-actions, .archive-resource-actions) a.secondary { color: var(--app-text); text-decoration: none; }
   :is(.archive-actions, .archive-resource-actions) a.secondary:hover { text-decoration: underline; }

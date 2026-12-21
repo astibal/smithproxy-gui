@@ -10700,6 +10700,32 @@ test('exposes network, object, and system vertical slices', async ({page}) => {
     .toHaveValue('/etc/smithproxy/default-ca.pem');
 });
 
+test('mounts only the active system cards and restores expanded diagnostics', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.goto('/');
+  const select = (name: string) => page.getByRole('button', {name, exact: true}).click();
+  const grid = page.locator('.system-grid[data-view]');
+  const checkCards = async (view: string) => {
+    await expect(grid.locator(`:scope > [data-system-section="${view}"]`).first()).toBeVisible();
+    await expect(grid.locator(`:scope > [data-system-section]:not([data-system-section="${view}"])`)).toHaveCount(0);
+  };
+  await select('System');
+  await checkCards('configuration');
+  await select('Operations');
+  await checkCards('operations');
+  const diagnostics = grid.locator('details.management-diagnostics');
+  await diagnostics.locator('summary').click();
+  await expect(diagnostics).toHaveAttribute('open', '');
+  await select('System settings');
+  await checkCards('settings');
+  await select('Integrations');
+  await checkCards('integrations');
+  await select('Administrators');
+  await checkCards('administrators');
+  await select('Operations');
+  await expect(diagnostics).toHaveAttribute('open', '');
+});
+
 test('organizes operational surfaces into focused administrator views', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
   await page.goto('/');

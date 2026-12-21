@@ -12549,6 +12549,108 @@ export class SmithproxyApp extends LitElement {
     `;
   }
 
+  private diagnosticsExpanded = false;
+
+  private renderSystemOperations() {
+    const gateway = this.gatewayStatus();
+    const capabilityTone = this.capabilityBootstrapState === 'ready' ? 'success' :
+      this.capabilityBootstrapState === 'unavailable' ? 'danger' : 'warning';
+    const enabledCapabilityCount = this.enabledCapabilityCount();
+    return html`
+      <details class="domain-card management-diagnostics" data-system-section="operations"
+        ?open=${this.diagnosticsExpanded}
+        @toggle=${(event: Event) => { this.diagnosticsExpanded = (event.currentTarget as HTMLDetailsElement).open; }}>
+        <summary>
+          <div><h3>Management diagnostics</h3><p>Event delivery, GUI core, capability, trust, and gateway internals</p></div>
+          <span class="runtime-state ${this.capabilityBootstrapState === 'ready' && gateway.tone !== 'danger'
+            ? 'success' : 'warning'}">Advanced</span>
+        </summary>
+        <div class="management-diagnostics-actions">
+          <button class="secondary" type="button"
+            @click=${() => this.downloadDiagnostics()}>Download diagnostics</button>
+        </div>
+        <div class="management-diagnostics-grid">
+          <div class="management-diagnostics-stream">
+            ${this.renderEventStreamHealth()}
+          </div>
+          <article class="domain-card">
+            <header><div><h3>GUI core</h3><p>Local API and frontend host</p></div></header>
+            <dl>
+              <dt>Status</dt><dd>${displayState(this.systemStatus.core)}</dd>
+              <dt>Uptime</dt><dd>${this.uptimeLabel()}</dd>
+              <dt>API version</dt><dd>${this.apiVersion}</dd>
+              <dt>Base path</dt><dd>${this.runtime?.basePath ?? 'discovering'}</dd>
+            </dl>
+          </article>
+          <article class="domain-card">
+            <header>
+              <div><h3>Capability bootstrap</h3><p>Browser trust and feature boundary</p></div>
+              <span class="runtime-state ${capabilityTone}" title=${this.capabilityError ?? ''}>
+                ● ${displayState(this.capabilityBootstrapState)}
+              </span>
+            </header>
+            <dl>
+              <dt>Last check</dt><dd>${this.timeLabel(this.capabilityCheckedAtUnixMs)}</dd>
+              <dt>Last valid contract</dt><dd>${this.timeLabel(this.capabilityLastSuccessAtUnixMs)}</dd>
+              <dt>API contract</dt><dd>${this.apiVersion}</dd>
+              <dt>Enabled surfaces</dt><dd>${enabledCapabilityCount} / 15</dd>
+              <dt>Refresh cadence</dt><dd>30 seconds · connectivity-triggered</dd>
+            </dl>
+            ${this.capabilityError ? html`<p role="status">${this.capabilityError}</p>` : nothing}
+          </article>
+          <article class="domain-card" id="configuration-access" tabindex="-1">
+            <header>
+              <div><h3>Saslik gateway</h3><p>Trusted per-instance request handoff</p></div>
+              <span class="runtime-state ${gateway.tone}" title=${gateway.detail}>● ${gateway.label}</span>
+            </header>
+            <dl>
+              <dt>Core mode</dt><dd>${this.gatewaySession?.mode === 'gateway' ? 'Gateway configured' :
+                this.gatewaySession?.mode === 'standalone' ? 'Standalone administrator' : 'Unknown'}</dd>
+              <dt>Current request</dt><dd>${this.gatewaySession?.authenticated ? 'Verified' : 'Not verified'}</dd>
+              <dt>Configuration read</dt><dd>${this.configReadAvailable ? 'Available' : 'Blocked'}</dd>
+              <dt>Shared draft</dt><dd>${this.draftAvailable ? 'Available' : 'Blocked'}</dd>
+              <dt>Atomic commit</dt><dd>${this.configWriteAvailable ? 'Available' : 'Blocked'}</dd>
+              <dt>Explicit save</dt><dd>${this.configSaveAvailable ? 'Available' : 'Not advertised'}</dd>
+              <dt>Upstream transaction</dt><dd>${this.transactionCapabilityState === 'not-advertised' ? 'Not advertised' :
+                this.transactionCapabilityState === 'review-required' ? 'Schema review required' :
+                this.transactionCapabilityState === 'ready' ? 'Reviewed contract ready' :
+                displayState(this.transactionCapabilityState)}</dd>
+            </dl>
+            <p role="status">${gateway.detail}</p>
+          </article>
+          <article class="domain-card">
+            <header><div><h3>Augment overlays</h3><p>Persistent and effective value provenance</p></div></header>
+            <dl>
+              <dt>Overlay support</dt><dd>${this.snapshot?.augmentSupport ? 'Available' : 'Unavailable'}</dd>
+              <dt>Tracked values</dt><dd>${this.snapshot?.valueOrigins.length ?? 0}</dd>
+              <dt>Editing target</dt><dd>Persistent config</dd>
+            </dl>
+          </article>
+        </div>
+      </details>
+      <article class="domain-card job-card" data-system-section="operations">
+        <header>
+          <div><h3>Background operations</h3><p>Recent management work that may take time to complete</p></div>
+          <span class="runtime-state ${this.jobsError ? 'danger' : this.jobsAvailable ? 'success' : 'warning'}">
+            ● ${this.jobsError ? 'Unavailable' : this.jobsAvailable ? 'Available' : 'Unavailable'}
+          </span>
+        </header>
+        ${this.jobsError ? html`<p role="alert">${this.jobsError}</p>` : nothing}
+        <div class="job-list" aria-label="Recent background operations">
+          ${[...this.backendJobs.jobs].reverse().slice(0, 5).map(job => html`
+            <div class="job-row">
+              <strong>Configuration refresh</strong>
+              <span>${this.backgroundOperationPhaseLabel(job.phase)}<small>${job.result ?? `Deadline ${this.timeLabel(job.deadlineAtUnixMs)}`}</small></span>
+              <span class="job-progress"><progress max="100" .value=${job.progressPercent}></progress><small>${job.progressPercent}%</small></span>
+              <span class="system-state ${job.state === 'succeeded' ? 'success' : job.state === 'failed' || job.state === 'cancelled' ? 'danger' : 'warning'}">${displayState(job.state)}</span>
+            </div>
+          `)}
+          ${this.backendJobs.jobs.length === 0 ? html`<p>No background operations have been recorded since the management service started.</p>` : nothing}
+        </div>
+      </article>
+    `;
+  }
+
   private renderSystem() {
     if (this.systemView === 'control-plane') return this.renderSystemControlPlane();
     const settings = this.snapshot?.settings;
@@ -12568,10 +12670,6 @@ export class SmithproxyApp extends LitElement {
     };
     const captureSetting = <T extends ConfigScalar>(path: string, fallback: T): T =>
       this.presentedValue(`captures.${path}`, fallback);
-    const gateway = this.gatewayStatus();
-    const capabilityTone = this.capabilityBootstrapState === 'ready' ? 'success' :
-      this.capabilityBootstrapState === 'unavailable' ? 'danger' : 'warning';
-    const enabledCapabilityCount = this.enabledCapabilityCount();
     // A system page reports only drafts belonging to the task shown on that page.
     // Trust and signature drafts live exclusively in their dedicated object views.
     const pendingGroups = pendingSettingsGroups(this.workspaceDraft?.changes ?? []);
@@ -12593,7 +12691,8 @@ export class SmithproxyApp extends LitElement {
           ${this.systemView === 'configuration'
             ? renderRunningConfiguration(this.snapshot, this.configSaveAvailable, this.configSaveError)
             : nothing}
-          ${(this.snapshot?.unmappedSections.length || this.snapshot?.unmappedPaths.length) ? html`
+          ${this.systemView === 'configuration' &&
+            (this.snapshot?.unmappedSections.length || this.snapshot?.unmappedPaths.length) ? html`
             <article class="domain-card" id="configuration-coverage" tabindex="-1" data-system-section="configuration" aria-labelledby="coverage-title">
               <header role="alert">
                 <div><h3 id="coverage-title">Some configuration is not supported</h3>
@@ -12612,96 +12711,10 @@ export class SmithproxyApp extends LitElement {
           ` : nothing}
           ${this.renderStartupTools()}
           ${this.renderManagementView()}
-          <details class="domain-card management-diagnostics" data-system-section="operations">
-            <summary>
-              <div><h3>Management diagnostics</h3><p>Event delivery, GUI core, capability, trust, and gateway internals</p></div>
-              <span class="runtime-state ${this.capabilityBootstrapState === 'ready' && gateway.tone !== 'danger'
-                ? 'success' : 'warning'}">Advanced</span>
-            </summary>
-            <div class="management-diagnostics-actions">
-              <button class="secondary" type="button"
-                @click=${() => this.downloadDiagnostics()}>Download diagnostics</button>
-            </div>
-            <div class="management-diagnostics-grid">
-              <div class="management-diagnostics-stream">
-                ${this.renderEventStreamHealth()}
-              </div>
-              <article class="domain-card">
-                <header><div><h3>GUI core</h3><p>Local API and frontend host</p></div></header>
-                <dl>
-                  <dt>Status</dt><dd>${displayState(this.systemStatus.core)}</dd>
-                  <dt>Uptime</dt><dd>${this.uptimeLabel()}</dd>
-                  <dt>API version</dt><dd>${this.apiVersion}</dd>
-                  <dt>Base path</dt><dd>${this.runtime?.basePath ?? 'discovering'}</dd>
-                </dl>
-              </article>
-              <article class="domain-card">
-                <header>
-                  <div><h3>Capability bootstrap</h3><p>Browser trust and feature boundary</p></div>
-                  <span class="runtime-state ${capabilityTone}" title=${this.capabilityError ?? ''}>
-                    ● ${displayState(this.capabilityBootstrapState)}
-                  </span>
-                </header>
-                <dl>
-                  <dt>Last check</dt><dd>${this.timeLabel(this.capabilityCheckedAtUnixMs)}</dd>
-                  <dt>Last valid contract</dt><dd>${this.timeLabel(this.capabilityLastSuccessAtUnixMs)}</dd>
-                  <dt>API contract</dt><dd>${this.apiVersion}</dd>
-                  <dt>Enabled surfaces</dt><dd>${enabledCapabilityCount} / 15</dd>
-                  <dt>Refresh cadence</dt><dd>30 seconds · connectivity-triggered</dd>
-                </dl>
-                ${this.capabilityError ? html`<p role="status">${this.capabilityError}</p>` : nothing}
-              </article>
-              <article class="domain-card" id="configuration-access" tabindex="-1">
-                <header>
-                  <div><h3>Saslik gateway</h3><p>Trusted per-instance request handoff</p></div>
-                  <span class="runtime-state ${gateway.tone}" title=${gateway.detail}>● ${gateway.label}</span>
-                </header>
-                <dl>
-                  <dt>Core mode</dt><dd>${this.gatewaySession?.mode === 'gateway' ? 'Gateway configured' :
-                    this.gatewaySession?.mode === 'standalone' ? 'Standalone administrator' : 'Unknown'}</dd>
-                  <dt>Current request</dt><dd>${this.gatewaySession?.authenticated ? 'Verified' : 'Not verified'}</dd>
-                  <dt>Configuration read</dt><dd>${this.configReadAvailable ? 'Available' : 'Blocked'}</dd>
-                  <dt>Shared draft</dt><dd>${this.draftAvailable ? 'Available' : 'Blocked'}</dd>
-                  <dt>Atomic commit</dt><dd>${this.configWriteAvailable ? 'Available' : 'Blocked'}</dd>
-                  <dt>Explicit save</dt><dd>${this.configSaveAvailable ? 'Available' : 'Not advertised'}</dd>
-                  <dt>Upstream transaction</dt><dd>${this.transactionCapabilityState === 'not-advertised' ? 'Not advertised' :
-                    this.transactionCapabilityState === 'review-required' ? 'Schema review required' :
-                    this.transactionCapabilityState === 'ready' ? 'Reviewed contract ready' :
-                    displayState(this.transactionCapabilityState)}</dd>
-                </dl>
-                <p role="status">${gateway.detail}</p>
-              </article>
-              <article class="domain-card">
-                <header><div><h3>Augment overlays</h3><p>Persistent and effective value provenance</p></div></header>
-                <dl>
-                  <dt>Overlay support</dt><dd>${this.snapshot?.augmentSupport ? 'Available' : 'Unavailable'}</dd>
-                  <dt>Tracked values</dt><dd>${this.snapshot?.valueOrigins.length ?? 0}</dd>
-                  <dt>Editing target</dt><dd>Persistent config</dd>
-                </dl>
-              </article>
-            </div>
-          </details>
-          <article class="domain-card job-card" data-system-section="operations">
-            <header>
-              <div><h3>Background operations</h3><p>Recent management work that may take time to complete</p></div>
-              <span class="runtime-state ${this.jobsError ? 'danger' : this.jobsAvailable ? 'success' : 'warning'}">
-                ● ${this.jobsError ? 'Unavailable' : this.jobsAvailable ? 'Available' : 'Unavailable'}
-              </span>
-            </header>
-            ${this.jobsError ? html`<p role="alert">${this.jobsError}</p>` : nothing}
-            <div class="job-list" aria-label="Recent background operations">
-              ${[...this.backendJobs.jobs].reverse().slice(0, 5).map(job => html`
-                <div class="job-row">
-                  <strong>Configuration refresh</strong>
-                  <span>${this.backgroundOperationPhaseLabel(job.phase)}<small>${job.result ?? `Deadline ${this.timeLabel(job.deadlineAtUnixMs)}`}</small></span>
-                  <span class="job-progress"><progress max="100" .value=${job.progressPercent}></progress><small>${job.progressPercent}%</small></span>
-                  <span class="system-state ${job.state === 'succeeded' ? 'success' : job.state === 'failed' || job.state === 'cancelled' ? 'danger' : 'warning'}">${displayState(job.state)}</span>
-                </div>
-              `)}
-              ${this.backendJobs.jobs.length === 0 ? html`<p>No background operations have been recorded since the management service started.</p>` : nothing}
-            </div>
-          </article>
-          ${settings ? renderSystemSettingsView({
+          ${this.systemView === 'operations' ? this.renderSystemOperations() : nothing}
+          ${settings && (this.systemView === 'settings' || this.systemView === 'administrators' ||
+            this.systemView === 'integrations') ? renderSystemSettingsView({
+            view: this.systemView,
             settings,
             setting,
             settingStrings,
@@ -12714,13 +12727,13 @@ export class SmithproxyApp extends LitElement {
             pendingBadge: this.renderPendingBadge('settings', 'settings'),
             openSection: (section, anchor) => this.openSystemDrawer('settings', anchor, section),
           }) : nothing}
-          ${debug ? renderDebugLoggingView({
+          ${debug && this.systemView === 'settings' ? renderDebugLoggingView({
             debug,
             setting: debugSetting,
             pendingBadge: pendingGroups.has('debug') ? this.renderPendingBadge('settings', 'settings') : nothing,
             edit: anchor => this.openSystemDrawer('settings', anchor, 'debug'),
           }) : nothing}
-          ${captures ? renderCapturePostureView({
+          ${captures && this.systemView === 'captures' ? renderCapturePostureView({
             captures,
             setting: captureSetting,
             pendingBadge: this.renderPendingBadge('captures', 'captures'),
