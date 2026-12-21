@@ -6,7 +6,11 @@ type ListenerView = {kind: 'traffic'} | {kind: 'workload'; current: boolean};
 
 function workloadState(listener: ListenerMetrics, current: boolean) {
   const active = current && listener.sessionsActive > 0;
-  const state = current ? (active ? 'Active' : 'Idle') : 'Last known';
+  let state = 'Last known';
+  if (current) {
+    state = listener.workers ? 'Idle' : 'No workers';
+    if (active) state = 'Active';
+  }
   return html`<td data-label="State"><span class="status ${active ? '' : 'disabled'}">${state}</span></td>`;
 }
 

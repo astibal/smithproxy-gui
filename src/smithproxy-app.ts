@@ -12108,9 +12108,14 @@ export class SmithproxyApp extends LitElement {
       ? activeListenerSummary(metrics.totals.sessionsActive, metrics.listeners)
       : 'At last successful sample';
     const listenersWithWorkers = metrics.listeners.filter(listener => listener.workers > 0).length;
+    const detailAvailable = {
+      sessions: this.sessionActivityAvailable,
+      traffic: true,
+      'listener-workload': metrics.listeners.length > 0,
+    };
     const metric = (
-      target: 'sessions' | 'traffic' | 'listener-workload', label: string, content: unknown,
-    ) => interactive && (target !== 'sessions' || this.sessionActivityAvailable) ? html`
+      target: keyof typeof detailAvailable, label: string, content: unknown,
+    ) => interactive && detailAvailable[target] ? html`
       <button class="metric metric-action" type="button" title=${label}
         @click=${() => this.openRuntimeMetric(target)}>${content}</button>
     ` : html`<article class="metric">${content}</article>`;

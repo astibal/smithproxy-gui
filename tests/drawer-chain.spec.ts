@@ -7473,6 +7473,36 @@ test('keeps active sessions read-only when only aggregate metrics are available'
   await expect(runtime.getByRole('button', {name: /Traffic processed/u})).toBeVisible();
 });
 
+test('offers worker detail only with listener data and distinguishes idle workers', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  let includeListeners = false;
+  await page.route('**/api/v1/metrics/summary', async route => {
+    const sampledAt = Date.now();
+    const counts = {sessions_total: 0, sessions_active: 0, bytes_up: 0, bytes_down: 0};
+    await route.fulfill({json: {
+      state: 'ready', detail: 'Sample', checked_at_unix_ms: sampledAt,
+      last_success_at_unix_ms: sampledAt, totals: {...counts, workers: 2}, history: [],
+      listeners: includeListeners ? [
+        {...counts, name: 'tcp', workers: 2},
+        {...counts, name: 'udp', workers: 0},
+      ] : [],
+    }});
+  });
+  await page.goto('/');
+  const summary = page.getByRole('region', {name: 'Runtime metrics summary'});
+  const workers = summary.getByRole('button', {name: /Workers/});
+  await expect(summary.getByRole('article').filter({hasText: 'Workers'})).toContainText('No listener breakdown');
+  await expect(workers).toHaveCount(0);
+
+  includeListeners = true;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(workers).toContainText('1 listener with workers');
+  await workers.click();
+  const table = page.getByRole('table', {name: 'Runtime listener workload'});
+  await expect(table.getByRole('row').filter({hasText: 'tcp'})).toContainText('Idle');
+  await expect(table.getByRole('row').filter({hasText: 'udp'})).toContainText('No workers');
+});
+
 test('opens real operational views from dashboard runtime metrics', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
   await page.goto('/');
