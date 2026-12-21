@@ -13942,6 +13942,44 @@ test('combines audit method, outcome and path across pages', async ({page}) => {
   await expect(pages).toContainText('1–25 of 60');
 });
 
+test('keeps the last audit detail on the newest full page while reading it', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'});
+  const entries = Array.from({length: 27}, (_, index) => ({
+    id: `audit-${index + 1}`, occurred_at_unix_ms: Date.now() - 60000 + index,
+    request_id: `abc-${index + 1}`, operation: 'config.draft.commit',
+    outcome: 'succeeded', authentication: 'gateway', actor: null,
+    target_count: 1, targets: [`policy.[${index}].action`], targets_truncated: false,
+  }));
+  let count = 25;
+  await page.route('**/api/v1/audit/recent', route => route.fulfill({json: {
+    source: 'gui-core', actor_available: false, entries: entries.slice(0, count),
+  }}));
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Logs', exact: true}).click();
+  await page.getByRole('button', {name: 'Management audit'}).click();
+  const rows = page.getByRole('list', {name: 'Management audit'}).getByRole('listitem');
+  await expect(rows).toHaveCount(25);
+  const summary = rows.last().locator('summary');
+  await summary.press('Enter');
+  await rows.last().getByText('abc-1').scrollIntoViewIfNeeded();
+  count++;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  const pages = page.getByRole('group', {name: 'Audit pages'});
+  await expect(pages).toContainText('2–26 of 26');
+  await expect(rows.last().getByText('abc-1')).toBeInViewport();
+  await expect(summary).toBeFocused();
+  await pages.getByRole('button', {name: 'Newer'}).click();
+  await expect(rows.first()).toContainText('policy.[25].action');
+
+  // Closing the detail before the next refresh resumes following the newest records.
+  await summary.press('Enter');
+  await summary.press('Enter');
+  count++;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(pages).toContainText('1–25 of 27');
+  await expect(rows.first()).toContainText('policy.[26].action');
+});
+
 test('pages audit history newest first and searches beyond the visible page', async ({page}) => {
   await page.setViewportSize({width: 390, height: 800});
   await mockSystemApi(page, {smithproxy: 'ready'});

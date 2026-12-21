@@ -209,6 +209,17 @@ export function renderAudit(
   const older = start + pageSize;
   const newer = Math.max(0, start - pageSize);
   const rows = auditEntries.slice(start, start + pageSize);
+  // Opening details on a full first page makes it a reading position, just
+  // like an older page. Search-expanded details should still follow updates.
+  const trackDetails = (event: MouseEvent) => {
+    if (start !== 0 || rows.length < pageSize) return;
+    const target = event.target;
+    if (!(target instanceof Element) || !target.closest('summary')) return;
+    const list = event.currentTarget as HTMLElement;
+    const closing = target.closest('details')?.open;
+    const lastOpen = closing && list.querySelectorAll('details[open]').length === 1;
+    update({...filters, firstRecordId: lastOpen ? undefined : rows[0]?.id});
+  };
   const showPage = (event: MouseEvent, next: number) => {
     const button = event.currentTarget as HTMLButtonElement;
     button.closest('.logs-content')?.scrollTo({top: 0});
@@ -278,7 +289,7 @@ export function renderAudit(
         ? 'No record for this request in the recent audit history.'
         : 'No audit records match the current filters.'}</div>
     ` : html`
-      <div class="event-list" role="list" aria-label="Management audit">
+      <div class="event-list" role="list" aria-label="Management audit" @click=${trackDetails}>
         ${repeat(rows, entry => entry.id, entry => {
           const remainingTargets = Math.max(0, entry.targetCount - entry.targets.length);
           return html`
