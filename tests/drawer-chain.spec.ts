@@ -6817,6 +6817,10 @@ test('retires stale monitoring and log counts when the status probe fails', asyn
   await expect(status).toContainText('Management: Offline');
   await expect(status).toContainText('Alerts: Unavailable');
   await expect(status).toContainText('Events: History unavailable');
+  const management = page.getByRole('row').filter({hasText: 'Management connection'});
+  await expect(management).toContainText('Unknown');
+  await expect(management).not.toContainText('Never sampled');
+  await expect(status).not.toContainText('Freshness: No data');
   await expect(badges).toHaveCount(0);
   await page.getByRole('button', {name: 'Logs', exact: true}).click();
   const logs = page.locator('.logs-content');

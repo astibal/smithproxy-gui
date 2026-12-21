@@ -1029,7 +1029,13 @@ export class SmithproxyApp extends LitElement {
       await this.refreshConfiguration();
     } catch (error) {
       if (!accessIsCurrent()) return;
-      this.systemStatus = statusFromFailure(error);
+      // A failed browser request tells us nothing about newer backend probes.
+      // Keep the last reported times without carrying over the online state.
+      this.systemStatus = {
+        ...statusFromFailure(error),
+        checkedAtUnixMs: this.systemStatus.checkedAtUnixMs,
+        lastSuccessAtUnixMs: this.systemStatus.lastSuccessAtUnixMs,
+      };
       this.runtimeMetrics = {
         ...this.runtimeMetrics,
         state: 'unavailable',
@@ -11620,7 +11626,6 @@ export class SmithproxyApp extends LitElement {
     return `${(ratio * 100).toFixed(ratio === 1 ? 0 : 1)}%`;
   }
 
-  /** Converts the reviewed configuration-refresh lifecycle into administrator-facing progress. */
   private sampleAgeLabel(value: number | null): string {
     if (value === null) return 'Never sampled';
     const seconds = Math.max(0, Math.floor((Date.now() - value) / 1000));
