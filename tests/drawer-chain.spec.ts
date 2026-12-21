@@ -14775,6 +14775,16 @@ test('pages audit history newest first and searches beyond the visible page', as
   await page.setViewportSize({width: 320, height: 640});
   await expect(latest).toBeInViewport();
   expect(await pages.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  unavailable = true;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(range).toContainText('Cached');
+  const buttonTops = await pages.getByRole('button').evaluateAll(buttons =>
+    buttons.map(button => button.getBoundingClientRect().top));
+  expect(new Set(buttonTops).size).toBe(1);
+  expect(await pages.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  unavailable = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(range).not.toContainText('Cached');
   await newer.click();
   await expect(pages).toContainText('2–26 of 53');
   await expect(latest).toHaveCount(0);

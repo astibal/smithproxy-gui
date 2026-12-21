@@ -563,9 +563,12 @@ export const smithproxyAppStyles = css`
   .logs-content .event-filters { gap: 6px; margin: 4px 0; }
   .logs-content:has(.audit-pages) { scroll-padding-top: 56px; }
   .logs-content .audit-pages {
-    position: sticky; top: 0; z-index: 1; align-items: center;
+    position: sticky; top: 0; z-index: 1; align-items: center; flex-wrap: nowrap;
     background: var(--app-canvas); padding: 5px 0;
     box-shadow: 0 -22px var(--app-canvas);
+  }
+  .audit-pages .list-filter-summary {
+    display: flex; flex-wrap: wrap; column-gap: 4px; justify-content: center; white-space: normal;
   }
   .audit-cached { color: var(--app-warning); }
   .logs-content .event-filters button { min-height: 30px; padding: 4px 9px; }
