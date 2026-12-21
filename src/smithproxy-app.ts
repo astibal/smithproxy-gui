@@ -16614,8 +16614,7 @@ export class SmithproxyApp extends LitElement {
     const sectionTitle = this.activeSection === 'Objects' ? this.objectViewLabel() : this.activeSection;
     const guiRestartPending = this.guiConfiguration?.restartRequired === true;
     return html`
-      <div class="shell ${this.consoleAvailable ? 'console-available' : ''} ${
-        this.consoleExpanded ? 'console-expanded' : ''}" @keydown=${this.handleKeydown}>
+      <div class="shell" @keydown=${this.handleKeydown}>
         ${renderSidebarNavigation({
           compact: this.compactNavigation.matches,
           items: visibleNavigation,
@@ -16699,13 +16698,13 @@ export class SmithproxyApp extends LitElement {
             <div class="content-layer" ?inert=${this.drawers.length > 0}>${this.renderContent()}</div>
             ${this.drawers.map((entry, index) => this.renderDrawer(entry, index))}
           </div>
+          ${this.consoleAvailable ? html`
+            <smithproxy-console .expanded=${this.consoleExpanded} .basePath=${this.runtime?.basePath ?? '/'}
+              @console-toggle=${(event: CustomEvent<{expanded: boolean}>) => {
+                this.consoleExpanded = event.detail.expanded;
+              }}></smithproxy-console>
+          ` : nothing}
         </main>
-        ${this.consoleAvailable ? html`
-          <smithproxy-console .expanded=${this.consoleExpanded} .basePath=${this.runtime?.basePath ?? '/'}
-            @console-toggle=${(event: CustomEvent<{expanded: boolean}>) => {
-              this.consoleExpanded = event.detail.expanded;
-            }}></smithproxy-console>
-        ` : nothing}
         ${this.externalConfigNotice ? html`
           <aside class="config-toast" role="status" aria-live="polite">
             <div class="config-toast-content">

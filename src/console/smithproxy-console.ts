@@ -42,12 +42,12 @@ export class SmithproxyConsole extends LitElement {
   }
 
   static styles = [unsafeCSS(xtermStyles), css`
-    :host { position: fixed; z-index: 18; right: 0; bottom: 30px; left: 216px; height: 32px;
+    :host { position: relative; z-index: 18; display: block; min-width: 0; height: 32px;
       border-top: 1px solid var(--app-border, #2c4855); background: #081218;
       box-shadow: 0 -10px 30px #0000; color: var(--app-text, #e8eff1);
       transition: height 160ms ease, box-shadow 160ms ease; }
     :host([expanded]) { height: min(46dvh, 430px); box-shadow: 0 -12px 32px #0009; }
-    :host([contextual]) { position: relative; z-index: auto; inset: auto; display: block;
+    :host([contextual]) { z-index: auto;
       height: min(38dvh, 340px); border-bottom: 1px solid var(--app-border, #2c4855);
       box-shadow: inset 0 -10px 24px #0005; transition: none; }
     :host([contextual]) .console { grid-template-rows: 31px minmax(0, 1fr); }
@@ -68,8 +68,6 @@ export class SmithproxyConsole extends LitElement {
     .action:hover { color: var(--app-text, #e8eff1); }
     .terminal-host { min-width: 0; min-height: 0; padding: 8px 10px; }
     .xterm { height: 100%; }
-    @media (max-width: 900px) { :host { left: 76px; } }
-    @media (max-width: 620px) { :host { bottom: 36px; left: 0; } }
     @media (prefers-reduced-motion: reduce) { :host { transition: none; } }
   `];
 

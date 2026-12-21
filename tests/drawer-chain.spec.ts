@@ -1305,6 +1305,15 @@ test('keeps the collapsed console compact and toggles it with Backquote', async 
   const toggle = consoleRegion.getByRole('button', {name: /Console/u});
   await expect(consoleRegion).toHaveCSS('height', '31px');
 
+  for (const width of [320, 620, 621, 768, 900, 901, 1280]) {
+    await page.setViewportSize({width, height: 640});
+    const main = await page.locator('.main').boundingBox();
+    const status = await page.locator('.statusbar').boundingBox();
+    const consoleBox = await consoleRegion.boundingBox();
+    expect(consoleBox!.x, String(width)).toBe(main!.x);
+    expect(consoleBox!.y + consoleBox!.height, String(width)).toBeCloseTo(status!.y);
+  }
+
   await toggle.dispatchEvent('keydown', {
     code: 'Backquote', isComposing: true, bubbles: true, composed: true,
   });

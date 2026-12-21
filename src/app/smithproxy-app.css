@@ -72,9 +72,7 @@
   .object-subnav button[aria-current='page'] { box-shadow: none; color: var(--app-text); }
   .object-subnav .nav-count { min-width: 20px; padding: 1px 5px; border: 1px solid var(--app-border); border-radius: 9px; color: var(--app-muted); font-size: 10px; font-variant-numeric: tabular-nums; text-align: center; }
 
-  .main { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 58px minmax(0, 1fr) var(--console-height, 0px); min-width: 0; min-height: 0; }
-  .shell.console-available { --console-height: 32px; }
-  .shell.console-expanded { --console-height: min(46dvh, 430px); }
+  .main { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 58px minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
   .topbar { display: flex; gap: 16px; align-items: center; padding: 0 20px; border-bottom: 1px solid var(--app-border); background: color-mix(in srgb, var(--app-surface) 88%, transparent); }
   .header-tools { display: contents; }
   .header-tools button { white-space: nowrap; }
@@ -1111,7 +1109,7 @@
   /* Keep the account and search together when configuration actions fill the first row. */
   @media (min-width: 621px) {
     .main:has(.config-workflow .restart-required, .config-workflow button + button) {
-      grid-template-rows: auto minmax(0, 1fr) var(--console-height, 0px);
+      grid-template-rows: auto minmax(0, 1fr) auto;
 
       & .topbar { flex-wrap: wrap; gap: 6px 8px; padding-block: 8px; }
       & .topbar h1 { flex: none; }
@@ -1128,7 +1126,7 @@
   /* A pending restart can coexist with both draft review and startup save. */
   @media (max-width: 620px) {
     .main:has(.config-workflow .primary ~ .restart-required) {
-      grid-template-rows: auto minmax(0, 1fr) var(--console-height, 0px);
+      grid-template-rows: auto minmax(0, 1fr) auto;
     }
     .topbar:has(.primary ~ .restart-required) {
       display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 5px 8px; padding: 8px 12px;
@@ -1170,7 +1168,7 @@
     .object-subnav button { display: flex; flex: none; width: auto; min-height: 42px; padding: 0 10px; }
     .object-subnav .nav-icon, .object-subnav .nav-count { display: none; }
     .object-subnav .nav-label { display: block; }
-    .main { grid-row: 2; grid-template-rows: 94px minmax(0, 1fr) var(--console-height, 0px); }
+    .main { grid-row: 2; grid-template-rows: 94px minmax(0, 1fr) auto; }
     .topbar { display: grid; grid-template: auto auto / minmax(0, 1fr) auto auto; gap: 5px 8px; padding: 8px 12px; }
     .section-head { align-items: start; }
     .audit-filters { gap: 6px; margin-bottom: 0; }
