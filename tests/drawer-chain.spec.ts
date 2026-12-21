@@ -4373,24 +4373,32 @@ test('creates an ordered policy and opens referenced objects from its drawer', a
   await expect(editor.getByRole('group', {name: 'Features'}).getByLabel('access-request')).toBeChecked();
 });
 
-test('keeps new policy controls inside the drawer on phones and desktops', async ({page}) => {
+test('keeps new and existing policy controls inside the drawer on phones and desktops', async ({page}) => {
   await mockSystemApi(page, {
     smithproxy: 'ready', validationReady: true, commitReady: true, policyStructuralDraftsReady: true,
   }, true);
   await page.goto('/');
   await page.getByRole('button', {name: 'Policy', exact: true}).click();
-  await page.getByRole('button', {name: 'New policy'}).click();
-  const editor = page.getByRole('dialog', {name: 'Create policy'});
-  const enabled = editor.getByLabel('Accept traffic for evaluation');
-  for (const width of [1280, 390]) {
-    await page.setViewportSize({width, height: 800});
-    await expect(enabled).toBeVisible();
-    await expect.poll(() => enabled.evaluate(input => {
-      const label = input.closest('label')!;
-      return input.clientWidth < 32 && label.clientHeight < 36;
-    })).toBe(true);
-    await expect.poll(() => editor.locator('.drawer-body').evaluate(body =>
-      body.scrollWidth <= body.clientWidth)).toBe(true);
+  for (const [trigger, title] of [
+    ['New policy', 'Create policy'],
+    [/Policy 1 office internet accept/i, 'Edit Policy 1'],
+  ] as const) {
+    await page.setViewportSize({width: 1280, height: 800});
+    await page.getByRole('button', {name: trigger}).click();
+    const editor = page.getByRole('dialog', {name: title});
+    const enabled = editor.getByLabel('Accept traffic for evaluation');
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({width, height: 800});
+      await expect(enabled).toBeVisible();
+      await expect.poll(() => enabled.evaluate(input => {
+        const label = input.closest('label')!;
+        return input.clientWidth < 32 && label.clientHeight < 36;
+      })).toBe(true);
+      await expect.poll(() => editor.locator('.drawer-body').evaluate(body =>
+        body.scrollWidth <= body.clientWidth)).toBe(true);
+    }
+    await page.keyboard.press('Escape');
+    await expect(editor).toHaveCount(0);
   }
 });
 

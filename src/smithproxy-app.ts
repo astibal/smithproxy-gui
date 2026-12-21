@@ -13201,7 +13201,7 @@ export class SmithproxyApp extends LitElement {
           <input id="policy-name-${entry.id}" .value=${this.persistentValue(`${policyBase}.name`, policy.name)}
             .readOnly=${this.originReadOnly(`${policyBase}.name`, liveReadOnly)} />
           <label>Enabled</label>
-          <label><input id="policy-enabled-${entry.id}" data-reference-preview="true" type="checkbox"
+          <label class="policy-toggle"><input id="policy-enabled-${entry.id}" data-reference-preview="true" type="checkbox"
             .checked=${policyEnabled}
             ?disabled=${this.originReadOnly(`${policyBase}.disabled`, liveReadOnly)} />
             Accept traffic for evaluation</label>
