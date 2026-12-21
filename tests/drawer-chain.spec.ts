@@ -7754,6 +7754,10 @@ test('labels stale transport rates independently of observed connections', async
   await page.getByRole('button', {name: 'Sessions', exact: true}).click();
   const summary = page.getByRole('table', {name: 'Session traffic by transport'});
   const table = page.getByRole('table', {name: 'Observed proxy sessions'});
+  const samples = page.getByRole('region', {name: 'Session activity'}).locator('time');
+  await expect(page.getByText(/1 active in sample · 1 recently closed/)).toBeVisible();
+  await expect(samples).toHaveCount(1);
+  await expect(page.getByLabel('Observed connections status').locator('time')).toBeVisible();
   await expect(summary.getByRole('columnheader', {name: 'Last up'})).toBeVisible();
   await expect(summary.getByRole('columnheader', {name: 'Last down'})).toBeVisible();
   await expect(page.getByText('Last sample · 4 sessions', {exact: true})).toBeVisible();
@@ -7762,6 +7766,11 @@ test('labels stale transport rates independently of observed connections', async
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(summary.getByRole('columnheader', {name: 'Current up'})).toBeVisible();
   await expect(page.getByText('Last sample · 4 sessions', {exact: true})).toHaveCount(0);
+  await expect(samples).toHaveCount(2);
+  for (const sample of await samples.all()) {
+    await expect(sample).toHaveAttribute('datetime', /^\d{4}-\d{2}-\d{2}T/);
+    await expect(sample).toHaveText(/^\d{2}:\d{2}:\d{2}$/);
+  }
 });
 
 test('keeps session details during an outage and forgets a removed connection', async ({page}) => {

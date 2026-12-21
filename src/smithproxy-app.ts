@@ -11711,8 +11711,8 @@ export class SmithproxyApp extends LitElement {
       ? 'Monitoring updates are delayed.'
       : 'Monitoring data is currently unavailable.';
     const dataStatus = lastSuccessAtUnixMs === null
-      ? 'No successful aggregate sample is available; values are not current.'
-      : `Displaying the last successful aggregate sample from ${this.timeLabel(lastSuccessAtUnixMs)}; values are not current.`;
+      ? 'No successful sample is available; values are not current.'
+      : `Displaying the last successful sample from ${this.timeLabel(lastSuccessAtUnixMs)}; values are not current.`;
     return html`<div class="metrics-message" role="status">
       ${reason} ${dataStatus}
     </div>`;
@@ -12339,6 +12339,13 @@ export class SmithproxyApp extends LitElement {
     select?.scrollIntoView({block: 'center'});
   }
 
+  private sessionSampleLabel(presentation: CollectorPresentation, sampledAt: number | null) {
+    if (!presentation.current || sampledAt === null) return presentation.label;
+    const sample = new Date(sampledAt);
+    const time = sample.toLocaleTimeString(undefined, {hourCycle: 'h23'});
+    return html`Sampled <time datetime=${sample.toISOString()} title=${sample.toLocaleString()}>${time}</time>`;
+  }
+
   private renderSessionActivity() {
     if (!this.sessionActivityAvailable) {
       return this.renderUnavailableMonitoringSection(
@@ -12361,7 +12368,7 @@ export class SmithproxyApp extends LitElement {
         <div class="runtime-heading">
           <h3>Session activity</h3>
           <span class="runtime-state ${presentation.tone}">
-            ● ${presentation.label}
+            ● ${this.sessionSampleLabel(presentation, activity.lastSuccessAtUnixMs)}
           </span>
         </div>
         ${this.renderCollectorNotice(presentation, activity.lastSuccessAtUnixMs)}
@@ -12454,6 +12461,7 @@ export class SmithproxyApp extends LitElement {
     const presentation = this.collectorPresentation(live.state, live.lastSuccessAtUnixMs, 10_000);
     return this.sessionView.renderConnections({
       live, transports, presentation,
+      sampleLabel: this.sessionSampleLabel(presentation, live.lastSuccessAtUnixMs),
       notice: this.renderCollectorNotice(presentation, live.lastSuccessAtUnixMs),
       query: this.sessionListQuery,
       transport: this.sessionTransport,

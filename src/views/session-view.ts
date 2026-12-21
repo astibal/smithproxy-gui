@@ -11,7 +11,8 @@ export type SessionSort = {metric: SessionMetric; direction: 'ascending' | 'desc
 interface ConnectionView {
   live: LiveSessionSnapshot;
   transports: ReadonlySet<string>;
-  presentation: {current: boolean; tone: string; label: string};
+  presentation: {current: boolean; tone: string};
+  sampleLabel: string | TemplateResult;
   notice: TemplateResult | typeof nothing;
   query: string;
   transport: string;
@@ -99,10 +100,10 @@ export function renderConnections(view: ConnectionView) {
     <div class="runtime-heading">
       <div>
         <h3>Observed connections</h3>
-        <p>${(live.entries.length - closed).toLocaleString()} ${livePresentation.current ? 'active' : 'active at last check'} · ${closed.toLocaleString()} recently closed · ${retention}</p>
+        <p>${(live.entries.length - closed).toLocaleString()} ${livePresentation.current ? 'active in sample' : 'active at last check'} · ${closed.toLocaleString()} recently closed · ${retention}</p>
       </div>
       <span class="runtime-state ${livePresentation.tone}" aria-label="Observed connections status">
-        ● ${livePresentation.label}
+        ● ${view.sampleLabel}
       </span>
     </div>
     ${view.notice}
