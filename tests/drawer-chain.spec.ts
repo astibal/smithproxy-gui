@@ -13962,7 +13962,7 @@ for (const initialCount of [23, 24, 25]) {
     await expect(rows).toHaveCount(initialCount);
     const summary = rows.last().locator('summary');
     await summary.press('Enter');
-    await rows.last().getByText('abc-1').scrollIntoViewIfNeeded();
+    await expect(rows.last().locator('dl')).toBeInViewport({ratio: 1});
     const pages = page.getByRole('group', {name: 'Audit pages'});
     if (initialCount === 24) {
       count++;
@@ -14093,6 +14093,10 @@ test('keeps the oldest operational event reachable on short screens', async ({pa
   const logs = page.locator('.logs-content');
   await logs.evaluate(el => { el.scrollTop = el.scrollHeight; });
   await expect(list.getByRole('listitem').last()).toBeInViewport({ratio: 0.9});
+  const oldest = list.getByRole('listitem').last();
+  await oldest.locator('summary').press('Enter');
+  await expect(oldest.locator('dl')).toBeInViewport({ratio: 1});
+  await expect(oldest.locator('summary')).toBeFocused();
   await page.getByRole('button', {name: 'Management audit'}).click();
   await expect(logs.getByRole('heading', {name: 'Management audit'})).toBeInViewport();
 });

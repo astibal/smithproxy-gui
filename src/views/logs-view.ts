@@ -5,6 +5,24 @@ import type {AuditEntry, AuditSnapshot, EventSnapshot} from '../api/system-clien
 import {displayState} from '../state/system-status';
 import {defaultAuditFilters, defaultEventFilters, needsAttention, type AuditFilters, type EventFilters} from '../state/log-filters';
 
+function revealLogDetails(event: MouseEvent) {
+  const summary = event.currentTarget as HTMLElement;
+  const details = summary.closest('details');
+  if (!details || details.open) return;
+
+  // Native expansion follows the click. Only reveal explicit opens, never search matches.
+  requestAnimationFrame(() => {
+    if (!details.isConnected || !details.open) return;
+    const panel = details.closest('.logs-content');
+    if (!panel) return;
+    const bounds = panel.getBoundingClientRect();
+    const box = details.getBoundingClientRect();
+    if (box.top >= bounds.top && box.bottom <= bounds.bottom) return;
+    const oversized = box.height > panel.clientHeight;
+    details.scrollIntoView({block: oversized ? 'start' : 'center', inline: 'nearest'});
+  });
+}
+
 function resultCount(visible: number, total: number, unit: 'event' | 'record') {
   const count = visible === total ? String(total) : `${visible} of ${total}`;
   return `${count} ${unit}${total === 1 ? '' : 's'}`;
@@ -123,7 +141,7 @@ export function renderEvents(
               <span class="event-source">${event.category === 'backend-job' ? 'Background work' : 'Connectivity'}</span>
               <details class="audit-details"
                 ?open=${matchesTechnicalField(query, event.code, event.source)}>
-                <summary>Technical details</summary>
+                <summary @click=${revealLogDetails}>Technical details</summary>
                 <dl>
                   <dt>Code</dt><dd><code>${event.code}</code></dd>
                   <dt>Source</dt><dd><code>${event.source}</code></dd>
@@ -158,7 +176,7 @@ function renderAuditPaths(paths: AuditEntry['targets'], query: string) {
     ${visible.map(path => html`<code class="audit-path">${path}</code>`)}
     ${remaining.length ? html`
       <details class="audit-details">
-        <summary>
+        <summary @click=${revealLogDetails}>
           ${remaining.length} more ${allMatch ? 'matching ' : ''}${remaining.length === 1 ? 'path' : 'paths'}
           ${hiddenMatches > 0 && !allMatch ? ` · ${hiddenMatches} ${hiddenMatches === 1 ? 'match' : 'matches'}` : nothing}
         </summary>
@@ -306,7 +324,7 @@ export function renderAudit(
                 ${entry.targetCount === 0 ? html`<small>No accepted target path</small>` : nothing}
                 <details class="audit-details"
                   ?open=${entry.authentication === query || matchesTechnicalField(query, entry.requestId, entry.operation)}>
-                  <summary>Technical details</summary>
+                  <summary @click=${revealLogDetails}>Technical details</summary>
                   <dl>
                     <dt>Request ID</dt><dd><code>${entry.requestId}</code></dd>
                     <dt>Operation</dt><dd><code>${entry.operation}</code></dd>
