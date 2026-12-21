@@ -125,6 +125,7 @@ type MockState = {
   now?: number;
   collectorLastSuccessAgeMs?: number;
   emptySessions?: boolean;
+  emptySecurityAssets?: boolean;
   staleActivity?: boolean;
   dnsBytes?: number;
   sessionClassifications?: string[];
@@ -191,6 +192,7 @@ type MockState = {
   signatureStructuralDraftsReady?: boolean;
   structuralCollections?: string[];
   secondPolicy?: boolean;
+  emptyPolicies?: boolean;
   unusedPrimitives?: boolean;
   unusedProfile?: boolean;
   privateProfileReferences?: number;
@@ -891,7 +893,7 @@ async function mockSystemApi(
         !(collection === 'tls_ca' && state.tlsCaPresent === false) &&
         !(collection === 'starttls_signatures' && state.starttlsSignaturesPresent === false) &&
         !(collection === 'detection_signatures' && state.detectionSignaturesPresent === false)),
-      policies: [{
+      policies: state.emptyPolicies ? [] : [{
         id: 'policy-0', name: 'Policy 1', enabled: true, protocol: 'tcp', sources: ['office'],
         source_ports: ['any'], destinations: ['internet'], destination_ports: ['https'],
         features: ['sinkhole'],
@@ -1161,7 +1163,11 @@ async function mockSystemApi(
         transport: true,
         protocol_events: false,
       },
-      security_assets: {
+      security_assets: state.emptySecurityAssets ? {
+        certificate_authorities: [], certificate_authority_count: 0, certificate_authority_path_count: 0,
+        starttls_signature_count: 0, starttls_flow_step_count: 0,
+        detection_signature_count: 0, detection_flow_step_count: 0, signatures: [],
+      } : {
         certificate_authorities: [{id: 'certificate-authority-0', name: 'default', path_configured: true,
           path: '/etc/smithproxy/default-ca.pem'}],
         certificate_authority_count: 1, certificate_authority_path_count: 1,
@@ -5920,6 +5926,35 @@ test('does not offer first trust or signature entries when their collections are
   await expect(page.getByRole('button', {name: 'New detection signature'})).toBeDisabled();
 });
 
+test('distinguishes an empty policy inventory from a search with no matches', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready', emptyPolicies: true}, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Policy', exact: true}).click();
+  await expect(page.getByText('No policies configured.')).toBeVisible();
+  await expect(page.getByRole('button', {name: 'New policy'})).toBeVisible();
+});
+
+test('opens the first authority and signature editors from empty collections', async ({page}) => {
+  await mockSystemApi(page, {
+    smithproxy: 'ready', validationReady: true, commitReady: true,
+    structuralDraftsReady: true, emptySecurityAssets: true,
+  }, true);
+  await page.goto('/');
+  for (const [category, action, dialog] of [
+    ['Trust', 'New certificate authority', 'Create certificate authority'],
+    ['STARTTLS signatures', 'New STARTTLS signature', 'Create signature'],
+    ['Detection signatures', 'New detection signature', 'Create signature'],
+  ] as const) {
+    await selectSecurityCategory(page, category);
+    await expect(page.getByText('No objects in this category.')).toBeVisible();
+    await page.getByRole('button', {name: action}).click();
+    const editor = page.getByRole('dialog', {name: dialog});
+    await expect(editor).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(editor).toBeHidden();
+  }
+});
+
 test('keeps missing ordinary collections empty without offering impossible first entries', async ({page}) => {
   await mockSystemApi(page, {
     smithproxy: 'ready', validationReady: true, commitReady: true,
@@ -8047,7 +8082,9 @@ test('filters real configuration objects by value, kind, and effective usage', a
   await page.goto('/');
   await page.getByRole('button', {name: 'Objects', exact: true}).click();
 
-  await expect(page.getByText('Showing 16 of 16', {exact: true})).toBeVisible();
+  const filters = page.getByRole('search', {name: 'Filter configuration objects'});
+  await expect(filters.getByRole('status')).toHaveCount(0);
+  await expect(page.getByRole('button', {name: 'All 16', exact: true})).toBeVisible();
   const query = page.getByRole('searchbox', {name: 'Filter object list'});
   await query.fill('example.test');
   await expect(page.getByRole('group', {name: 'Address objects'}).getByRole('button')).toHaveCount(1);
@@ -8069,7 +8106,7 @@ test('filters real configuration objects by value, kind, and effective usage', a
   await page.getByRole('combobox', {name: 'Filter objects by usage'}).selectOption('unused');
   await expect(profiles.getByRole('button')).toHaveCount(1);
   await expect(profiles).toContainText('unused-detection');
-  await expect(page.getByText('Showing 1 of 16', {exact: true})).toBeVisible();
+  await expect(filters.getByRole('status')).toHaveText('1 match');
 
   await page.getByRole('group', {name: 'Configuration object categories'})
     .getByRole('button', {name: /^Ports \d+$/u}).click();
@@ -8077,13 +8114,20 @@ test('filters real configuration objects by value, kind, and effective usage', a
   await page.getByRole('combobox', {name: 'Filter objects by usage'}).selectOption('used');
   await expect(page.getByRole('group', {name: 'Port objects'})).toContainText('https');
 
-  await page.getByRole('combobox', {name: 'Filter objects by usage'}).selectOption('all');
-  await page.getByRole('group', {name: 'Configuration object categories'})
-    .getByRole('button', {name: /^Trust and signatures \d+$/u}).click();
+  const categories = page.getByRole('group', {name: 'Configuration object categories'});
+  await categories.getByRole('button', {name: /^Trust and signatures \d+$/u}).click();
+  const usage = page.getByRole('combobox', {name: 'Filter objects by usage'});
+  await expect(usage).toHaveCount(0);
+  await query.fill('missing-object');
+  await expect(page.getByText('No configuration objects match the current filters.')).toBeVisible();
+  await expect(page.getByRole('button', {name: 'New certificate authority'})).toBeVisible();
   await query.fill('http1');
   const trust = page.getByRole('group', {name: 'Trust and signatures'});
   await expect(trust.getByRole('button')).toHaveCount(1);
   await expect(trust).toContainText('http/request');
+  await page.getByRole('button', {name: 'Clear filters'}).click();
+  await categories.getByRole('button', {name: /^Ports \d+$/u}).click();
+  await expect(usage).toHaveValue('used');
 });
 
 test('removes an open live editor when gateway configuration access is revoked', async ({page}) => {

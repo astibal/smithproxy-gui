@@ -9729,7 +9729,9 @@ export class SmithproxyApp extends LitElement {
             </div>`;
           })}
           ${visiblePolicyRows.length === 0 ? html`
-            <div class="metrics-message" role="status">No policies match the current filters.</div>
+            <div class="metrics-message" role="status">
+              ${policyRows.length ? 'No policies match the current filters.' : 'No policies configured.'}
+            </div>
           ` : nothing}
         </div>
       </div>
@@ -10733,19 +10735,22 @@ export class SmithproxyApp extends LitElement {
         usageMatches(row.usage > 0) && queryMatches([
         fieldText(row.operation, 'name'), row.type ?? 'profile', row.summary, 'profile', 'pending',
       ]));
-    const securityFilterAvailable = this.objectUsageFilter === 'all';
+    // Trust and signature records have no usage data. Preserve the previous
+    // filter for other categories without applying it to this dedicated view.
+    const securityOnly = this.objectKindFilter === 'security';
+    const usageActive = !securityOnly && this.objectUsageFilter !== 'all';
     const authorityRows = (this.snapshot?.securityAssets?.certificateAuthorities ?? []).map((item, index) => {
       const prefix = `tls_ca.[${index}].`;
       const name = this.presentedValue(`${prefix}name`, item.name);
       const summary = item.path || 'CA path not configured';
       return {item, prefix, name, summary};
-    }).filter(row => kindMatches('security') && securityTypeMatches('trust') && securityFilterAvailable &&
+    }).filter(row => kindMatches('security') && securityTypeMatches('trust') && !usageActive &&
       queryMatches([row.name, row.summary, 'certificate authority', 'ca', 'trust']));
     const pendingAuthorityRows = pendingAuthorities.map(operation => ({
       operation,
       name: fieldText(operation, 'name', 'New certificate authority'),
       summary: fieldText(operation, 'path', 'CA path not configured'),
-    })).filter(row => kindMatches('security') && securityTypeMatches('trust') && securityFilterAvailable &&
+    })).filter(row => kindMatches('security') && securityTypeMatches('trust') && !usageActive &&
       queryMatches([row.name, row.summary, 'certificate authority', 'ca', 'trust', 'pending']));
     const signatureIndexes = {starttls: 0, detection: 0};
     const signatureRows = (this.snapshot?.securityAssets?.signatures ?? []).map(item => {
@@ -10768,7 +10773,7 @@ export class SmithproxyApp extends LitElement {
       const summary = `${category} · ${side} · severity ${severity} · ${engine || 'default engine'} · ${flowCount} flow ${
         flowCount === 1 ? 'step' : 'steps'}`;
       return {item, prefix: `${base}.`, name, summary};
-    }).filter(row => kindMatches('security') && securityTypeMatches(row.item.kind) && securityFilterAvailable &&
+    }).filter(row => kindMatches('security') && securityTypeMatches(row.item.kind) && !usageActive &&
       queryMatches([row.name, row.summary, row.item.kind, 'signature', 'trust']));
     const pendingSignatureRows = pendingSignatures.map(operation => {
       const kind: 'starttls' | 'detection' = operation.collection === 'starttls_signatures'
@@ -10781,7 +10786,7 @@ export class SmithproxyApp extends LitElement {
         fieldText(operation, 'engine', '') || 'default engine'} · ${flowCount} flow ${
         flowCount === 1 ? 'step' : 'steps'}`;
       return {operation, kind, name, summary};
-    }).filter(row => kindMatches('security') && securityTypeMatches(row.kind) && securityFilterAvailable &&
+    }).filter(row => kindMatches('security') && securityTypeMatches(row.kind) && !usageActive &&
       queryMatches([row.name, row.summary, row.kind, 'signature', 'trust', 'pending']));
     const liveProfileCount = this.snapshot?.profiles.length ?? 0;
     const pendingProfileCount = pendingProfiles.length;
@@ -10791,13 +10796,14 @@ export class SmithproxyApp extends LitElement {
       (this.snapshot?.securityAssets?.signatures.length ?? 0) + pendingAddresses.length +
       pendingPorts.length + pendingProtocols.length + pendingProfileCount + pendingAuthorities.length +
       pendingSignatures.length;
+    const securityCount = authorityRows.length + pendingAuthorityRows.length +
+      signatureRows.length + pendingSignatureRows.length;
     const visibleCount = addressRows.length + pendingAddressRows.length + portRows.length +
       pendingPortRows.length + protocolRows.length + pendingProtocolRows.length +
-      profileRows.length + pendingProfileRows.length + authorityRows.length + pendingAuthorityRows.length +
-      signatureRows.length + pendingSignatureRows.length;
-    const filtersActive = query.length > 0 || this.objectKindFilter !== 'all' ||
-      this.profileObjectFilter !== 'all' || this.securityObjectFilter !== 'all' ||
-      this.objectUsageFilter !== 'all';
+      profileRows.length + pendingProfileRows.length + securityCount;
+    const narrowing = query.length > 0 || usageActive;
+    const filtersActive = narrowing || this.objectKindFilter !== 'all' ||
+      this.profileObjectFilter !== 'all' || this.securityObjectFilter !== 'all';
     const collapsed = filtersActive ? this.collapsedFilteredSections : this.collapsedObjectSections;
     const sectionOpen = (kind: ObjectSectionKind) => !collapsed.has(kind);
     const rememberSectionState = (kind: ObjectSectionKind, event: Event) => {
@@ -10929,24 +10935,28 @@ export class SmithproxyApp extends LitElement {
                 this.resetObjectFilterScope();
               }} />
           </label>
-          <label class="list-filter">Usage
-            <select aria-label="Filter objects by usage" .value=${this.objectUsageFilter}
-              @change=${(event: Event) => {
-                this.objectUsageFilter = (event.currentTarget as HTMLSelectElement).value as ObjectUsageFilter;
-                this.resetObjectFilterScope();
-              }}>
-              <option value="all">All usage</option><option value="used">Used</option>
-              <option value="unused">Unused</option>
-            </select>
-          </label>
-          ${this.objectListQuery || this.objectUsageFilter !== 'all' ? renderClearFilters(() => {
+          ${securityOnly ? nothing : html`
+            <label class="list-filter">Usage
+              <select aria-label="Filter objects by usage" .value=${this.objectUsageFilter}
+                @change=${(event: Event) => {
+                  this.objectUsageFilter = (event.currentTarget as HTMLSelectElement).value as ObjectUsageFilter;
+                  this.resetObjectFilterScope();
+                }}>
+                <option value="all">All usage</option><option value="used">Used</option>
+                <option value="unused">Unused</option>
+              </select>
+            </label>
+          `}
+          ${this.objectListQuery || usageActive ? renderClearFilters(() => {
             this.objectListQuery = '';
-            this.objectUsageFilter = 'all';
+            if (!securityOnly) this.objectUsageFilter = 'all';
             this.resetObjectFilterScope();
           }) : nothing}
-          <span class="list-filter-summary" role="status">
-            Showing ${visibleCount.toLocaleString()} of ${totalCount.toLocaleString()}
-          </span>
+          ${narrowing && visibleCount > 0 ? html`
+            <span class="list-filter-summary" role="status">
+              ${visibleCount.toLocaleString()} ${visibleCount === 1 ? 'match' : 'matches'}
+            </span>
+          ` : nothing}
         </div>
         ${visibleUnusedObjectEntries.length || this.objectBulkMessage ? html`
           <div class="policy-bulk-actions" role="group" aria-label="Object cleanup actions">
@@ -10976,7 +10986,9 @@ export class SmithproxyApp extends LitElement {
           </div>
         ` : nothing}
         ${visibleCount === 0 ? html`
-          <div class="metrics-message" role="status">No configuration objects match the current filters.</div>
+          <div class="metrics-message" role="status">
+            ${narrowing ? 'No configuration objects match the current filters.' : 'No objects in this category.'}
+          </div>
         ` : nothing}
         <details class="object-section" ?open=${sectionOpen('address')}
           @toggle=${(event: Event) => rememberSectionState('address', event)}
@@ -11104,13 +11116,10 @@ export class SmithproxyApp extends LitElement {
         </details>
         <details class="object-section" ?open=${sectionOpen('security')}
           @toggle=${(event: Event) => rememberSectionState('security', event)}
-          ?hidden=${!kindMatches('security') || !securityFilterAvailable ||
-            (filtersActive && authorityRows.length + pendingAuthorityRows.length +
-              signatureRows.length + pendingSignatureRows.length === 0)}>
+          ?hidden=${!kindMatches('security') || (!securityOnly && narrowing && securityCount === 0)}>
           <summary><h3>${this.securityObjectFilter === 'all'
             ? 'Trust and signatures' : this.objectViewLabel()}</h3>
-            <small>${authorityRows.length + pendingAuthorityRows.length +
-              signatureRows.length + pendingSignatureRows.length}</small></summary>
+            <small>${securityCount}</small></summary>
           <div class="object-section-actions">
               ${securityTypeMatches('trust') ? html`<button class="secondary" type="button"
                 ?disabled=${!this.collectionTransactionsAvailable('tls_ca') || !this.collectionPresent('tls_ca')}
@@ -11136,7 +11145,7 @@ export class SmithproxyApp extends LitElement {
                   'detection', event.currentTarget as HTMLElement,
                 )}>New detection signature</button>` : nothing}
           </div>
-          <div class="table" role="group" aria-label=${this.securityObjectFilter === 'all'
+          <div class="table" role="group" ?hidden=${securityCount === 0} aria-label=${this.securityObjectFilter === 'all'
             ? 'Trust and signatures' : this.objectViewLabel()}>
             <div class="row object-row heading" aria-hidden="true">
               <span>Name</span><span>Type</span><span>Safe summary</span><span>State</span>
