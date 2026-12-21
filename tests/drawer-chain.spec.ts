@@ -1217,12 +1217,25 @@ async function expectNoWcagViolations(page: Page): Promise<void> {
   expect(result.violations, summary).toEqual([]);
 }
 
+test('keeps both policy endpoints visible across the sidebar breakpoint', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true, false);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Policy', exact: true}).click();
+  const table = page.getByRole('group', {name: 'Policies', exact: true});
+  for (const width of [480, 620, 621, 768, 900]) {
+    await page.setViewportSize({width, height: 800});
+    await expect(table.getByText('Destination', {exact: true})).toBeVisible();
+    await expect(table.getByRole('button', {name: /Policy 1 office internet accept/i})).toBeVisible();
+    expect(await table.evaluate(el => el.scrollWidth <= el.clientWidth), String(width)).toBe(true);
+  }
+});
+
 test('keeps policy fields and actions reachable on short phones', async ({page}) => {
   await page.setViewportSize({width: 568, height: 320});
   await mockSystemApi(page, {smithproxy: 'ready', consoleReady: true}, true, false);
   await page.goto('/');
   await page.getByRole('button', {name: 'Policy', exact: true}).click();
-  await page.getByRole('button', {name: /Policy 1 office accept/i}).click();
+  await page.getByRole('button', {name: /Policy 1 office internet accept/i}).click();
   const editor = page.getByRole('dialog', {name: 'Edit Policy 1'});
   const body = editor.locator('.drawer-body');
   await expect(body.locator('.edit-lock-note')).toBeInViewport({ratio: 0.99});
