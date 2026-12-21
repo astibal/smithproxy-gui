@@ -5903,6 +5903,31 @@ test('starts new profiles in the selected category and keeps the type editable',
   }
 });
 
+test('follows a changed profile type only after a successful draft save', async ({page}) => {
+  await mockSystemApi(page, {
+    smithproxy: 'ready', validationReady: true, commitReady: true,
+    structuralDraftsReady: true, structuralMutationRequests: [],
+  }, true);
+  await page.goto('/');
+  await selectObjectCategory(page, 'Profiles and routing');
+  const categories = page.getByRole('group', {name: 'Profile categories'});
+  const tls = categories.getByRole('button', {name: 'TLS', exact: true});
+  await tls.click();
+  const create = page.getByRole('button', {name: 'New profile'});
+  const editor = page.getByRole('dialog', {name: 'Create profile'});
+  await create.click();
+  await editor.getByLabel('Profile type').selectOption('detection');
+  await editor.getByLabel('Name').fill('detect');
+  await editor.getByRole('button', {name: 'Save to draft'}).click();
+  await expect(editor).toContainText('already exists');
+  await editor.getByLabel('Name').fill('branch-detector');
+  await editor.getByRole('button', {name: 'Save to draft'}).click();
+  await expect(editor).toBeHidden();
+  await expect(categories.getByRole('button', {name: 'Detection'})).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', {name: /branch-detector/})).toContainText('Pending create');
+  await expect(create).toBeFocused();
+});
+
 test('does not offer a first script profile when its config collection is absent', async ({page}) => {
   await mockSystemApi(page, {
     smithproxy: 'ready', validationReady: true, commitReady: true,

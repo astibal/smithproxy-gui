@@ -5958,15 +5958,8 @@ export class SmithproxyApp extends LitElement {
       return;
     }
     const collection = profileCreateCollections[type];
-    const sameProfileType = (profile: ProfileObject): boolean => type === 'routing' ? profile.routing !== null
-      : type === 'tls' ? profile.tls !== null
-        : type === 'detection' ? profile.detection !== null
-        : type === 'dns' ? profile.dns !== null
-          : type === 'authentication' ? profile.authentication !== null
-            : type === 'content' ? profile.content !== null
-              : type === 'ssh' ? profile.ssh !== null : profile.script !== null;
     const duplicateLive = this.snapshot?.profiles.some(profile =>
-      sameProfileType(profile) && this.profileDisplayName(profile) === name);
+      this.profileType(profile) === type && this.profileDisplayName(profile) === name);
     const duplicateDraft = this.workspaceDraft?.structuralOperations.some(operation =>
       operation.op === 'create' && operation.collection === collection &&
       operation.localId !== entry.id && operation.fields['name'] === name);
@@ -6174,6 +6167,14 @@ export class SmithproxyApp extends LitElement {
       this.profileCreateTypes.set(entry.id, type);
       this.profileCreatePrefills.delete(entry.id);
       this.applyDraft(draft);
+      // Follow a changed type only from the original category drawer.
+      // Keep the all-profiles view, nested editors and draft review in place.
+      const fromCategory = this.activeSection === 'Objects' && this.objectKindFilter === 'profile' &&
+        this.profileObjectFilter !== 'all' && this.drawerStore.entries[0]?.id === entry.id;
+      if (!existing && fromCategory && type !== this.profileObjectFilter) {
+        this.profileObjectFilter = profileObjectNavigation.find(item => item.kind === type)?.kind ?? 'all';
+        this.resetObjectFilterScope();
+      }
       this.markDrawerSaved(entry);
       await this.loadDraftPreflight();
     } catch (error) {
