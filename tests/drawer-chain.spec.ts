@@ -125,6 +125,7 @@ type MockState = {
   now?: number;
   collectorLastSuccessAgeMs?: number;
   emptySessions?: boolean;
+  staleActivity?: boolean;
   dnsBytes?: number;
   sessionClassifications?: string[];
   configFetches?: number;
@@ -410,11 +411,12 @@ async function mockSystemApi(
   });
   await page.route('**/api/v1/sessions/activity', async route => {
     const sampledAt = now();
+    const current = state.smithproxy === 'ready' && !state.staleActivity;
     await route.fulfill({json: {
-      state: state.smithproxy === 'ready' ? 'ready' : 'unavailable',
-      detail: state.smithproxy === 'ready' ? 'Current session activity' : 'Session activity is stale',
+      state: current ? 'ready' : 'unavailable',
+      detail: current ? 'Current session activity' : 'Session activity is stale',
       checked_at_unix_ms: sampledAt,
-      last_success_at_unix_ms: collectorLastSuccess(sampledAt),
+      last_success_at_unix_ms: state.staleActivity ? sampledAt - 60_000 : collectorLastSuccess(sampledAt),
       total: 4,
       speed_up: 1536,
       speed_down: 2304,
@@ -7372,6 +7374,24 @@ test('narrows observed connections from a transport summary without losing local
   }
 });
 
+test('labels stale transport rates independently of observed connections', async ({page}) => {
+  const state: MockState = {smithproxy: 'ready', staleActivity: true};
+  await mockSystemApi(page, state, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Monitoring', exact: true}).click();
+  await page.getByRole('button', {name: 'Sessions', exact: true}).click();
+  const summary = page.getByRole('table', {name: 'Session traffic by transport'});
+  const table = page.getByRole('table', {name: 'Observed proxy sessions'});
+  await expect(summary.getByRole('columnheader', {name: 'Last up'})).toBeVisible();
+  await expect(summary.getByRole('columnheader', {name: 'Last down'})).toBeVisible();
+  await expect(page.getByText('Last sample · 4 sessions', {exact: true})).toBeVisible();
+  await expect(table.getByRole('button', {name: 'Rate', exact: true})).toBeVisible();
+  state.staleActivity = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(summary.getByRole('columnheader', {name: 'Current up'})).toBeVisible();
+  await expect(page.getByText('Last sample · 4 sessions', {exact: true})).toHaveCount(0);
+});
+
 test('keeps session details during an outage and forgets a removed connection', async ({page}) => {
   const state: MockState = {smithproxy: 'ready'};
   await mockSystemApi(page, state, true);
@@ -7387,6 +7407,7 @@ test('keeps session details during an outage and forgets a removed connection', 
   await refresh();
   await expect(table.getByText('Last active', {exact: true})).toBeVisible();
   await expect(table).toContainText('Last seen');
+  await expect(table.getByRole('button', {name: 'Last rate'})).toBeVisible();
   await expect(table.getByRole('group', {name: 'Session details'})).toBeVisible();
 
   state.smithproxy = 'ready';

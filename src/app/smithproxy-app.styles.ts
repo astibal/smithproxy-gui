@@ -438,7 +438,7 @@ export const smithproxyAppStyles = css`
   .session-totals span { color: var(--app-muted); }
   .connection-list, .transport-summary { container-type: inline-size; }
   .connection-list td[data-label], .transport-summary td { overflow-wrap: anywhere; }
-  .connection-list td:is([data-label="Rate"], [data-label="Transferred"]) { white-space: nowrap; }
+  .connection-list td:is([data-label="Rate"], [data-label="Last rate"], [data-label="Transferred"]) { white-space: nowrap; }
   @container (min-width: 961px) and (max-width: 1160px) {
     .connection-list :is(th, td) { padding-inline: 7px; }
   }

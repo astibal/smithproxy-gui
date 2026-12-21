@@ -12257,13 +12257,16 @@ export class SmithproxyApp extends LitElement {
         ${this.renderCollectorNotice(presentation, activity.lastSuccessAtUnixMs)}
         ${hasActivity ? html`
           <div class="session-totals">
-            <strong>${activity.total.toLocaleString()} ${activity.total === 1 ? 'session' : 'sessions'}</strong>
+            <strong>${presentation.current ? '' : 'Last sample · '}${activity.total.toLocaleString()} ${activity.total === 1 ? 'session' : 'sessions'}</strong>
             <strong>${this.formatBytes(activity.speedUp + activity.speedDown)}/s</strong>
             <span>${this.formatBytes(activity.speedUp)}/s up · ${this.formatBytes(activity.speedDown)}/s down</span>
           </div>
           <div class="table transport-summary">
             <table class="listener-table" aria-label="Session traffic by transport">
-              <thead><tr><th>Transport</th><th>Sessions</th><th>Current up</th><th>Current down</th><th>Transferred</th></tr></thead>
+              <thead><tr><th>Transport</th><th>Sessions</th>
+                <th>${presentation.current ? 'Current up' : 'Last up'}</th>
+                <th>${presentation.current ? 'Current down' : 'Last down'}</th>
+                <th>Transferred</th></tr></thead>
               <tbody>
                 ${activity.protocols.map(protocol => html`
                   <tr>

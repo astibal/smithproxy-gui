@@ -68,6 +68,7 @@ export function renderConnections(view: ConnectionView) {
   const retention = live.closedRetentionSeconds > 0
     ? `Retained for ${view.durationLabel(live.closedRetentionSeconds * 1000)}`
     : 'Retention window unavailable';
+  const rateLabel = livePresentation.current ? 'Rate' : 'Last rate';
   const activeLabel = livePresentation.current ? 'Active' : 'Last active';
   const query = view.query.trim().toLocaleLowerCase();
   const visibleSessions = live.entries.filter(entry => {
@@ -144,7 +145,7 @@ export function renderConnections(view: ConnectionView) {
     <div class="table connection-list">
       <table class="listener-table" aria-label="Observed proxy sessions" tabindex="-1">
         <thead><tr><th>Status</th><th>Source</th><th>Destination</th><th>Protocol</th><th>Application insight</th><th>Policy</th>
-          ${renderSessionSort(view, 'rate', 'Rate')}
+          ${renderSessionSort(view, 'rate', rateLabel)}
           ${renderSessionSort(view, 'transferred', 'Transferred')}
           <th>Seen</th><th>Details</th></tr></thead>
         <tbody>
@@ -164,7 +165,7 @@ export function renderConnections(view: ConnectionView) {
               <td data-label="Protocol">${entry.protocol}</td>
               <td data-label="Application">${sessionInsight(entry, query)}</td>
               <td data-label="Policy">${entry.policy}</td>
-              <td data-label="Rate">${view.formatBytes(entry.speedUp + entry.speedDown)}/s</td>
+              <td data-label=${rateLabel}>${view.formatBytes(entry.speedUp + entry.speedDown)}/s</td>
               <td data-label="Transferred">${view.formatBytes(entry.bytesUp + entry.bytesDown)}</td>
               <td data-label="Seen" title=${entry.active
                 ? `First observed ${view.timeLabel(entry.firstSeenAtUnixMs)} · Last observed ${view.timeLabel(entry.lastSeenAtUnixMs)}`
