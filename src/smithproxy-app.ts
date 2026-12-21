@@ -687,6 +687,10 @@ export class SmithproxyApp extends LitElement {
   }>();
 
   private rememberFieldJump(body: HTMLElement, destination: FieldDestination): void {
+    // Editing can replace the drawer DOM. Mark the destination again without moving focus.
+    if (destination.path) {
+      body.querySelector(`[data-setting="${CSS.escape(destination.path)}"]`)?.setAttribute('data-jump-target', '');
+    }
     this.fieldJumps.set(body, {destination, top: body.scrollTop, width: body.clientWidth, height: body.clientHeight});
   }
 
@@ -4595,6 +4599,7 @@ export class SmithproxyApp extends LitElement {
     const label = destination.path
       ? target.querySelector<HTMLElement>(`[data-setting="${CSS.escape(destination.path)}"]`)
       : null;
+    body.querySelector('[data-jump-target]')?.removeAttribute('data-jump-target');
     const groupTop = target.getBoundingClientRect().top;
     const available = body.getBoundingClientRect().bottom - bodyTop - 12;
     // List editors use a caption followed by a group of inputs, sometimes empty.

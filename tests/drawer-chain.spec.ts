@@ -12680,12 +12680,18 @@ test('finds capture controls and returns to their pending values without echoing
   const events = editor.getByLabel('Protocol lifecycle events');
   await expect(events).toHaveValue('true');
   await expect(events).toBeInViewport({ratio: 1});
+  const target = editor.locator('[data-jump-target]');
+  await expect(target).toHaveText('Protocol lifecycle events');
+  await expect(target).toBeInViewport({ratio: 1});
+  await expect(events).not.toBeFocused();
   await page.keyboard.press('Escape');
   await search.clear();
   await page.getByRole('button', {name: 'Review draft · 3'}).click();
   await page.getByRole('button', {name: 'Edit captures.remote.tun_ttl'}).click();
   const ttl = editor.getByLabel('Tunnel TTL');
   await expect(ttl).toHaveValue('42');
+  await expect(target).toHaveText('Tunnel TTL');
+  await expect(target).toBeInViewport({ratio: 1});
   await expect(ttl).toBeInViewport({ratio: 1});
 });
 

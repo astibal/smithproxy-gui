@@ -928,6 +928,11 @@ export const smithproxyAppStyles = css`
     border-color: var(--app-brand); color: var(--app-text); }
   .form-span { grid-column: 1 / -1; margin: var(--sp-space-3, 1rem) 0 0; }
   .form-grid label { align-self: center; color: var(--app-muted); }
+  .drawer-body [data-jump-target] {
+    color: var(--app-text);
+    box-shadow: -3px 0 var(--app-accent);
+    padding-inline-start: 8px;
+  }
   .form-grid input, .form-grid select, .form-grid textarea { width: 100%; padding: 9px 10px; border: 1px solid var(--app-border); border-radius: 3px; background: var(--app-input); color: var(--app-text); }
   .choice-group { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 7px 12px; padding: 10px; border: 1px solid var(--app-border); background: var(--app-input); }
   .choice-group label, .form-grid .policy-toggle { display: flex; gap: 7px; align-items: center; color: var(--app-text); }
