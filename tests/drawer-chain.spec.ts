@@ -8204,6 +8204,23 @@ test('opens the single policy surface without a placeholder submenu', async ({pa
   await expect(page.getByRole('heading', {name: 'Policies', exact: true})).toBeVisible();
 });
 
+test('reveals the selected sidebar category on short landscape screens', async ({page}) => {
+  await page.setViewportSize({width: 640, height: 360});
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.goto('/');
+  const nav = page.getByRole('navigation', {name: 'Primary navigation'});
+  const logs = nav.getByRole('button', {name: 'Logs', exact: true});
+  await logs.click();
+  const group = nav.getByRole('group', {name: 'Log categories'});
+  await expect(group.locator('[aria-current="page"]')).toBeInViewport({ratio: 1});
+  await expect(group.getByRole('button', {name: 'Management audit'})).toBeInViewport({ratio: 1});
+  await expect(logs).toBeInViewport({ratio: 1});
+
+  await nav.getByRole('button', {name: 'System', exact: true}).click();
+  const system = nav.getByRole('group', {name: 'System categories'});
+  await expect(system.locator('[aria-current="page"]')).toBeInViewport({ratio: 1});
+});
+
 test('folds an older navigation group when the sidebar runs out of height', async ({page}) => {
   await page.setViewportSize({width: 1280, height: 520});
   await mockSystemApi(page, {smithproxy: 'ready'}, true);

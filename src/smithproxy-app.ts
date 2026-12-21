@@ -16458,6 +16458,14 @@ export class SmithproxyApp extends LitElement {
       await this.updateComplete;
       if (sidebar.scrollHeight <= sidebar.clientHeight) return;
     }
+
+    // On short screens even one expanded group can extend below the fold.
+    if (this.compactNavigation.matches) return;
+    const group = sidebar.querySelector<HTMLElement>(`.${preferred.toLowerCase()}-nav-item`);
+    const selected = group?.querySelector('.object-subnav:not([hidden]) [aria-current="page"]');
+    if (!group || !selected) return;
+    const target = group.offsetHeight <= sidebar.clientHeight ? group : selected;
+    target.scrollIntoView({block: 'nearest'});
   }
 
   private renderAdministratorLogin() {
