@@ -1414,7 +1414,9 @@ test('keeps system section shortcuts accessible while editing on a phone', async
   await nav.getByRole('button', {name: 'Listeners'}).click();
   const port = editor.getByLabel('Plaintext port');
   await expect(port).toBeInViewport();
+  await expect(editor.locator('.drawer-foot')).toBeHidden();
   await port.fill('8123');
+  await expect(editor.getByRole('status')).toHaveText('Unsaved changes');
   await nav.getByRole('button', {name: 'Diagnostics'}).click();
   await expect(editor.getByLabel('Payload CRC logging')).toBeInViewport();
   await expect(nav).toBeInViewport({ratio: 1});
@@ -1505,7 +1507,7 @@ test('loads authenticated runtime configuration and saves an atomic policy draft
   await expect(policyRow).toContainText('tcp · any → https');
   await policyRow.click();
   let editor = page.getByRole('dialog', {name: 'Edit Policy 1'});
-  await expect(editor.getByText('Validation ready')).toBeVisible();
+  await expect(editor.getByRole('status')).toBeEmpty();
   await expect(editor.getByRole('heading', {name: 'Identity and outcome'})).toBeVisible();
   await expect(editor.getByRole('heading', {name: 'Traffic match'})).toBeVisible();
   await expect(editor.getByRole('heading', {name: 'Inspection pipeline'})).toBeAttached();
@@ -5924,7 +5926,7 @@ test('opens a policy and its referenced address object', async ({page}) => {
   await expect(focusMode).toBeFocused();
 
   await expect(addressEditor.getByRole('button', {name: 'Save to draft'})).toBeEnabled();
-  await expect(addressEditor.getByRole('status')).toHaveText('Validation ready');
+  await expect(addressEditor.getByRole('status')).toBeEmpty();
   await expect(page.getByText('Draft: 0 changes')).toHaveCount(0);
 
   await page.keyboard.press('Escape');

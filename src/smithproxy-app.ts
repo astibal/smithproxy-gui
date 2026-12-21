@@ -16213,6 +16213,9 @@ export class SmithproxyApp extends LitElement {
     const deleteBlocker = deleteTarget ? this.structuralDeleteBlocker(entry, deleteTarget) : undefined;
     const deleteArmed = this.structuralDeleteArmedKey === this.drawerKey(entry);
     const validationError = this.drawerError ?? this.draftError;
+    const status = validationError ?? (dirty ? 'Unsaved changes'
+      : readOnly ? 'Read-only runtime view' : protectedView ? 'Protected configuration view'
+      : saved ? 'Saved to draft' : nothing);
     const closePending = active && this.pendingClose !== undefined;
     const closeFromIndex = this.pendingClose?.index ?? index;
     return html`
@@ -16288,11 +16291,7 @@ export class SmithproxyApp extends LitElement {
               @click=${() => this.discardDrawerChanges(closeFromIndex)}>Discard changes</button>
           ` : html`
             <span class="validation ${dirty || validationError ? 'warning' : ''}"
-              ?data-error=${Boolean(validationError)} role="status" aria-live="polite">
-              ${validationError ?? (dirty ? 'Unsaved changes'
-                : readOnly ? 'Read-only runtime view' : protectedView ? 'Protected configuration view'
-                : saved ? 'Saved to draft' : 'Validation ready')}
-            </span>
+              ?data-error=${Boolean(validationError)} role="status" aria-live="polite">${status}</span>
             ${drawerDraftPaths.length > 0 ? html`
               <button class="secondary danger-button" type="button"
                 ?disabled=${dirty || this.draftSaving || this.draftValidating || this.draftCommitting}

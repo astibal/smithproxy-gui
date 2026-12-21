@@ -894,6 +894,8 @@ export const smithproxyAppStyles = css`
   .drawer-body { --body-inset: 22px; overflow: auto; padding: var(--body-inset) 24px 32px; }
   .edit-lock-note { margin: 0 0 18px; padding: 10px 12px; border-left: 3px solid var(--app-brand); background: var(--app-canvas); color: var(--app-muted); }
   .drawer-foot { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px 18px; border-top: 1px solid var(--app-border); background: var(--app-raised); }
+  .drawer-foot:has(.validation:only-child:empty) { padding: 0; border: 0; }
+  .drawer-foot .validation:empty { flex-basis: 0; }
   .drawer-foot .validation { flex: 1 1 150px; overflow-wrap: anywhere; color: var(--app-success); }
   .drawer-foot .validation.warning { color: var(--app-warning); }
   .secondary { padding: 8px 13px; border: 1px solid var(--app-border-strong); border-radius: 3px; background: transparent; cursor: pointer; }
