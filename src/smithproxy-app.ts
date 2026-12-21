@@ -11531,7 +11531,6 @@ export class SmithproxyApp extends LitElement {
         <div class="section-head">
           <h2>Network activity</h2>
         </div>
-        ${this.renderNeighborSummary()}
         ${this.metricsAvailable && metrics.lastSuccessAtUnixMs !== null ? html`
         <section id="listener-workload" class="runtime-summary" tabindex="-1" aria-label="Listener workload">
           <div class="runtime-heading">
@@ -11541,6 +11540,7 @@ export class SmithproxyApp extends LitElement {
           ${renderListenerMetrics(metrics.listeners, {kind: 'workload', current: presentation.current}, this.formatBytes)}
         </section>
         ` : nothing}
+        ${this.renderNeighborSummary()}
       </div>
     `;
   }

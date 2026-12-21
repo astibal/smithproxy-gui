@@ -13659,6 +13659,76 @@ test('filters by every assigned policy profile beyond the two visible labels', a
   await expect(policy).toContainText('TLS inspect · Content capture · +5');
 });
 
+test('keeps listener workload in view when neighborhood details arrive late', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 640});
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.route('**/api/v1/network/neighbors/summary', async route => {
+    const now = Date.now();
+    const entries = Array.from({length: 8}, (_, index) => ({
+      hostname: `client-${index}.example`, tags: 'office', last_seen_unix_seconds: Math.floor(now / 1000),
+      samples: [{relative_days: 0, observations: 1, bytes_up: 100, bytes_down: 200, labels: []}],
+    }));
+    await route.fulfill({json: {
+      state: 'ready', detail: 'Current neighborhood aggregates', checked_at_unix_ms: now,
+      last_success_at_unix_ms: now, hosts_total: 8, active_today: 8, active_week: 8,
+      tagged_hosts: 8, observations: 8, bytes_up: 800, bytes_down: 1600, entries,
+    }});
+  });
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/assets/neighbors-*.js', async route => {
+    await pending;
+    await route.continue();
+  });
+  await page.goto('/');
+  const workload = page.getByRole('region', {name: 'Listener workload'});
+  const heading = workload.getByRole('heading');
+  try {
+    await page.getByRole('button', {name: /Workers/u}).click();
+    await expect(page.getByText('Loading endpoints…')).toBeVisible();
+    await expect(workload).toBeFocused();
+    await expect(heading).toBeInViewport({ratio: 1});
+  } finally {
+    release();
+  }
+  await expect(page.getByText('client-7.example')).toBeVisible();
+  await expect(workload).toBeFocused();
+  await expect(heading).toBeInViewport({ratio: 1});
+});
+
+test('keeps interface selection and neighbor filters across network views', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  let downloads = 0;
+  await page.route('**/assets/neighbors-*.js', async route => {
+    downloads++;
+    await pending;
+    await route.continue();
+  });
+  await page.goto('/');
+  const interfaces = page.getByRole('button', {name: 'Interfaces', exact: true});
+  const neighbors = page.getByRole('button', {name: 'Neighborhood', exact: true});
+  const response = page.waitForResponse('**/assets/neighbors-*.js');
+  try {
+    await page.getByRole('button', {name: 'Network', exact: true}).click();
+    await expect(page.getByText('Loading endpoints…')).toBeVisible();
+    await interfaces.click();
+  } finally {
+    release();
+  }
+  await response;
+  await expect(interfaces).toHaveAttribute('aria-current', 'page');
+  await neighbors.click();
+  const search = page.getByRole('searchbox', {name: 'Endpoint, tag or label'});
+  await search.fill('office');
+  await interfaces.click();
+  await neighbors.click();
+  await expect(search).toHaveValue('office');
+  await expect(page.getByText('workstation.example')).toBeVisible();
+  expect(downloads).toBe(1);
+});
+
 test('loads neighbor details on demand and keeps totals when the module fails', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
   let downloads = 0;
