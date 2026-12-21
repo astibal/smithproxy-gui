@@ -5188,15 +5188,17 @@ export class SmithproxyApp extends LitElement {
     const opener = returning ? this.drawerOrigins[shared] : undefined;
     this.drawerOrigins = this.drawerOrigins.slice(0, shared);
     this.drawers = [...this.drawerStore.entries];
-    if (this.drawers[0]?.kind === 'policy') this.activeSection = 'Policy';
-    if (this.drawers[0] && [
-      'settings', 'captures', 'authority', 'authority-create',
-      'signature', 'signature-create', 'signature-flow', 'signature-flow-create',
-    ]
-      .includes(this.drawers[0].kind)) {
-      this.activeSection = 'System';
+    // Nested history changes must not replace the page that opened the root drawer.
+    const root = this.drawers[0];
+    if (root && shared === 0 && this.activeSection !== 'Search') {
+      const systemEditor = [
+        'settings', 'captures', 'authority', 'authority-create',
+        'signature', 'signature-create', 'signature-flow', 'signature-flow-create',
+      ].includes(root.kind);
+      if (root.kind === 'policy') this.activeSection = 'Policy';
+      else if (systemEditor) this.activeSection = 'System';
+      else this.activeSection = 'Objects';
     }
-    else if (this.drawers[0] && this.drawers[0].kind !== 'policy') this.activeSection = 'Objects';
     this.focusMode = false;
     void this.updateComplete.then(() => {
       if (opener?.isConnected) opener.focus();

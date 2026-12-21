@@ -6512,6 +6512,25 @@ test('does not reopen an editor when a snapshot during drawer close precedes pop
   await expect(editor).toBeVisible();
 });
 
+test('keeps global search behind nested policy editors on browser Back', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.goto('/');
+  const search = page.getByRole('searchbox', {name: 'Search', exact: true});
+  await search.fill('default-ssh');
+  const results = page.getByRole('group', {name: 'Search results'});
+  const policy = results.getByRole('button').filter({hasText: 'Policy 1'});
+  await policy.press('Enter');
+  const reference = page.getByRole('button', {name: 'office', exact: true});
+  await reference.press('Enter');
+  await expect(page.getByRole('dialog', {name: 'Edit office'})).toBeVisible();
+  await page.goBack();
+  await expect(reference).toBeFocused();
+  await page.goBack();
+  await expect(results).toBeVisible();
+  await expect(search).toHaveValue('default-ssh');
+  await expect(policy).toBeFocused();
+});
+
 test('returns keyboard focus to each policy opener on browser Back', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
   await page.goto('/');
