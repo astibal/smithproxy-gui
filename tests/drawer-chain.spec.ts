@@ -8235,6 +8235,23 @@ test('clears local filters without leaving the selected category', async ({page}
   await reset('Filter observed sessions', 'Filter sessions by state', 'closed');
 });
 
+test.describe('touch reset', () => {
+  test.use({hasTouch: true, viewport: {width: 390, height: 844}});
+
+  test('clears a policy selection without focusing the search field', async ({page}) => {
+    await mockSystemApi(page, {smithproxy: 'ready'}, true);
+    await page.goto('/');
+    await page.getByRole('button', {name: 'Policy', exact: true}).tap();
+    const status = page.getByLabel('Filter policies by status', {exact: true});
+    await status.selectOption('disabled');
+    await page.getByRole('button', {name: 'Clear filters'}).tap();
+    await expect(status).toHaveValue('all');
+    const search = page.getByRole('searchbox', {name: 'Filter policy list'});
+    await expect(search).toBeVisible();
+    await expect(search).not.toBeFocused();
+  });
+});
+
 test('opens the single policy surface without a placeholder submenu', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
   await page.goto('/');
