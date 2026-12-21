@@ -858,7 +858,7 @@ export class SmithproxyApp extends LitElement {
   }
 
   private readonly handleBeforeUnload = (event: BeforeUnloadEvent): void => {
-    if (this.dirtyDrawerKeys.size === 0) return;
+    if (this.dirtyDrawerKeys.size === 0 && !this.hasGuiEdits()) return;
     event.preventDefault();
     event.returnValue = '';
   };
@@ -2018,6 +2018,16 @@ export class SmithproxyApp extends LitElement {
       // Browsers can cache a failed module import until the document reloads.
       this.managementViews = 'failed';
     }
+  }
+
+  private hasGuiEdits(): boolean {
+    const draft = this.guiConfigurationDraft;
+    if (!draft || typeof this.managementViews === 'string') return false;
+
+    // An untouched first-run form can be published, but closing it loses no edits.
+    const saved = this.guiConfiguration;
+    const baseline = saved?.state === 'absent' ? this.managementViews.createGuiDraft(saved) : saved;
+    return this.managementViews.guiStartupChanges(baseline, draft).length > 0;
   }
 
   private editGuiConfiguration(): void {

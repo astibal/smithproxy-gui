@@ -58,7 +58,10 @@ function changedFields(labels: Record<string, string>, saved?: Section, draft?: 
   });
 }
 
-export function guiStartupChanges(saved: GuiConfiguration | undefined, draft: GuiBootstrapConfiguration) {
+export function guiStartupChanges(
+  saved: GuiConfiguration | GuiBootstrapConfiguration | undefined,
+  draft: GuiBootstrapConfiguration,
+) {
   if (!saved) return [];
   const changes = [];
   for (const key of Object.keys(sections) as Array<keyof GuiBootstrapConfiguration>) {

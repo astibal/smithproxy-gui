@@ -6709,6 +6709,10 @@ test('preserves the drawer position when protected configuration enters edit mod
     .toBeLessThanOrEqual(targetScroll + 1);
 });
 
+function unloadPrevented(page: Page) {
+  return page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', {cancelable: true})));
+}
+
 test('requires an explicit decision before closing unsaved drawer changes', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
   await page.goto('/');
@@ -6721,11 +6725,7 @@ test('requires an explicit decision before closing unsaved drawer changes', asyn
   const action = editor.getByLabel('Action', {exact: true});
   await action.focus();
   await expect(editor.getByRole('status')).toHaveText('Unsaved changes');
-  await expect.poll(() => page.evaluate(() => {
-    const event = new Event('beforeunload', {cancelable: true});
-    window.dispatchEvent(event);
-    return event.defaultPrevented;
-  })).toBe(true);
+  await expect.poll(() => unloadPrevented(page)).toBe(true);
   await page.keyboard.press('Escape');
 
   await expect(editor).toBeVisible();
@@ -6753,11 +6753,7 @@ test('requires an explicit decision before closing unsaved drawer changes', asyn
   await reopened.getByLabel('Name').fill('Saved policy');
   await reopened.getByRole('button', {name: 'Save to draft'}).click();
   await expect(reopened).not.toBeVisible();
-  await expect.poll(() => page.evaluate(() => {
-    const event = new Event('beforeunload', {cancelable: true});
-    window.dispatchEvent(event);
-    return event.defaultPrevented;
-  })).toBe(false);
+  await expect.poll(() => unloadPrevented(page)).toBe(false);
 });
 
 test('shows live Smithproxy status transitions', async ({page}) => {
@@ -9842,6 +9838,9 @@ test('distinguishes an unavailable GUI service configuration from an absent file
 
   await gui.getByRole('button', {name: 'Configure GUI service'}).click();
   await expect(gui.getByRole('button', {name: 'Create GUI startup settings'})).toBeEnabled();
+  expect(await unloadPrevented(page)).toBe(false);
+  await gui.getByLabel('Backend port').fill('19099');
+  expect(await unloadPrevented(page)).toBe(true);
   await gui.getByRole('button', {name: 'Cancel'}).click();
 
   await page.route('**/api/v1/config/gui', route => route.fulfill({json: {
@@ -10258,6 +10257,7 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
   await expect(publish).toBeDisabled();
   await expect(gui.getByRole('status')).toHaveText('No changes to publish.');
   await gui.getByLabel('Backend port').fill('18083');
+  expect(await unloadPrevented(page)).toBe(true);
   await expect(publish).toBeEnabled();
   await expect(gui.getByRole('status')).toHaveText('Changed sections: Listener');
   const review = gui.locator('.gui-changes');
@@ -10266,6 +10266,7 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
   await expect(review.locator('code')).toHaveText(['18082', '18083']);
   await expect(review).not.toContainText('/run/credentials');
   await gui.getByLabel('Backend port').fill('18082');
+  expect(await unloadPrevented(page)).toBe(false);
   await expect(publish).toBeDisabled();
   await assets.check();
   await gui.getByLabel('Frontend asset root').fill('/srv/discard');
@@ -10368,6 +10369,7 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
   await expect(gui).toContainText('/srv/smithproxy-gui/canonical-assets');
   await expect(gui).toContainText('Restart pending');
   await expect(gui.locator('header .runtime-state')).toBeFocused();
+  expect(await unloadPrevented(page)).toBe(false);
   await expect(gui.getByText(/Restart the GUI service/)).toBeInViewport();
   await expect(gui).toContainText('Running listener');
   await expect(gui).toContainText('Saved startup listener');
@@ -10456,6 +10458,7 @@ for (const requestedPort of ['20000', '19083']) {
     await expect(gui.getByLabel('Backend port')).toHaveValue(requestedPort);
     await expect(gui.getByRole('alert')).toBeInViewport({ratio: 0.99, timeout: 2000});
     const matchesSaved = requestedPort === '19083';
+    expect(await unloadPrevented(page)).toBe(!matchesSaved);
     const publish = gui.getByRole('button', {name: 'Publish GUI startup settings'});
     if (matchesSaved) {
       await expect(publish).toBeDisabled();
