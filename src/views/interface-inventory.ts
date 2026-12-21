@@ -82,11 +82,14 @@ function hexFlags(flags: number): string {
 }
 
 function interfaceFlagsLabel(flags: number): string {
-  const labels = [
-    [0x1, 'Up'], [0x8, 'Loopback'], [0x40, 'Running'], [0x10000, 'Lower up'],
+  // IFF_UP is the administrative state, independent of carrier and device type.
+  const isUp = (flags & 0x1) !== 0;
+  const attributes = [
+    [0x8, 'Loopback'], [0x40, 'Running'], [0x10000, 'Lower up'],
   ] as const;
-  const active = labels.filter(([mask]) => (flags & mask) !== 0).map(([, label]) => label);
-  return active.length > 0 ? active.join(' · ') : 'Down';
+  const active = attributes.filter(([mask]) => (flags & mask) !== 0).map(([, label]) => label);
+  const labels = [isUp ? 'Up' : 'Down', ...active];
+  return labels.join(' · ');
 }
 
 function interfaceScopeLabel(scope: number): string {

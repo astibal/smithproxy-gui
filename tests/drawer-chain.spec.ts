@@ -120,6 +120,7 @@ type MockState = {
   interfaceSnapshotValid?: boolean;
   interfaceRolesValid?: boolean;
   secondInterfaceRole?: boolean;
+  loopbackFlags?: number;
   secondBypassRule?: boolean;
   interfaceSynchronizationErrors?: number;
   now?: number;
@@ -508,7 +509,7 @@ async function mockSystemApi(
       ipv4_addresses: 3,
       ipv6_addresses: 2,
       inventory: [
-        {index: 1, name: 'lo', role: 'Local', flags: 73, uplink: false, addresses: [
+        {index: 1, name: 'lo', role: 'Local', flags: state.loopbackFlags ?? 73, uplink: false, addresses: [
           {family: 'IPv4', address: '127.0.0.1', prefix_length: 8, scope: 254, flags: 128},
           {family: 'IPv6', address: '::1', prefix_length: 128, scope: 254, flags: 128},
         ]},
@@ -13504,6 +13505,19 @@ test('keeps interface role paths stable after removing the preceding rule', asyn
   await expect.poll(() => state.draftMutationBatches).toEqual([[
     {path: 'settings.interfaces.[1].role', value: 'External'},
   ]]);
+});
+
+test('finds administratively down interfaces even when other flags remain set', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready', loopbackFlags: 0x8}, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Network', exact: true}).click();
+  await page.getByRole('button', {name: 'Interfaces', exact: true}).click();
+  const live = page.getByRole('table', {name: 'Observed network interfaces'});
+  await page.getByRole('searchbox', {name: 'Interface, role, link or address'}).fill('Down');
+  await expect(live).toContainText('Down · Loopback');
+  await expect(live).not.toContainText('lan0');
+  await live.getByText('Down · Loopback').click();
+  await expect(live.getByText('Link flags 0x0008')).toBeVisible();
 });
 
 test('filters observed interfaces without hiding configured role rules', async ({page}) => {
