@@ -83,7 +83,33 @@ export function draftEntityNames(
     }
   }
 
-  if (!operations.some(item => item.collection === 'policy')) return names;
+  // Positions here refer to the persistent order, before pending moves.
+  // Never include match expressions or replacement values in labels.
+  const collections = new Set(operations.map(item => item.collection));
+  if (snapshot && collections.has('content_profiles.content_rules')) {
+    for (const profile of snapshot.profiles) {
+      profile.content?.rules.forEach((rule, index) => {
+        names.set(`content_profiles.content_rules:${rule.id}`, `${profile.name} · Rule ${index + 1}`);
+      });
+    }
+  }
+
+  const assets = snapshot?.securityAssets;
+  if (assets && deleted.has('tls_ca')) {
+    for (const authority of assets.certificateAuthorities) names.set(`tls_ca:${authority.id}`, authority.name);
+  }
+  if (assets && operations.some(item => item.collection.includes('_signatures'))) {
+    for (const signature of assets.signatures) {
+      const collection = `${signature.kind}_signatures` as const;
+      if (deleted.has(collection)) names.set(`${collection}:${signature.id}`, signature.name);
+      if (!collections.has(`${collection}.flow`)) continue;
+      signature.flow.forEach((step, index) => {
+        names.set(`${collection}.flow:${step.id}`, `${signature.name} · Step ${index + 1}`);
+      });
+    }
+  }
+
+  if (!collections.has('policy')) return names;
   for (const policy of snapshot?.policies ?? []) names.set(`policy:${policy.id}`, policy.name);
   for (const item of operations) {
     if (item.collection !== 'policy' || item.op !== 'create') continue;
@@ -103,7 +129,10 @@ export function draftOperationSummary(operation: DraftStructuralOperation, entit
   const {kind, reference} = operation.position;
   const placement = reference === null ? displayState(kind) : `${displayState(kind)} ${describe(reference)}`;
   if (operation.op === 'move') {
-    return {before: `${describe(operation.entityId)} · Current position`, after: placement};
+    const label = describe(operation.entityId);
+    const nested = operation.collection === 'content_profiles.content_rules' || operation.collection.endsWith('.flow');
+    const hasOrdinal = nested && entityNames.has(`${operation.collection}:${operation.entityId}`);
+    return {before: hasOrdinal ? label : `${label} · Current position`, after: placement};
   }
 
   const name = operation.fields['name'];

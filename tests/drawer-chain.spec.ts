@@ -4093,6 +4093,8 @@ test('creates deletes and reopens certificate authorities with complete paths', 
   await page.getByRole('button', {name: 'Review draft · 2'}).click();
   const table = page.getByRole('table', {name: 'Pending draft changes'});
   await expect(table).toContainText('tls_ca · delete');
+  await expect(table.getByRole('button', {name: 'Undo deletion of default (certificate-authority-0)'})).toBeVisible();
+  await expect(table).not.toContainText('/private/pki/branch-ca.pem');
   await expect(table).toContainText('tls_ca · create');
   await table.getByRole('row').filter({hasText: 'tls_ca · create'})
     .getByRole('button', {name: 'Edit'}).click();
@@ -5253,7 +5255,8 @@ test('reorders and deletes stable nested content rules', async ({page}) => {
   await page.getByRole('button', {name: 'Review draft · 1'}).click();
   const moveRow = page.getByRole('table', {name: 'Pending draft changes'})
     .getByRole('row').filter({hasText: 'content_profiles.content_rules · move'});
-  await expect(moveRow).toContainText('content-rule-0-0');
+  await expect(moveRow).toContainText('capture · Rule 1 (content-rule-0-0)');
+  await expect(moveRow).not.toContainText('secret');
   await moveRow.getByRole('button', {name: 'Edit'}).click();
 
   ruleEditor = page.getByRole('dialog', {name: 'Edit Content rule 1'});
@@ -5395,6 +5398,8 @@ test('reorders and deletes stable signature flow steps', async ({page}) => {
   await page.getByRole('button', {name: 'Review draft · 1'}).click();
   const moveRow = page.getByRole('table', {name: 'Pending draft changes'})
     .getByRole('row').filter({hasText: 'starttls_signatures.flow · move'});
+  await expect(moveRow).toContainText('smtp/starttls · Step 1 (starttls-signature-0-flow-0)');
+  await expect(moveRow).not.toContainText('^STARTTLS');
   await moveRow.getByRole('button', {name: 'Edit'}).click();
 
   flowEditor = page.getByRole('dialog', {name: 'Edit Flow R'});
@@ -5573,6 +5578,10 @@ test('creates and removes a signature with its first flow step atomically', asyn
   });
   await expect(trustAfterRemoval.getByRole('button', {name: /http\/request Detection signature/i}))
     .toContainText('Pending delete');
+  await page.getByRole('button', {name: /Review draft ·/}).click();
+  await expect(page.getByRole('button', {
+    name: 'Undo deletion of http/request (detection-signature-0)',
+  })).toBeVisible();
   await expectNoWcagViolations(page);
 });
 
