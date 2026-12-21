@@ -1266,7 +1266,7 @@ test('keeps terminal Escape inside the CLI while reviewing search results', asyn
   await expect(results).toBeVisible();
   const cli = page.getByRole('region', {name: 'Smithproxy CLI console'});
   await cli.getByRole('button', {name: /Console/}).click();
-  await expect(cli.getByText('Connected to Smithproxy CLI')).toBeVisible();
+  await expect(cli.getByText('Connected', {exact: true})).toBeVisible();
   const input = cli.locator('textarea');
   await input.press('Escape');
   await expect.poll(() => inputs).toContain('\x1b');
@@ -1277,6 +1277,7 @@ test('keeps terminal Escape inside the CLI while reviewing search results', asyn
 });
 
 test('reconnects the CLI after the broker closes a session', async ({page}) => {
+  await page.setViewportSize({width: 320, height: 640});
   let cliConnections = 0;
   await page.routeWebSocket('**/api/v1/console', socket => {
     cliConnections += 1;
@@ -1290,9 +1291,15 @@ test('reconnects the CLI after the broker closes a session', async ({page}) => {
   const reconnect = consoleRegion.getByRole('button', {name: 'Reconnect', exact: true});
   await expect(reconnect).toBeVisible();
 
+  const status = consoleRegion.locator('.state');
+  await expect(status).toHaveText('Closed');
+  expect(await status.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await reconnect.click();
   await expect.poll(() => cliConnections).toBe(2);
-  await expect(consoleRegion.getByText('Connected to Smithproxy CLI')).toBeVisible();
+  await expect(consoleRegion.getByText('Connected', {exact: true})).toBeVisible();
+  expect(await status.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await consoleRegion.getByRole('button', {name: 'Collapse console'}).click();
+  await expect(status).toHaveText('Connected');
 });
 
 test('keeps the collapsed console compact and toggles it with Backquote', async ({page}) => {

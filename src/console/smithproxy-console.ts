@@ -4,7 +4,15 @@ import type {FitAddon} from '@xterm/addon-fit';
 import type {Terminal} from '@xterm/xterm';
 import xtermStyles from '@xterm/xterm/css/xterm.css?inline';
 
-type ConsoleState = 'idle' | 'connecting' | 'connected' | 'closed' | 'error';
+const consoleLabels = {
+  idle: '',
+  loading: 'Loading…',
+  connecting: 'Connecting…',
+  connected: 'Connected',
+  closed: 'Closed',
+  error: 'Connection failed',
+  loadError: 'Load failed',
+} as const;
 
 @customElement('smithproxy-console')
 export class SmithproxyConsole extends LitElement {
@@ -12,8 +20,7 @@ export class SmithproxyConsole extends LitElement {
   @property({type: Boolean, reflect: true}) contextual = false;
   @property({attribute: 'base-path'}) basePath = '/';
   @property({attribute: false}) commands: ReadonlyArray<string> = [];
-  @state() private connectionState: ConsoleState = 'idle';
-  @state() private connectionDetail = 'Open the console to connect to Smithproxy CLI.';
+  @state() private connectionState: keyof typeof consoleLabels = 'idle';
   @query('.terminal-host') private terminalHost?: HTMLElement;
 
   private terminal: Terminal | undefined;
@@ -61,8 +68,8 @@ export class SmithproxyConsole extends LitElement {
     .state { overflow: hidden; color: var(--app-muted, #a6bac3); font-size: 11px;
       text-overflow: ellipsis; white-space: nowrap; }
     .state.connected { color: var(--app-success, #4ade80); }
-    .state.error { color: var(--app-danger, #fb7185); }
-    .state.connecting { color: var(--app-warning, #facc15); }
+    .state.error, .state.loadError { color: var(--app-danger, #fb7185); }
+    .state.connecting, .state.loading { color: var(--app-warning, #facc15); }
     .action { padding: 2px 7px; border: 1px solid var(--app-border, #2c4855); border-radius: 2px;
       background: transparent; color: var(--app-muted, #a6bac3); cursor: pointer; }
     .action:hover { color: var(--app-text, #e8eff1); }
@@ -96,7 +103,7 @@ export class SmithproxyConsole extends LitElement {
 
   disconnectedCallback(): void {
     window.removeEventListener('keydown', this.handleShortcut, true);
-    this.disconnect('Console closed.');
+    this.disconnect();
     this.resizeObserver?.disconnect();
     this.resizeObserver = undefined;
     this.terminal?.dispose();
@@ -135,8 +142,7 @@ export class SmithproxyConsole extends LitElement {
   private async ensureTerminal(): Promise<void> {
     if (this.terminal || !this.terminalHost) return;
     if (this.terminalLoading) return this.terminalLoading;
-    this.connectionState = 'connecting';
-    this.connectionDetail = 'Loading terminal…';
+    this.connectionState = 'loading';
     this.terminalLoading = (async () => {
       const [{Terminal}, {FitAddon}] = await Promise.all([
         import('@xterm/xterm'), import('@xterm/addon-fit'),
@@ -170,8 +176,7 @@ export class SmithproxyConsole extends LitElement {
     try {
       await this.terminalLoading;
     } catch {
-      this.connectionState = 'error';
-      this.connectionDetail = 'Terminal renderer could not be loaded.';
+      this.connectionState = 'loadError';
     } finally {
       this.terminalLoading = undefined;
     }
@@ -187,14 +192,12 @@ export class SmithproxyConsole extends LitElement {
     if (!this.expanded || this.socket?.readyState === WebSocket.OPEN ||
         this.socket?.readyState === WebSocket.CONNECTING) return;
     this.connectionState = 'connecting';
-    this.connectionDetail = 'Connecting to Smithproxy CLI…';
     const socket = new WebSocket(this.endpoint(), 'smithproxy-cli-v1');
     socket.binaryType = 'arraybuffer';
     this.socket = socket;
     socket.addEventListener('open', () => {
       if (this.socket !== socket) return;
       this.connectionState = 'connected';
-      this.connectionDetail = 'Connected to Smithproxy CLI';
       // Focus belongs to openConsole. A delayed connection must not steal it back.
       this.flushPendingInput();
     });
@@ -206,14 +209,12 @@ export class SmithproxyConsole extends LitElement {
     socket.addEventListener('error', () => {
       if (this.socket !== socket) return;
       this.connectionState = 'error';
-      this.connectionDetail = 'Smithproxy CLI connection failed.';
     });
     socket.addEventListener('close', () => {
       if (this.socket !== socket) return;
       this.socket = undefined;
       if (this.connectionState !== 'error') {
         this.connectionState = 'closed';
-        this.connectionDetail = 'CLI session closed. Reconnect when needed.';
       }
     });
   }
@@ -224,12 +225,11 @@ export class SmithproxyConsole extends LitElement {
     this.pendingInput = undefined;
   }
 
-  private disconnect(detail: string): void {
+  private disconnect(): void {
     const socket = this.socket;
     this.socket = undefined;
     socket?.close(1000, 'Console closed');
     this.connectionState = 'closed';
-    this.connectionDetail = detail;
   }
 
   /** Close the current CLI context without presenting it as an operator disconnect. */
@@ -238,7 +238,6 @@ export class SmithproxyConsole extends LitElement {
     this.socket = undefined;
     socket?.close(1000, 'Opening configuration context');
     this.connectionState = 'connecting';
-    this.connectionDetail = 'Opening configuration context…';
   }
 
   private requestToggle(): void {
@@ -251,6 +250,8 @@ export class SmithproxyConsole extends LitElement {
   }
 
   protected render() {
+    const canReconnect = this.connectionState === 'closed' ||
+      this.connectionState === 'error' || this.connectionState === 'loadError';
     return html`
       <section class="console" aria-label=${this.contextual ? 'Object CLI console' : 'Smithproxy CLI console'}>
         <header>
@@ -258,13 +259,13 @@ export class SmithproxyConsole extends LitElement {
             title="Toggle console (backquote / tilde)"
             @click=${() => this.requestToggle()}>
             <span class="prompt" aria-hidden="true">&gt;_</span><strong>${this.contextual ? 'Object CLI' : 'Console'}</strong>
-            <span class="state ${this.connectionState}" title=${this.connectionDetail}>${this.connectionDetail}</span>
+            <span class="state ${this.connectionState}">${consoleLabels[this.connectionState]}</span>
           </button>
-          ${this.expanded && (this.connectionState === 'closed' || this.connectionState === 'error') ? html`
+          ${this.expanded && canReconnect ? html`
             <button class="action" type="button" @click=${() => { void this.openConsole(); }}>Reconnect</button>` : nothing}
           ${this.expanded && this.connectionState === 'connected' ? html`
             <button class="action" type="button"
-              @click=${() => this.disconnect('CLI session closed.')}>Disconnect</button>` : nothing}
+              @click=${() => this.disconnect()}>Disconnect</button>` : nothing}
           <button class="action" type="button" aria-label=${this.contextual ? 'Close object CLI'
             : this.expanded ? 'Collapse console' : 'Expand console'}
             @click=${() => this.requestToggle()}>${this.expanded ? '⌄' : '⌃'}</button>
