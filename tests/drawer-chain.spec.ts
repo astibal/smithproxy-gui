@@ -1217,6 +1217,22 @@ async function expectNoWcagViolations(page: Page): Promise<void> {
   expect(result.violations, summary).toEqual([]);
 }
 
+test('keeps policy fields and actions reachable on short phones', async ({page}) => {
+  await page.setViewportSize({width: 568, height: 320});
+  await mockSystemApi(page, {smithproxy: 'ready', consoleReady: true}, true, false);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Policy', exact: true}).click();
+  await page.getByRole('button', {name: /Policy 1 office accept/i}).click();
+  const editor = page.getByRole('dialog', {name: 'Edit Policy 1'});
+  const body = editor.locator('.drawer-body');
+  await expect(body.locator('.edit-lock-note')).toBeInViewport({ratio: 0.99});
+  await editor.getByRole('button', {name: 'Edit', exact: true}).click();
+  await expect.poll(() => body.evaluate(el => el.clientHeight - parseFloat(getComputedStyle(el).paddingTop)
+    - parseFloat(getComputedStyle(el).paddingBottom))).toBeGreaterThan(40);
+  await editor.locator('.drawer-head').getByRole('button', {name: 'Cancel', exact: true}).click();
+  await expect(page.getByPlaceholder('Search configuration')).toBeVisible();
+});
+
 test('offers the slide-out CLI only when a real broker capability is available', async ({page}) => {
   const cliInputs: Array<string | Buffer> = [];
   let cliConnections = 0;
