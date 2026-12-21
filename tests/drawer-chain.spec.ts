@@ -13486,6 +13486,15 @@ test('keeps session sorting and inspection reachable at narrow widths', async ({
     await expect(details.getByText('Upload', {exact: true})).toBeInViewport({ratio: 1});
     await expect(table.getByRole('button', {name: /^Hide session/})).toBeInViewport();
     await expect(table.getByText('[2001:db8::53]:53').first()).toBeInViewport();
+    const timestamps = details.locator('time');
+    await expect(timestamps).toHaveCount(2);
+    for (const timestamp of await timestamps.all()) {
+      const expected = await timestamp.evaluate(element => {
+        const date = new Date(element.getAttribute('datetime')!);
+        return [date.toLocaleDateString(), date.toLocaleTimeString()];
+      });
+      await expect(timestamp.locator('span')).toHaveText(expected);
+    }
     if (width === 390) await expect(details.getByText('Source endpoint')).toBeHidden();
     for (const view of [table, summary]) {
       expect(await view.evaluate(node => node.scrollWidth <= node.parentElement!.clientWidth)).toBe(true);

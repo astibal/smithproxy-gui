@@ -493,6 +493,7 @@ export const smithproxyAppStyles = css`
     padding: 1px; background: var(--app-border); }
   .session-detail div { display: grid; gap: 3px; min-width: 0; padding: 10px 12px;
     background: var(--app-canvas); }
+  .session-detail time span { display: inline-block; max-width: 100%; }
   .session-detail dt { color: var(--app-muted); font-size: 11px; }
   .session-detail dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
   @container (max-width: 960px) {

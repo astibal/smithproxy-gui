@@ -30,6 +30,14 @@ interface ConnectionView {
   searchMatches(values: string[], query: string): boolean;
 }
 
+function observationTime(timestamp: number | null) {
+  if (timestamp === null) return 'Not reported';
+  const date = new Date(timestamp);
+  return html`<time datetime=${date.toISOString()}>
+    <span>${date.toLocaleDateString()}</span> <span>${date.toLocaleTimeString()}</span>
+  </time>`;
+}
+
 function transferDetail(view: ConnectionView, bytes: number, speed: number, activeNow: boolean): string {
   const rate = `${view.formatBytes(speed).replace(' ', '\u00a0')}/s`;
   return `${view.formatBytes(bytes)} · ${activeNow ? rate : 'Last rate ' + rate}`;
@@ -194,9 +202,9 @@ export function renderConnections(view: ConnectionView) {
                   <div class="session-context"><dt>Transport</dt><dd>${entry.protocol}</dd></div>
                   <div><dt>Upload</dt><dd>${transferDetail(view, entry.bytesUp, entry.speedUp, activeNow)}</dd></div>
                   <div><dt>Download</dt><dd>${transferDetail(view, entry.bytesDown, entry.speedDown, activeNow)}</dd></div>
-                  <div><dt>First observed</dt><dd>${view.timeLabel(entry.firstSeenAtUnixMs)}</dd></div>
+                  <div><dt>First observed</dt><dd>${observationTime(entry.firstSeenAtUnixMs)}</dd></div>
                   <div><dt>${entry.active ? 'Last observed' : 'Closed'}</dt>
-                    <dd>${view.timeLabel(entry.active ? entry.lastSeenAtUnixMs : entry.closedAtUnixMs)}</dd></div>
+                    <dd>${observationTime(entry.active ? entry.lastSeenAtUnixMs : entry.closedAtUnixMs)}</dd></div>
                   <div><dt>SIFT classifications</dt><dd>${entry.siftClassifications.join(' · ') || 'Not reported'}</dd></div>
                   <div><dt>LORED classifications</dt><dd>${entry.loredClassifications.join(' · ') || 'Not reported'}</dd></div>
                   <div><dt>LORED status</dt><dd>${entry.loredStatus || 'Not reported'}</dd></div>
