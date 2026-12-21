@@ -6792,7 +6792,10 @@ test('shows live Smithproxy status transitions', async ({page}) => {
   await page.getByRole('group', {name: 'Monitoring categories'})
     .getByRole('button', {name: 'TLS cache'}).click();
   const tlsCache = page.getByRole('region', {name: 'TLS interception cache'});
+  await expect(tlsCache.locator('time')).toBeVisible();
+  await expect(tlsCache).toContainText('Cached certificates');
   await expect(tlsCache.getByText('42', {exact: true})).toBeVisible();
+  await expect(tlsCache).toContainText('Cache capacity');
   await expect(tlsCache).toContainText('Oldest certificates are replaced');
   await expect(tlsCache).not.toContainText('Rotation policy');
   await expect(tlsCache).not.toContainText('Current TLS cache metrics');
@@ -9104,7 +9107,10 @@ test('marks delayed aggregate collectors and retained values as stale', async ({
 
   await page.getByRole('button', {name: 'Monitoring', exact: true}).click();
   await page.getByRole('button', {name: 'TLS cache', exact: true}).click();
-  await expect(page.getByRole('region', {name: 'TLS interception cache'})).toContainText('Stale data');
+  const cache = page.getByRole('region', {name: 'TLS interception cache'});
+  await expect(cache).toContainText('Stale data');
+  await expect(cache.locator('time')).toHaveCount(0);
+  await expect(cache).toContainText(/values are not current.*Cached certificates.*42/s);
 
   await page.getByRole('button', {name: 'Network', exact: true}).click();
   await expect(page.getByRole('region', {name: 'Neighborhood activity'})).toContainText('Stale data');

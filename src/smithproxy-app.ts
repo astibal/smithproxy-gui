@@ -12183,27 +12183,17 @@ export class SmithproxyApp extends LitElement {
     return html`
       <section class="runtime-summary" aria-label="TLS interception cache">
         <div class="runtime-heading">
-          <div><h3>TLS interception cache</h3><p>Aggregate certificate cache health without domain disclosure</p></div>
-          <span class="runtime-state ${presentation.tone}">● ${presentation.label}</span>
-        </div>
-        <div class="metric-grid">
-          <article class="metric">
-            <span class="metric-label">Cached certificates</span>
-            <strong class="metric-value">${cache.size.toLocaleString()}</strong>
-            <span class="metric-note">Generated interception certificate entries</span>
-          </article>
-          <article class="metric">
-            <span class="metric-label">Cache capacity</span>
-            <strong class="metric-value">${cache.capacity.toLocaleString()}</strong>
-            <span class="metric-note">Oldest certificates are replaced after the configured capacity is reached</span>
-          </article>
-          <article class="metric">
-            <span class="metric-label">Last successful sample</span>
-            <strong class="metric-value">${this.timeLabel(cache.lastSuccessAtUnixMs)}</strong>
-            <span class="metric-note">Monitoring refreshes every five seconds</span>
-          </article>
+          <h3>TLS interception cache</h3>
+          <span class="runtime-state ${presentation.tone}">
+            ● ${this.monitoringSampleLabel(presentation, cache.lastSuccessAtUnixMs)}
+          </span>
         </div>
         ${this.renderCollectorNotice(presentation, cache.lastSuccessAtUnixMs)}
+        <div class="monitoring-totals">
+          <div>Cached certificates <strong>${cache.size.toLocaleString()}</strong></div>
+          <div>Cache capacity <strong>${cache.capacity.toLocaleString()}</strong></div>
+        </div>
+        <span class="metric-note">Oldest certificates are replaced when the cache is full.</span>
       </section>
     `;
   }
@@ -12412,7 +12402,7 @@ export class SmithproxyApp extends LitElement {
     select?.scrollIntoView({block: 'center'});
   }
 
-  private sessionSampleLabel(presentation: CollectorPresentation, sampledAt: number | null) {
+  private monitoringSampleLabel(presentation: CollectorPresentation, sampledAt: number | null) {
     if (!presentation.current || sampledAt === null) return presentation.label;
     const sample = new Date(sampledAt);
     const time = sample.toLocaleTimeString(undefined, {hourCycle: 'h23'});
@@ -12441,12 +12431,12 @@ export class SmithproxyApp extends LitElement {
         <div class="runtime-heading">
           <h3>Session activity</h3>
           <span class="runtime-state ${presentation.tone}">
-            ● ${this.sessionSampleLabel(presentation, activity.lastSuccessAtUnixMs)}
+            ● ${this.monitoringSampleLabel(presentation, activity.lastSuccessAtUnixMs)}
           </span>
         </div>
         ${this.renderCollectorNotice(presentation, activity.lastSuccessAtUnixMs)}
         ${hasActivity ? html`
-          <div class="session-totals">
+          <div class="monitoring-totals">
             <strong>${presentation.current ? '' : 'Last sample · '}${activity.total.toLocaleString()} ${activity.total === 1 ? 'session' : 'sessions'}</strong>
             <strong>${this.formatBytes(activity.speedUp + activity.speedDown)}/s</strong>
             <span>${this.formatBytes(activity.speedUp)}/s up · ${this.formatBytes(activity.speedDown)}/s down</span>
@@ -12546,7 +12536,7 @@ export class SmithproxyApp extends LitElement {
     const presentation = this.collectorPresentation(live.state, live.lastSuccessAtUnixMs, sampleIntervalMs.sessions);
     return this.sessionView.renderConnections({
       live, transports, presentation,
-      sampleLabel: this.sessionSampleLabel(presentation, live.lastSuccessAtUnixMs),
+      sampleLabel: this.monitoringSampleLabel(presentation, live.lastSuccessAtUnixMs),
       notice: this.renderCollectorNotice(presentation, live.lastSuccessAtUnixMs),
       query: this.sessionListQuery,
       transport: this.sessionTransport,

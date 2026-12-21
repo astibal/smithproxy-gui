@@ -451,8 +451,8 @@ export const smithproxyAppStyles = css`
   .session-sort:hover, th[aria-sort] .session-sort { color: var(--app-text); text-decoration: underline; }
   .session-inspect { padding: 4px 8px; border: 1px solid var(--app-border); border-radius: 2px;
     background: transparent; color: var(--app-text); cursor: pointer; }
-  .session-totals { display: flex; flex-wrap: wrap; gap: 4px 16px; }
-  .session-totals span { color: var(--app-muted); }
+  .monitoring-totals { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+  .monitoring-totals span { color: var(--app-muted); }
   .connection-list, .transport-summary { container-type: inline-size; }
   .connection-list td[data-label], .transport-summary td { overflow-wrap: anywhere; }
   .connection-list td:is([data-label="Rate"], [data-label="Last rate"], [data-label="Transferred"]) { white-space: nowrap; }
