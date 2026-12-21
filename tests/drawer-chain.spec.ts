@@ -7159,8 +7159,19 @@ test('dates each traffic sample when the time window crosses midnight', async ({
   const now = Date.UTC(2026, 11, 20, 0, 0, 5);
   await page.addInitScript(timestamp => { Date.now = () => timestamp; }, now);
   await mockSystemApi(page, {smithproxy: 'ready', now}, true);
+  await page.setViewportSize({width: 320, height: 800});
   await page.goto('/');
   const historyView = page.getByRole('region', {name: 'Runtime history'});
+  const charts = historyView.getByRole('img');
+  await expect(charts).toHaveCount(2);
+  for (const chart of await charts.all()) {
+    await expect(chart).toHaveAccessibleName(/From 12\/19\/2026.*to 12\/20\/2026/);
+    const ticks = chart.locator('.trend-axis-x time');
+    await expect(ticks.first()).toContainText('12/19/2026');
+    await expect(ticks.last()).toContainText('12/20/2026');
+    expect(await ticks.evaluateAll(([start, end]) =>
+      start.getBoundingClientRect().right < end.getBoundingClientRect().left)).toBe(true);
+  }
   await historyView.getByRole('button', {name: 'Samples'}).click();
   const times = historyView.getByRole('rowheader');
   await expect(times.first()).toContainText('12/20/2026');

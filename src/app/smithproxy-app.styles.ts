@@ -383,6 +383,7 @@ export const smithproxyAppStyles = css`
   .trend-chart:only-child { grid-column: 1 / -1; }
   .trend-bars { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-items: end; gap: min(2px, calc(30% / var(--sample-count))); height: 100px; border-bottom: 1px solid var(--app-border); }
   .trend-axis-x { display: flex; justify-content: space-between; margin: 4px 0 0 36px; color: var(--app-muted); font-size: 10px; }
+  .trend-axis-x time:last-child { text-align: right; }
   .trend-bar { height: max(2px, var(--bar-height)); background: var(--app-brand); opacity: .88; }
   .trend-bar.traffic { background: var(--app-success); }
   .trend-bar.unavailable { height: 100%; background: repeating-linear-gradient(135deg, var(--app-danger) 0 2px, transparent 2px 5px); opacity: .65; }

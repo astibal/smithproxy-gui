@@ -123,16 +123,24 @@ function renderCharts(history: Samples, rates: Rates, ready: Samples, formatByte
   const throughputPeak = Math.max(0, ...validRates);
   const sessionPeak = Math.max(...ready.map(sample => sample.sessionsActive));
   const latestRate = rates.at(-1);
-  const axis = html`<div class="trend-axis-x" aria-hidden="true">
-    <span>${new Date(history[0]!.checkedAtUnixMs).toLocaleTimeString()}</span>
-    <span>${new Date(history.at(-1)!.checkedAtUnixMs).toLocaleTimeString()}</span>
-  </div>`;
+  const start = history[0]!.checkedAtUnixMs;
+  const end = history.at(-1)!.checkedAtUnixMs;
+  const today = new Date(Date.now()).toDateString();
+  const showDates = [start, end].some(time => new Date(time).toDateString() !== today);
+  const range = `From ${timeLabel(start)} to ${timeLabel(end)}.`;
+  const tick = (time: number) => {
+    const date = new Date(time);
+    return html`<time datetime=${date.toISOString()}>
+      ${showDates ? html`${date.toLocaleDateString()}<br>` : nothing}${date.toLocaleTimeString()}
+    </time>`;
+  };
+  const axis = html`<div class="trend-axis-x" aria-hidden="true">${tick(start)}${tick(end)}</div>`;
   const sessionHeight = (value: number) => sessionPeak === 0 ? 0 : value / sessionPeak * 100;
   const trafficHeight = (value: number) => throughputPeak === 0 ? 0 : value / throughputPeak * 100;
   return html`
     <div class="trend-grid" style=${`--sample-count:${history.length}`}>
       <div class="trend-chart" role="img"
-        aria-label="Active session trend. Peak ${sessionPeak} sessions across ${ready.length} valid samples.">
+        aria-label="Active session trend. Peak ${sessionPeak} sessions across ${ready.length} valid samples. ${range}">
         <header><strong>Active sessions</strong><span>peak ${sessionPeak.toLocaleString()}</span></header>
         <div class="trend-plot"><div class="trend-axis-y" aria-hidden="true"><span>${sessionPeak}</span><span>0</span></div>
           <div class="trend-bars">
@@ -148,7 +156,7 @@ function renderCharts(history: Samples, rates: Rates, ready: Samples, formatByte
         </div>${axis}
       </div>
       ${validRates.length ? html`<div class="trend-chart" role="img"
-        aria-label="Aggregate throughput trend. Peak ${formatBytes(throughputPeak)} per second.">
+        aria-label="Aggregate throughput trend. Peak ${formatBytes(throughputPeak)} per second. ${range}">
         <header><strong>Processed throughput</strong>
           ${latestRate != null ? html`<span>Last interval · ${formatBytes(latestRate)}/s</span>` : nothing}
         </header>
