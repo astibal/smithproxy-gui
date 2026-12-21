@@ -1412,6 +1412,11 @@ test('keeps system section shortcuts accessible while editing on a phone', async
   expect(await nav.evaluate(bar => bar.scrollHeight <= bar.clientHeight)).toBe(true);
   await expect(nav.getByRole('button', {name: 'Listeners'})).toBeInViewport({ratio: 1});
   await expect(nav).toBeInViewport({ratio: 1});
+  const body = editor.locator('.drawer-body');
+  for (const width of [621, 900, 901, 1024, 1280]) {
+    await page.setViewportSize({width, height: 780});
+    await expect.poll(() => body.evaluate(el => el.scrollWidth <= el.clientWidth), String(width)).toBe(true);
+  }
   await page.setViewportSize({width: 320, height: 780});
   for (const selector of ['.topbar h1', '.drawer-head', '.drawer-title h2']) {
     const heading = page.locator(selector);
@@ -1426,6 +1431,7 @@ test('keeps system section shortcuts accessible while editing on a phone', async
   await expect(editor.locator('.drawer-foot')).toBeHidden();
   await port.fill('8123');
   await expect(editor.getByRole('status')).toHaveText('Unsaved changes');
+  await expect(editor.getByRole('status')).toBeInViewport();
   await nav.getByRole('button', {name: 'Diagnostics'}).press('Space');
   await expect(editor.locator('summary').filter({hasText: 'Developer diagnostics'})).toBeFocused();
   await page.keyboard.press('Tab');

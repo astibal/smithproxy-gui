@@ -898,16 +898,20 @@ export const smithproxyAppStyles = css`
   .drawer-title h2 { overflow: hidden; margin: 1px 0 0; font-size: 18px; text-overflow: ellipsis; white-space: nowrap; }
   .icon-button { display: grid; width: 34px; height: 34px; place-items: center; border: 1px solid var(--app-border); border-radius: 3px; background: transparent; cursor: pointer; }
   .cli-button { color: var(--app-brand); font: 700 13px ui-monospace, monospace; }
-  .drawer-body { --body-inset: 22px; overflow: auto; padding: var(--body-inset) 24px 32px; }
+  .drawer-body { --body-inset: 22px; container: editor-body / inline-size; overflow: auto; padding: var(--body-inset) 24px 32px; }
   .edit-lock-note { margin: 0 0 18px; padding: 10px 12px; border-left: 3px solid var(--app-brand); background: var(--app-canvas); color: var(--app-muted); }
-  .drawer-foot { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px 18px; border-top: 1px solid var(--app-border); background: var(--app-raised); }
-  .drawer-foot:has(.validation:only-child:empty) { padding: 0; border: 0; }
+  .drawer-foot { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; background: var(--app-raised); }
+  .drawer-foot:has(button, .validation:not(:empty)) { padding: 12px 18px; border-top: 1px solid var(--app-border); }
   .drawer-foot .validation:empty { flex-basis: 0; }
   .drawer-foot .validation { flex: 1 1 150px; overflow-wrap: anywhere; color: var(--app-success); }
   .drawer-foot .validation.warning { color: var(--app-warning); }
   .secondary { padding: 8px 13px; border: 1px solid var(--app-border-strong); border-radius: 3px; background: transparent; cursor: pointer; }
   .form-grid { display: grid; grid-template-columns: minmax(120px, 0.35fr) minmax(240px, 1fr); gap: 18px 24px; max-width: 920px; }
   .form-grid.wide-form-grid { grid-template-columns: minmax(120px, .3fr) minmax(170px, 1fr) minmax(120px, .3fr) minmax(170px, 1fr); max-width: none; }
+  /* Two label/control pairs and three gaps need 652px inside the drawer. */
+  @container editor-body (width < 652px) {
+    .form-grid.wide-form-grid { grid-template-columns: minmax(120px, .35fr) minmax(220px, 1fr); max-width: 920px; }
+  }
   .editor-group { grid-column: 1 / -1; min-width: 0; margin: 2px 0 12px; padding: 18px; border: 1px solid var(--app-border); border-radius: 3px; }
   .editor-group legend { padding: 0 7px; color: var(--app-text); font-weight: 700; }
   .editor-group > summary { margin: -4px 0 12px; color: var(--app-text); font-weight: 700; }
@@ -1087,7 +1091,6 @@ export const smithproxyAppStyles = css`
     .management-diagnostics-grid { grid-template-columns: 1fr; }
     .gui-config-editor { grid-template-columns: 1fr; }
     .gui-config-fields { grid-template-columns: 1fr; }
-    .form-grid.wide-form-grid { grid-template-columns: minmax(120px, .35fr) minmax(220px, 1fr); max-width: 920px; }
     .identity-row { grid-template-columns: repeat(2, minmax(170px, 1fr)); }
     .status-tertiary { display: none; }
   }
