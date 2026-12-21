@@ -151,6 +151,7 @@ import {guiStartupChanges} from './app/gui-startup-changes';
 import type {EditableGuiConfiguration} from './views/gui-configuration-view';
 import {renderTrafficHistory, SamplePosition} from './views/traffic-history';
 import {initialArchiveList, renderCoverageList} from './views/archive-list';
+import {renderBackgroundOperations} from './views/background-operations';
 import {renderRunningConfiguration} from './views/running-configuration';
 import type {ArchiveOperation} from './views/startup-configuration';
 import {renderInterfaceInventory} from './views/interface-inventory';
@@ -11603,16 +11604,6 @@ export class SmithproxyApp extends LitElement {
   }
 
   /** Converts the reviewed configuration-refresh lifecycle into administrator-facing progress. */
-  private backgroundOperationPhaseLabel(phase: string): string {
-    return ({
-      refreshing: 'Refreshing configuration',
-      'waiting-for-control-plane': 'Waiting for Smithproxy',
-      'waiting-for-revision': 'Confirming new revision',
-      synchronized: 'Completed',
-      'timed-out': 'Timed out',
-    } as Readonly<Record<string, string>>)[phase] ?? 'In progress';
-  }
-
   private sampleAgeLabel(value: number | null): string {
     if (value === null) return 'Never sampled';
     const seconds = Math.max(0, Math.floor((Date.now() - value) / 1000));
@@ -12628,26 +12619,7 @@ export class SmithproxyApp extends LitElement {
           </article>
         </div>
       </details>
-      <article class="domain-card job-card" data-system-section="operations">
-        <header>
-          <div><h3>Background operations</h3><p>Recent management work that may take time to complete</p></div>
-          <span class="runtime-state ${this.jobsError ? 'danger' : this.jobsAvailable ? 'success' : 'warning'}">
-            ● ${this.jobsError ? 'Unavailable' : this.jobsAvailable ? 'Available' : 'Unavailable'}
-          </span>
-        </header>
-        ${this.jobsError ? html`<p role="alert">${this.jobsError}</p>` : nothing}
-        <div class="job-list" aria-label="Recent background operations">
-          ${[...this.backendJobs.jobs].reverse().slice(0, 5).map(job => html`
-            <div class="job-row">
-              <strong>Configuration refresh</strong>
-              <span>${this.backgroundOperationPhaseLabel(job.phase)}<small>${job.result ?? `Deadline ${this.timeLabel(job.deadlineAtUnixMs)}`}</small></span>
-              <span class="job-progress"><progress max="100" .value=${job.progressPercent}></progress><small>${job.progressPercent}%</small></span>
-              <span class="system-state ${job.state === 'succeeded' ? 'success' : job.state === 'failed' || job.state === 'cancelled' ? 'danger' : 'warning'}">${displayState(job.state)}</span>
-            </div>
-          `)}
-          ${this.backendJobs.jobs.length === 0 ? html`<p>No background operations have been recorded since the management service started.</p>` : nothing}
-        </div>
-      </article>
+      ${renderBackgroundOperations(this.backendJobs, this.jobsAvailable, this.jobsError)}
     `;
   }
 

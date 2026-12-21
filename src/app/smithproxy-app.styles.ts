@@ -746,10 +746,13 @@ export const smithproxyAppStyles = css`
     .administrator-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .administrator-actions button { min-height: 38px; font-size: 13px; }
   }
-  .job-list { display: grid; gap: 8px; margin-top: 16px; }
-  .job-row { display: grid; grid-template-columns: minmax(145px, .8fr) minmax(170px, 1fr) minmax(120px, .7fr) 64px; gap: 14px; align-items: center; padding: 10px 12px; border: 1px solid var(--app-border); background: var(--app-canvas); }
-  .job-row small { overflow: hidden; color: var(--app-muted); text-overflow: ellipsis; white-space: nowrap; }
+  .job-list { container-type: inline-size; display: grid; gap: 8px; margin-top: 16px; }
+  .job-row { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.2fr) minmax(128px, .7fr); overflow-wrap: anywhere; gap: 14px; align-items: center; padding: 10px 12px; border: 1px solid var(--app-border); background: var(--app-canvas); }
+  .job-row small { display: block; color: var(--app-muted); }
   .job-progress { display: grid; grid-template-columns: minmax(80px, 1fr) 38px; gap: 8px; align-items: center; }
+  @container (max-width: 500px) {
+    .job-row { grid-template-columns: minmax(0, 1fr); gap: 7px; }
+  }
   .job-progress progress { width: 100%; accent-color: var(--app-brand); }
 
   .table { overflow: hidden; border: 1px solid var(--app-border); border-radius: 4px; background: var(--app-surface); }
@@ -1148,7 +1151,6 @@ export const smithproxyAppStyles = css`
     .incident-duration, .incident-time { display: none; }
     .alert-row { grid-template-columns: 72px minmax(0, 1fr); }
     .alert-action { grid-column: 2; justify-self: start; }
-    .job-row { grid-template-columns: 1fr; gap: 7px; }
     .preflight-heading { align-items: stretch; flex-direction: column; }
     .preflight-actions { justify-content: stretch; }
     .interception-heading .preflight-actions { width: 100%; }

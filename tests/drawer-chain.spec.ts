@@ -8726,6 +8726,43 @@ test('surfaces active backend work in the status bar and System view', async ({p
   await expect(jobsCard).not.toContainText('sha256:');
 });
 
+test('keeps older failures visible ahead of completed work in Operations', async ({page}) => {
+  const now = Date.now();
+  const backendJobs = Array.from({length: 8}, (_, index) => ({
+    id: `job-01234567-89ab-4def-8123-456789abcde${index}`, type: 'config-refresh',
+    state: index ? 'succeeded' : 'failed', phase: index ? 'synchronized' : 'timed-out',
+    progress_percent: 100, cancelable: false, owner: null,
+    created_at_unix_ms: now - 60_000 + index * 1000, updated_at_unix_ms: now - 30_000 + index * 1000,
+    deadline_at_unix_ms: now - 30_000 + index * 1000,
+    result: index ? 'Configuration snapshot synchronized' : 'Configuration refresh deadline exceeded',
+  }));
+  await mockSystemApi(page, {smithproxy: 'ready', now, backendJobs});
+  await page.goto('/');
+  await page.getByRole('button', {name: /Operations: 1 failed/}).click();
+  const rows = page.locator('.job-row:visible');
+  await expect(rows).toHaveCount(5);
+  await expect(rows.first()).toContainText('Configuration refresh deadline exceeded');
+  await expect(rows.first().locator('time')).toHaveAttribute('datetime', new Date(now - 30_000).toISOString());
+  await expect(page.getByRole('progressbar')).toHaveCount(0);
+  await page.getByText('More successful operations (3)').click();
+  await expect(rows).toHaveCount(8);
+  for (const width of [320, 390, 768, 1280]) {
+    await page.setViewportSize({width, height: 800});
+    await expect.poll(() => rows.evaluateAll(items => items.every(row =>
+      row.scrollWidth <= row.clientWidth && row.getBoundingClientRect().right <= window.innerWidth,
+    ))).toBe(true);
+  }
+  await expectNoWcagViolations(page);
+});
+
+test('distinguishes unsupported operation history from a successful empty read', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready', disabledMonitoringFeatures: ['jobs']});
+  await page.goto('/');
+  await page.getByRole('button', {name: /Operations: Unavailable/}).click();
+  await expect(page.getByText('Operation history is unavailable.')).toBeVisible();
+  await expect(page.getByText('No recent operations.')).toHaveCount(0);
+});
+
 test('rejects unreviewed backend job text before rendering it', async ({page}) => {
   const now = Date.now();
   await mockSystemApi(page, {
@@ -8741,6 +8778,9 @@ test('rejects unreviewed backend job text before rendering it', async ({page}) =
   await page.goto('/');
 
   await expect(page.locator('.statusbar')).toContainText('Operations: Unavailable', {timeout: 10_000});
+  await page.getByRole('button', {name: /Operations: Unavailable/}).click();
+  await expect(page.getByText('Inconsistent backend job state.')).toBeVisible();
+  await expect(page.getByText('No recent operations.')).toHaveCount(0);
   await expect(page.getByText('private upstream failure')).toHaveCount(0);
 });
 
@@ -10593,8 +10633,7 @@ test('exposes network, object, and system vertical slices', async ({page}) => {
   const jobsCard = page.getByRole('article').filter({
     has: page.getByRole('heading', {name: 'Background operations'}),
   });
-  await expect(jobsCard).toContainText('Available');
-  await expect(jobsCard).toContainText('No background operations have been recorded');
+  await expect(jobsCard).toContainText('No recent operations.');
   await expect(page.getByRole('button', {name: '● Operations: Idle'})).toHaveCount(0);
   const [diagnosticsDownload] = await Promise.all([
     page.waitForEvent('download'),
