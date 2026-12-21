@@ -139,12 +139,14 @@ import {systemWorkerFields} from './app/worker-fields';
 import {systemTuningFields} from './app/tuning-fields';
 import {renderSidebarNavigation, type ExpandableNavigationItem} from './views/sidebar-navigation';
 import {
-  actionTone, draftDependencyLabel, draftEntityNames, draftOperationSummary, draftValueSummary, renderDraftDependencies,
-  draftResultSummary, matchFrequency, renderDraftOperation, renderDraftSections, renderDraftValue,
-} from './views/draft-review';
-import {parsePlacement, placementValue, renderPlacementOptions} from './views/draft-placement';
+  draftDependencyLabel, draftEntityNames, draftOperationSummary, draftValueSummary, draftResultSummary, matchFrequency,
+} from './state/draft-summary';
+import {actionTone, renderDraftDependencies, renderDraftOperation, renderDraftSections, renderDraftValue} from './views/draft-review';
+import {parsePlacement, placementValue} from './state/draft-placement';
+import {renderPlacementOptions} from './views/draft-placement';
 import {renderApplicationHeader, renderStatusBar} from './views/application-chrome';
-import type {EditableGuiConfiguration, GuiConfigurationViewModel} from './views/gui-configuration-view';
+import type {EditableGuiConfiguration} from './state/gui-draft';
+import type {GuiConfigurationViewModel} from './views/gui-configuration-view';
 import {renderTrafficHistory, SamplePosition} from './views/traffic-history';
 import {initialArchiveList, renderCoverageList} from './views/archive-list';
 import {operationCounts, renderBackgroundOperations} from './views/background-operations';

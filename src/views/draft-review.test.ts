@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import type {DraftCreateOperation, DraftPosition} from '../api/draft-client';
-import {draftOperationSummary, draftEntityNames, draftResultSummary, matchFrequency} from './draft-review';
+import {draftValueSummary, draftDependencyLabel, draftOperationSummary, draftEntityNames, draftResultSummary, matchFrequency} from '../state/draft-summary';
 
 const anchor: DraftCreateOperation = {
   op: 'create', clientId: 'anchor', localId: 'create-anchor', collection: 'policy',
@@ -70,5 +70,36 @@ describe('content match frequency', () => {
     [11, 'every 11th match'], [12, 'every 12th match'], [13, 'every 13th match'], [21, 'every 21st match'],
   ] as const)('formats interval %i', (value, label) => {
     expect(matchFrequency(value)).toBe(label);
+  });
+});
+
+describe('draft review previews', () => {
+  it('distinguishes removing a value from setting a false or zero value', () => {
+    expect(draftValueSummary('')).toBe('Cleared');
+    expect(draftValueSummary([])).toBe('Cleared');
+    expect(draftValueSummary(false)).toBe('false');
+    expect(draftValueSummary(0)).toBe('0');
+  });
+
+  it('reports the operation and count for redacted changes', () => {
+    expect(draftValueSummary('[redacted:clear]')).toBe('Cleared · redacted');
+    expect(draftValueSummary('[redacted:replace]')).toBe('Replaced · redacted');
+    expect(draftValueSummary('[redacted:replace:1]')).toBe('Replaced · redacted · 1 item');
+    expect(draftValueSummary('[redacted:replace:12]')).toBe('Replaced · redacted · 12 items');
+  });
+
+  it('limits previews to three entries and identifies assignments by name', () => {
+    expect(draftValueSummary([{name: 'office', tls_profile: 'inspect'}])).toBe('1 item · office');
+    expect(draftValueSummary([0, 1, 2])).toBe('3 items · 0, 1, 2');
+    expect(draftValueSummary(['a', 'b', 'c', 'd'])).toBe('4 items · a, b, c, …');
+    const limit = 'a'.repeat(160);
+    expect(draftValueSummary(limit)).toBe(limit);
+    expect(draftValueSummary(limit + 'b')).toBe(limit.slice(0, 157) + '…');
+  });
+
+  it('identifies dependent edits even when a pending object has no name yet', () => {
+    expect(draftDependencyLabel({path: 'policy.[0].disabled', value: true})).toBe('policy.[0].disabled');
+    expect(draftDependencyLabel(anchor)).toBe('Office');
+    expect(draftDependencyLabel({...anchor, fields: {}})).toBe('anchor');
   });
 });

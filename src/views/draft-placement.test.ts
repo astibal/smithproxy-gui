@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {parsePlacement, placementValue} from './draft-placement';
+import {parsePlacement, placementValue} from '../state/draft-placement';
 
 describe('draft placement', () => {
   it.each(['first', 'last', 'before:policy-1', 'after:client:a:b'])('preserves %s', value => {
