@@ -7,7 +7,14 @@ export function renderClearFilters(reset: () => void, disabled = false) {
     const search = button.parentElement?.querySelector<HTMLInputElement>('input[type="search"]');
     reset();
     // A pointer reset should not summon the on-screen keyboard.
-    if (event.detail === 0) search?.focus();
+    if (event.detail !== 0) return;
+
+    // An empty history also removes its search field on the next Lit update.
+    const panel = button.closest<HTMLElement>('.content[tabindex]');
+    queueMicrotask(() => {
+      const target = search?.isConnected ? search : panel;
+      target?.focus();
+    });
   }
 
   return html`<button class="secondary" type="button" ?disabled=${disabled}

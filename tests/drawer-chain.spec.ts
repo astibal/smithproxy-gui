@@ -14206,8 +14206,9 @@ for (const history of [
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await expect(logs).toContainText(history.message);
     await expect(filter).toHaveValue(history.value);
-    await logs.getByRole('button', {name: 'Clear filters'}).click();
+    await logs.getByRole('button', {name: 'Clear filters'}).press('Enter');
     await expect(filter).toHaveCount(0);
+    await expect(logs).toBeFocused();
     await expect(logs).toContainText(history.message);
   });
 }
