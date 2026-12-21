@@ -344,6 +344,12 @@ and base-path identifiers, free-form upstream details, listener and protocol
 names, event and alert text, audit targets and request IDs, credentials, and
 tokens.
 
+The operations section retains numeric counts for compatibility. Check
+`eventCountVerified`, `alertCountVerified`, `auditCountVerified` and
+`jobCountsVerified` before interpreting them. Each flag describes the latest
+read of that source. A false flag means the count can be cached or a default
+zero. Older exports without flags provide no freshness guarantee.
+
 Event transport diagnostics add only browser-generated timestamps, a reconnect
 counter, and fixed states. Stream error text and event payloads are excluded.
 

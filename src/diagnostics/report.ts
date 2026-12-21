@@ -77,6 +77,10 @@ export interface DiagnosticsReportInput {
     eventStreamLastMessageAtUnixMs: number | null;
     eventStreamLastDisconnectAtUnixMs: number | null;
     eventStreamReconnectCount: number;
+    eventCountVerified: boolean;
+    alertCountVerified: boolean;
+    auditCountVerified: boolean;
+    jobCountsVerified: boolean;
     eventCount: number;
     activeAlertCount: number;
     auditEntryCount: number;
@@ -216,6 +220,10 @@ export function buildDiagnosticsReport(input: DiagnosticsReportInput): Diagnosti
       eventStreamLastDisconnectAtUnixMs: input.operations.eventStreamLastDisconnectAtUnixMs === null
         ? null : safeInteger(input.operations.eventStreamLastDisconnectAtUnixMs),
       eventStreamReconnectCount: requiredInteger(input.operations.eventStreamReconnectCount),
+      eventCountVerified: input.operations.eventCountVerified === true,
+      alertCountVerified: input.operations.alertCountVerified === true,
+      auditCountVerified: input.operations.auditCountVerified === true,
+      jobCountsVerified: input.operations.jobCountsVerified === true,
       eventCount: requiredInteger(input.operations.eventCount),
       activeAlertCount: requiredInteger(input.operations.activeAlertCount),
       auditEntryCount: requiredInteger(input.operations.auditEntryCount),

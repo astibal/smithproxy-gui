@@ -6778,6 +6778,29 @@ test('shows live Smithproxy status transitions', async ({page}) => {
   await expect(health).toHaveCount(0);
 });
 
+test('marks only stale counters in downloaded diagnostics', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready', jobFailure: true}, true);
+  await page.goto('/');
+  const status = page.getByRole('contentinfo', {name: 'System status'});
+  await expect(status).toContainText('Alerts: 1 active');
+  await page.route('**/api/v1/alerts', route => route.fulfill({status: 503}));
+  await page.route('**/api/v1/jobs', route => route.fulfill({status: 503}));
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(status).toContainText('Alerts: Unavailable');
+  await page.getByRole('button', {name: 'System', exact: true}).click();
+  await page.getByRole('button', {name: 'Operations', exact: true}).click();
+  await page.getByRole('heading', {name: 'Management diagnostics'}).click();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', {name: 'Download diagnostics'}).click(),
+  ]);
+  const report = JSON.parse(await readFile(await download.path(), 'utf8'));
+  expect(report.operations).toMatchObject({
+    activeAlertCount: 1, alertCountVerified: false, jobCountsVerified: false,
+    eventCountVerified: true, auditCountVerified: true,
+  });
+});
+
 test('retires stale monitoring and log counts when the status probe fails', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready', jobFailure: true}, true);
   let offline = false;
@@ -10739,6 +10762,7 @@ test('exposes network, object, and system vertical slices', async ({page}) => {
     runtime: {listenerCount: 2, sessionsActive: 4},
     capabilities: {bootstrapState: 'ready', enabledFeatureCount: 12, jobs: true},
     operations: {
+      eventCountVerified: true, alertCountVerified: true, auditCountVerified: true, jobCountsVerified: true,
       eventCount: 1, activeAlertCount: 0, auditEntryCount: 1,
       jobCount: 0, activeJobCount: 0, failedJobCount: 0,
     },

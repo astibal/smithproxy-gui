@@ -35,6 +35,7 @@ function fixture(): DiagnosticsReportInput {
       eventStream: 'live', eventStreamConnectedAtUnixMs: 1_700_000_000_000,
       eventStreamLastMessageAtUnixMs: 1_700_000_000_100,
       eventStreamLastDisconnectAtUnixMs: 1_699_999_990_000, eventStreamReconnectCount: 2,
+      eventCountVerified: true, alertCountVerified: true, auditCountVerified: true, jobCountsVerified: true,
       eventCount: 4, activeAlertCount: 0, auditEntryCount: 2,
       jobCount: 3, activeJobCount: 1, failedJobCount: 1,
     },
@@ -57,6 +58,7 @@ describe('diagnostics report', () => {
         eventsAvailable: true, alertsAvailable: true, auditAvailable: true},
       operations: {
         eventStream: 'live', eventStreamReconnectCount: 2,
+        eventCountVerified: true, alertCountVerified: true, auditCountVerified: true, jobCountsVerified: true,
         eventCount: 4, activeAlertCount: 0, auditEntryCount: 2,
         jobCount: 3, activeJobCount: 1, failedJobCount: 1,
       },
