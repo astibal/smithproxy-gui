@@ -5140,6 +5140,13 @@ test('blocks deletion when a new policy references the object in the same draft'
   await expect(profileEditor.getByText('Configuration references: 0 · Draft changes: 1')).toBeVisible();
   const dependency = profileEditor.getByRole('listitem').filter({hasText: 'pending-profile-reference'});
   await expect(dependency.getByText('Draft', {exact: true})).toBeVisible();
+  const link = dependency.getByRole('button');
+  await link.click();
+  const linkedPolicy = page.getByRole('dialog', {name: 'Create policy'});
+  await expect(linkedPolicy.getByLabel('Name', {exact: true})).toHaveValue('pending-profile-reference');
+  await expect(linkedPolicy.getByLabel('Detection profile')).toHaveValue('unused-detection');
+  await linkedPolicy.getByRole('button', {name: 'Cancel'}).click();
+  await expect(link).toBeFocused();
   const deleteButton = profileEditor.getByRole('button', {name: 'Delete detection profile'});
   await expect(deleteButton).toBeDisabled();
   await expect(deleteButton).toHaveAttribute(
@@ -5178,6 +5185,16 @@ test('blocks deletion when a pending policy edit adds the reference', async ({pa
   await expect(profileEditor.getByRole('button', {name: 'Delete detection profile'})).toHaveAttribute(
     'title', 'This object is referenced by a pending workspace draft entry.',
   );
+  const name = profileEditor.getByLabel('Name', {exact: true});
+  await name.fill('unsaved-local-name');
+  const link = dependency.getByRole('button');
+  await link.click();
+  const linkedPolicy = page.getByRole('dialog', {name: 'Edit Policy 1'});
+  await expect(linkedPolicy.getByLabel('Name', {exact: true})).toHaveValue('Policy 1');
+  await expect(linkedPolicy.getByLabel('Detection profile')).toHaveValue('unused-detection');
+  await linkedPolicy.getByRole('button', {name: 'Cancel'}).click();
+  await expect(link).toBeFocused();
+  await expect(name).toHaveValue('unsaved-local-name');
   expect(state.draftMutationBatches).toEqual([[
     {path: 'policy.[0].detection_profile', value: 'unused-detection'},
   ]]);

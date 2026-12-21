@@ -15907,6 +15907,26 @@ export class SmithproxyApp extends LitElement {
     )?.count ?? 0;
   }
 
+  private renderUsageRow(label: string, kind: string, open?: (origin: HTMLElement) => void) {
+    const badge = kind === 'Draft' ? 'pending-badge' : 'usage-kind';
+    const content = html`<strong>${label}</strong><span><span class=${badge}>${kind}</span>${open ? ' →' : nothing}</span>`;
+    if (!open) return html`<li><span class="usage-static">${content}</span></li>`;
+    return html`<li><button class="usage-link" type="button"
+      @click=${(event: MouseEvent) => open(event.currentTarget as HTMLElement)}>${content}</button></li>`;
+  }
+
+  private renderDraftUsage(change: ReturnType<typeof draftReferences>[number]) {
+    const label = draftDependencyLabel(change);
+    if ('path' in change) {
+      const target = this.draftTargetForPath(change.path);
+      return this.renderUsageRow(label, 'Draft', target ? origin => this.openObjectDrawer(target, origin) : undefined);
+    }
+    if (change.op === 'create' && draftEditors[change.collection]) {
+      return this.renderUsageRow(label, 'Draft', origin => this.openDraftStructuralOperation(change.localId, origin));
+    }
+    return this.renderUsageRow(label, 'Draft');
+  }
+
   private renderObjectUsage(
     object: AddressObject | PortObject | ProtocolObject | ProfileObject,
     collection: DraftCreateOperation['collection'] | undefined, namePath?: string,
@@ -15947,19 +15967,9 @@ export class SmithproxyApp extends LitElement {
           </div>
         ` : nothing}
         <ul class="usage">
-          ${pending.map(change => html`<li>
-            <span class="usage-static">
-              <strong>${draftDependencyLabel(change)}</strong><span class="pending-badge">Draft</span>
-            </span>
-          </li>`)}
-          ${object.usedBy.map(reference => html`<li>${this.usageTargetAvailable(reference) ? html`
-            <button class="usage-link" type="button"
-              @click=${(event: MouseEvent) => this.openUsage(reference, event.currentTarget as HTMLElement)}>
-              <strong>${reference.name}</strong><span><span class="usage-kind">${reference.kind}</span> →</span>
-            </button>
-          ` : html`
-            <span class="usage-static"><strong>${reference.name}</strong><span class="usage-kind">${reference.kind}</span></span>
-          `}</li>`)}
+          ${pending.map(change => this.renderDraftUsage(change))}
+          ${object.usedBy.map(reference => this.renderUsageRow(reference.name, reference.kind,
+            this.usageTargetAvailable(reference) ? origin => this.openUsage(reference, origin) : undefined))}
         </ul>
       </div>
     `;
