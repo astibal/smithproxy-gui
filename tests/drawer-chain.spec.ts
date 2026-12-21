@@ -11633,6 +11633,7 @@ test('reveals matching profile timeouts and pending capture limits from search',
     smithproxy: 'ready',
     initialDraftChanges: [
       {path: 'content_profiles.[0].write_limit_client', value: 514321},
+      {path: 'tls_profiles.[0].redirect_warning_ports', value: [44443, 443]},
       {path: 'content_profiles.[0].write_limit_server', value: 652345},
     ],
   }, true);
@@ -11641,6 +11642,7 @@ test('reveals matching profile timeouts and pending capture limits from search',
   const search = page.getByRole('searchbox', {name: 'Search'});
   for (const [query, label, value] of [
     ['handshake timeout', 'Handshake timeout', '10000'],
+    ['443', 'Certificate warning port 2', '443'],
     ['514321', 'Client capture limit (bytes)', '514321'],
     ['server capture limit', 'Server capture limit (bytes)', '652345'],
   ] as const) {
