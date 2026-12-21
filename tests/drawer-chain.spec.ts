@@ -5137,6 +5137,9 @@ test('blocks deletion when a new policy references the object in the same draft'
   const profiles = page.getByRole('group', {name: 'Profiles and routing'});
   await profiles.getByRole('button', {name: /unused-detection detection/i}).click();
   const profileEditor = page.getByRole('dialog', {name: 'Edit unused-detection'});
+  await expect(profileEditor.getByText('Configuration references: 0 · Draft changes: 1')).toBeVisible();
+  const dependency = profileEditor.getByRole('listitem').filter({hasText: 'pending-profile-reference'});
+  await expect(dependency.getByText('Draft', {exact: true})).toBeVisible();
   const deleteButton = profileEditor.getByRole('button', {name: 'Delete detection profile'});
   await expect(deleteButton).toBeDisabled();
   await expect(deleteButton).toHaveAttribute(
@@ -5169,6 +5172,9 @@ test('blocks deletion when a pending policy edit adds the reference', async ({pa
   const profiles = page.getByRole('group', {name: 'Profiles and routing'});
   await profiles.getByRole('button', {name: /unused-detection detection/i}).click();
   const profileEditor = page.getByRole('dialog', {name: 'Edit unused-detection'});
+  await expect(profileEditor.getByText('Configuration references: 0 · Draft changes: 1')).toBeVisible();
+  const dependency = profileEditor.getByRole('listitem').filter({hasText: 'policy.[0].detection_profile'});
+  await expect(dependency.getByText('Draft', {exact: true})).toBeVisible();
   await expect(profileEditor.getByRole('button', {name: 'Delete detection profile'})).toHaveAttribute(
     'title', 'This object is referenced by a pending workspace draft entry.',
   );

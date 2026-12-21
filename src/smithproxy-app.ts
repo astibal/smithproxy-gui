@@ -142,7 +142,7 @@ import {systemWorkerFields} from './app/worker-fields';
 import {systemTuningFields} from './app/tuning-fields';
 import {renderSidebarNavigation, type ExpandableNavigationItem} from './views/sidebar-navigation';
 import {
-  actionTone, draftEntityNames, draftOperationSummary, draftValueSummary, renderDraftDependencies,
+  actionTone, draftDependencyLabel, draftEntityNames, draftOperationSummary, draftValueSummary, renderDraftDependencies,
   renderDraftOperation, renderDraftSections, renderDraftValue,
 } from './views/draft-review';
 import {parsePlacement, placementValue, renderPlacementOptions} from './views/draft-placement';
@@ -13534,7 +13534,7 @@ export class SmithproxyApp extends LitElement {
         ${this.renderAddressInsight(insightId, type, value, entry)}
       </div>
       ${this.renderNamedRenameNotice(`${base}.name`)}
-      ${this.renderObjectUsage(address)}
+      ${this.renderObjectUsage(address, 'address_objects', `${base}.name`)}
     `;
   }
 
@@ -13985,7 +13985,7 @@ export class SmithproxyApp extends LitElement {
           .readOnly=${this.originReadOnly(`${base}.end`, readOnly)} />
       </div>
       ${this.renderNamedRenameNotice(`${base}.name`)}
-      ${this.renderObjectUsage(port)}
+      ${this.renderObjectUsage(port, 'port_objects', `${base}.name`)}
     `;
   }
 
@@ -14006,7 +14006,7 @@ export class SmithproxyApp extends LitElement {
           .readOnly=${this.originReadOnly(`${base}.id`, readOnly)} />
       </div>
       ${this.renderNamedRenameNotice(`${base}.name`)}
-      ${this.renderObjectUsage(protocol)}
+      ${this.renderObjectUsage(protocol, 'proto_objects', `${base}.name`)}
     `;
   }
 
@@ -14543,7 +14543,8 @@ export class SmithproxyApp extends LitElement {
       </div>`}
       ${ssh ? html`<div class="scope-note section">Current host-key path: <code>${ssh.hostKey}</code></div>` : nothing}
       ${script ? html`<div class="scope-note section">Current module path: <code>${script.modulePath || 'Not configured'}</code></div>` : nothing}
-      ${this.renderObjectUsage(profile)}
+      ${this.renderObjectUsage(profile, profileCreateCollections[profile.type as ProfileCreateType],
+        prefix ? `${prefix}name` : undefined)}
     `;
   }
 
@@ -15906,7 +15907,12 @@ export class SmithproxyApp extends LitElement {
     )?.count ?? 0;
   }
 
-  private renderObjectUsage(object: AddressObject | PortObject | ProtocolObject | ProfileObject) {
+  private renderObjectUsage(
+    object: AddressObject | PortObject | ProtocolObject | ProfileObject,
+    collection: DraftCreateOperation['collection'] | undefined, namePath?: string,
+  ) {
+    const name = namePath ? this.presentedValue(namePath, object.name) : object.name;
+    const pending = collection ? draftReferences(this.workspaceDraft, name, collection) : [];
     const livePrivateReferenceCount = 'privateReferenceCount' in object ? object.privateReferenceCount : 0;
     const privateReferenceCount = 'privateReferenceCount' in object
       ? this.effectivePrivateProfileReferences(object)
@@ -15918,8 +15924,12 @@ export class SmithproxyApp extends LitElement {
     return html`
       <div class="section">
         <h3>Impact</h3>
-        <div class="impact">This shared object is used by ${usageCount} configuration
-          ${usageCount === 1 ? 'entry' : 'entries'}.</div>
+        ${pending.length ? html`
+          <div class="impact">Configuration references: ${usageCount} · Draft changes: ${pending.length}</div>
+        ` : html`
+          <div class="impact">This shared object is used by ${usageCount} configuration
+            ${usageCount === 1 ? 'entry' : 'entries'}.</div>
+        `}
         ${privateReferenceCount > 0 ? html`
           <div class="scope-note">
             ${privateReferenceCount} ${privateReferenceCount === 1 ? 'reference is' : 'references are'}
@@ -15937,6 +15947,11 @@ export class SmithproxyApp extends LitElement {
           </div>
         ` : nothing}
         <ul class="usage">
+          ${pending.map(change => html`<li>
+            <span class="usage-static">
+              <strong>${draftDependencyLabel(change)}</strong><span class="pending-badge">Draft</span>
+            </span>
+          </li>`)}
           ${object.usedBy.map(reference => html`<li>${this.usageTargetAvailable(reference) ? html`
             <button class="usage-link" type="button"
               @click=${(event: MouseEvent) => this.openUsage(reference, event.currentTarget as HTMLElement)}>

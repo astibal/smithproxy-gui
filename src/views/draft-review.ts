@@ -205,19 +205,20 @@ export function renderDraftSections(preflight: DraftPreflight, draft: DraftSnaps
   </div>`;
 }
 
+export function draftDependencyLabel(item: RemovalBlocker['dependencies'][number]): string {
+  if ('path' in item) return item.path;
+  if (item.op === 'create') {
+    const name = item.fields['name'];
+    return typeof name === 'string' && name ? name : item.clientId;
+  }
+  return `${displayState(item.op)} ${item.entityId}`;
+}
+
 export function renderDraftDependencies(blocker: RemovalBlocker | undefined, reveal: RevealRow) {
   if (!blocker) return nothing;
   const links = blocker.dependencies.map(item => {
     const key = 'path' in item ? `field:${item.path}` : `operation:${item.localId}`;
-    let label: string;
-    if ('path' in item) {
-      label = item.path;
-    } else if (item.op === 'create') {
-      const name = item.fields['name'];
-      label = typeof name === 'string' && name ? name : item.clientId;
-    } else {
-      label = `${displayState(item.op)} ${item.entityId}`;
-    }
+    const label = draftDependencyLabel(item);
     return html`<button type="button" class="secondary"
       @click=${() => reveal(key)}>${label}</button>`;
   });

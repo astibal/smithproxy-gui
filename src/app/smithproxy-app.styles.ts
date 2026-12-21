@@ -965,6 +965,7 @@ export const smithproxyAppStyles = css`
   .usage { margin: 12px 0 0; padding: 0; list-style: none; }
   .usage li { border-bottom: 1px solid var(--app-border); }
   .usage li:last-child { border-bottom: 0; }
+  .usage strong { overflow-wrap: anywhere; }
   .usage-static, .usage-link { display: flex; width: 100%; gap: 12px; align-items: center; justify-content: space-between; padding: 9px 0; }
   .usage-link { border: 0; background: transparent; color: var(--app-text); text-align: left; cursor: pointer; }
   .usage-link:hover { color: var(--app-brand); }
