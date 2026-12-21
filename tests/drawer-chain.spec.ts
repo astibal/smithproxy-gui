@@ -2439,6 +2439,24 @@ test('returns from draft review to the matching system settings section', async 
     const control = editor.getByLabel(label, {exact: true});
     await expect(control).toBeInViewport({ratio: 1});
     await expect(control).not.toBeFocused();
+    const marker = editor.locator('[data-jump-target]');
+    await expect(marker).toHaveAttribute('data-setting', `settings.${field}`);
+    await expect(marker).toBeInViewport({ratio: 1});
+    if (field === 'webhook.url') {
+      await page.setViewportSize({width: 844, height: 390});
+      await expect(marker).toBeInViewport({ratio: 1});
+      await expect(control).toBeInViewport({ratio: 1});
+      // A sticky shortcut bar can cover an element that still intersects the viewport.
+      const shortcuts = editor.getByRole('navigation', {name: 'System settings sections'});
+      await expect.poll(async () => {
+        const bar = await shortcuts.boundingBox();
+        const target = await marker.boundingBox();
+        return bar && target && target.y >= bar.y + bar.height;
+      }).toBe(true);
+      await shortcuts.getByRole('button', {name: 'Listeners', exact: true}).press('Enter');
+      await expect(marker).toHaveCount(0);
+      await expect(editor.getByLabel('Plaintext port')).toBeInViewport();
+    }
     await page.keyboard.press('Escape');
     await expect(edit).toBeFocused();
   }
