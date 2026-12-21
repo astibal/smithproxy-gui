@@ -16,17 +16,17 @@ describe('GUI startup comparison', () => {
   it('distinguishes removing a section from adding one', () => {
     const frontend = {assetRoot: '/srv/gui'};
     expect(guiStartupChanges({...saved, frontend}, draft)[0]?.rows).toEqual([
-      {label: 'Frontend asset root', saved: '/srv/gui', draft: 'Not configured'},
+      {target: 'frontend', label: 'Frontend asset root', saved: '/srv/gui', draft: 'Not configured'},
     ]);
     expect(guiStartupChanges(saved, {...draft, frontend})[0]?.rows).toEqual([
-      {label: 'Frontend asset root', saved: 'Not configured', draft: '/srv/gui'},
+      {target: 'frontend.assetRoot', label: 'Frontend asset root', saved: 'Not configured', draft: '/srv/gui'},
     ]);
   });
 
   it('compares the saved listener independently of the running one', () => {
     const activeBackend = {...backend, port: 18083};
     expect(guiStartupChanges({...saved, activeBackend}, {...draft, backend: activeBackend})).toEqual([
-      {label: 'Listener', rows: [{label: 'Backend port', saved: '18082', draft: '18083'}]},
+      {label: 'Listener', rows: [{target: 'backend.port', label: 'Backend port', saved: '18082', draft: '18083'}]},
     ]);
   });
 });

@@ -722,7 +722,10 @@ export const smithproxyAppStyles = css`
     display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px;
     padding: 8px 0; border-top: 1px solid var(--app-border);
   }
-  .gui-change strong { grid-column: 1 / -1; font-weight: 500; }
+  .gui-change button {
+    grid-column: 1 / -1; justify-self: start; padding: 4px 0; border: 0; background: transparent;
+    color: var(--app-text); text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+  }
   .gui-change span { color: var(--app-muted); }
   .gui-change code { overflow-wrap: anywhere; user-select: all; }
   .gui-validation {

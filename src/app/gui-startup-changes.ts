@@ -49,12 +49,14 @@ function display(value: Section[string] | undefined): string {
   return String(value);
 }
 
-function changedFields(labels: Record<string, string>, saved?: Section, draft?: Section) {
+function changedFields(section: string, labels: Record<string, string>, saved?: Section, draft?: Section) {
   return Object.entries(labels).flatMap(([key, label]) => {
     const before = saved?.[key];
     const after = draft?.[key];
     if (before === after) return [];
-    return [{label, saved: display(before), draft: display(after)}];
+    // A removed section only exposes its toggle until the user enables it again.
+    const target = draft ? `${section}.${key}` : section;
+    return [{target, label, saved: display(before), draft: display(after)}];
   });
 }
 
@@ -67,7 +69,7 @@ export function guiStartupChanges(
   for (const key of Object.keys(sections) as Array<keyof GuiBootstrapConfiguration>) {
     if (saved[key] === draft[key]) continue;
     const {label, fields} = sections[key];
-    const rows = changedFields(fields, saved[key], draft[key]);
+    const rows = changedFields(key, fields, saved[key], draft[key]);
     if (rows.length) changes.push({label, rows});
   }
   return changes;

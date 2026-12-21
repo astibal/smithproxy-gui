@@ -91,8 +91,8 @@ type SecondsField = (
 function focusEditorField(event: Event) {
   const button = event.currentTarget;
   if (!(button instanceof HTMLButtonElement)) return;
-  const selector = button.hasAttribute('data-edit-bind')
-    ? 'input[data-bind-address]' : 'input[aria-invalid="true"]';
+  const target = button.dataset.target;
+  const selector = target ? `input[data-field="${CSS.escape(target)}"]` : 'input[aria-invalid="true"]';
   const field = button.closest('article')?.querySelector<HTMLInputElement>(selector);
   field?.focus({preventScroll: true});
   field?.scrollIntoView({block: 'center'});
@@ -116,7 +116,8 @@ function renderChanges(changes: ReturnType<typeof guiStartupChanges>, expanded: 
           ${changes.length > 1 ? html`<h4>${section.label}</h4>` : nothing}
           ${section.rows.map(row => html`
             <div class="gui-change">
-              <strong>${row.label}</strong>
+              <button type="button" data-target=${row.target} @click=${focusEditorField}
+                title=${`Go to ${row.label}`}>${row.label}</button>
               <span>Saved</span><code>${row.saved}</code>
               <span>Draft</span><code>${row.draft}</code>
             </div>
@@ -145,7 +146,7 @@ function renderEditor(
           ${textField('backend.bindAddress', 'Bind address', draft.backend.bindAddress, next => {
             model.updateDraft({...draft, backend: {...draft.backend, bindAddress: next}});
           })}
-          <label><span>Backend port</span><input type="number" min="1" max="65535"
+          <label><span>Backend port</span><input type="number" min="1" max="65535" data-field="backend.port"
             aria-invalid=${validationIssue?.field === 'backend.port' ? 'true' : 'false'}
             aria-describedby=${validationIssue?.field === 'backend.port' ? 'gui-configuration-error' : nothing}
             .value=${Number.isNaN(draft.backend.port) ? '' : String(draft.backend.port)} @input=${(event: Event) => {
@@ -163,7 +164,7 @@ function renderEditor(
       </fieldset>
       <fieldset class="gui-config-section" ?disabled=${model.busy}><legend>Frontend assets</legend>
         <div class="gui-config-fields">
-          <label class="gui-config-toggle"><input type="checkbox"
+          <label class="gui-config-toggle"><input type="checkbox" data-field="frontend"
             .checked=${draft.frontend !== undefined}
             @change=${(event: Event) => {
               const input = event.currentTarget;
@@ -179,7 +180,7 @@ function renderEditor(
       </fieldset>
       <fieldset class="gui-config-section" ?disabled=${model.busy}><legend>Smithproxy core connection</legend>
         <div class="gui-config-fields">
-          <label class="gui-config-toggle"><input type="checkbox"
+          <label class="gui-config-toggle"><input type="checkbox" data-field="smithproxy"
             .checked=${draft.smithproxy !== undefined}
             @change=${(event: Event) => {
               const input = event.currentTarget;
@@ -187,7 +188,7 @@ function renderEditor(
               model.updateDraft(toggleSection(draft, 'smithproxy', input.checked));
             }}><span>Enable authenticated Smithproxy management and configuration access</span></label>
           ${draft.smithproxy ? html`
-            <label class="gui-config-toggle"><input type="checkbox"
+            <label class="gui-config-toggle"><input type="checkbox" data-field="smithproxy.credentialEnabled"
               .checked=${draft.smithproxy.credentialEnabled}
               @change=${(event: Event) => {
                 const input = event.currentTarget;
@@ -238,7 +239,7 @@ function renderEditor(
       </fieldset>
       <fieldset class="gui-config-section" ?disabled=${model.busy}><legend>Browser gateway</legend>
         <div class="gui-config-fields">
-          <label class="gui-config-toggle"><input type="checkbox"
+          <label class="gui-config-toggle"><input type="checkbox" data-field="gateway"
             aria-invalid=${gatewayRequired && !draft.gateway ? 'true' : 'false'}
             aria-describedby=${gatewayRequired && !draft.gateway ? 'gui-configuration-error' : nothing}
             .checked=${draft.gateway !== undefined}
@@ -250,7 +251,7 @@ function renderEditor(
             ${!draft.gateway ? fieldHint(validationIssue, 'gateway.enabled') : nothing}
           </label>
           ${draft.gateway ? html`
-            <label class="gui-config-toggle"><input type="checkbox"
+            <label class="gui-config-toggle"><input type="checkbox" data-field="gateway.credentialEnabled"
               aria-invalid=${gatewayRequired ? 'true' : 'false'}
               aria-describedby=${gatewayRequired ? 'gui-configuration-error' : nothing}
               .checked=${draft.gateway.credentialEnabled}
@@ -291,7 +292,7 @@ function renderEditor(
             )}
           ` : nothing}
           ${gatewayRequired ? html`
-            <p><button class="secondary" type="button" data-edit-bind @click=${focusEditorField}>
+            <p><button class="secondary" type="button" data-target="backend.bindAddress" @click=${focusEditorField}>
               Edit bind address (${draft.backend.bindAddress})
             </button></p>
           ` : nothing}
@@ -435,7 +436,7 @@ export function renderGuiConfigurationCard(model: GuiConfigurationViewModel) {
   const draft = model.draft;
   const validationIssue = draft ? guiBootstrapConfigurationIssue(draft) : undefined;
   const textField: TextField = (field, label, current, update, placeholder = '') => html`
-    <label><span>${label}</span><input type="text" maxlength="4096" ?data-bind-address=${field === 'backend.bindAddress'}
+    <label><span>${label}</span><input type="text" maxlength="4096" data-field=${field}
       aria-invalid=${validationIssue?.field === field ? 'true' : 'false'}
       aria-describedby=${validationIssue?.field === field ? 'gui-configuration-error' : nothing}
       .value=${current} placeholder=${placeholder}
@@ -446,7 +447,7 @@ export function renderGuiConfigurationCard(model: GuiConfigurationViewModel) {
       ${fieldHint(validationIssue, field)}
     </label>`;
   const secondsField: SecondsField = (field, label, current, update) => html`
-    <label><span>${label}</span><input type="number" min="1" max="31536000"
+    <label><span>${label}</span><input type="number" min="1" max="31536000" data-field=${field}
       aria-invalid=${validationIssue?.field === field ? 'true' : 'false'}
       aria-describedby=${validationIssue?.field === field ? 'gui-configuration-error' : nothing}
       .value=${Number.isNaN(current) ? '' : String(current)} @input=${(event: Event) => {

@@ -10462,6 +10462,8 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
   await review.locator('summary').click();
   await expect(review.locator('code')).toHaveText(['18082', '18083']);
   await expect(review).not.toContainText('/run/credentials');
+  await review.getByRole('button', {name: 'Backend port', exact: true}).press('Enter');
+  await expect(gui.getByLabel('Backend port')).toBeFocused();
   await gui.getByLabel('Backend port').fill('18082');
   expect(await unloadPrevented(page)).toBe(false);
   await expect(resume).toHaveCount(0);
@@ -10491,6 +10493,11 @@ test('edits gui.cfg through the core archive API without exposing boot credentia
   await gui.getByLabel('Frontend asset root').fill('/srv/smithproxy-gui/assets');
   await gui.getByLabel('Require a trusted frontend gateway for browser access').uncheck();
   await expect(gui.getByText('Direct standalone browser authentication requires')).toBeVisible();
+  await review.locator('summary').click();
+  await review.getByRole('button', {name: 'Gateway credential file', exact: true}).click();
+  const gatewayToggle = gui.getByLabel('Require a trusted frontend gateway for browser access');
+  await expect(gatewayToggle).toBeFocused();
+  await expect(gatewayToggle).not.toBeChecked();
   await gui.getByLabel('Bind address').fill('0.0.0.0');
   const gateway = gui.getByLabel('Require a trusted frontend gateway for browser access');
   await expect(gateway).toHaveAttribute('aria-invalid', 'true');
