@@ -133,7 +133,7 @@ export const systemNavigation: ReadonlyArray<{kind: SystemView; label: string; i
 
 export const systemViewPresentation: Readonly<Record<SystemView, {
   title: string;
-  description: string;
+  description?: string;
 }>> = {
   settings: {
     title: 'System settings',
@@ -141,7 +141,6 @@ export const systemViewPresentation: Readonly<Record<SystemView, {
   },
   captures: {
     title: 'Traffic captures',
-    description: 'Review and control local and remote traffic capture',
   },
   configuration: {
     title: 'Startup configuration & backups',

@@ -12843,7 +12843,7 @@ export class SmithproxyApp extends LitElement {
       <div class="content dashboard" tabindex="0">
         <div class="section-head">
           <div><h2>${systemPresentation.title}</h2>
-            <p>${systemPresentation.description}</p></div>
+            ${systemPresentation.description ? html`<p>${systemPresentation.description}</p>` : nothing}</div>
         </div>
         ${pendingConfiguration ? html`<div class="scope-note" role="status">
           Pending draft values are shown in these cards. Running configuration remains unchanged until you commit the draft.

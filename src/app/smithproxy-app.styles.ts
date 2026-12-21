@@ -658,6 +658,7 @@ export const smithproxyAppStyles = css`
     margin-top: 16px;
   }
   .summary-groups h4 { margin: 0; padding-top: 12px; border-top: 1px solid var(--app-border); }
+  .capture-settings h4 { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
   .system-grid .summary-groups dl { margin-top: 12px; }
   .system-grid .capture-settings dl { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .system-grid .job-card { grid-column: 1 / -1; }

@@ -11385,9 +11385,10 @@ test('exposes network, object, and system vertical slices', async ({page}) => {
   await expect(page.getByRole('heading', {name: 'Traffic admission'})).toBeVisible();
   await expect(page.getByText('Fail closed')).toHaveCount(2);
   await page.getByRole('button', {name: 'Captures', exact: true}).click();
-  await expect(page.getByText('Review and control local and remote traffic capture')).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'Traffic captures'})).toBeVisible();
   const capturePosture = page.getByRole('article').filter({has: page.getByRole('heading', {name: 'Capture settings'})});
-  await expect(capturePosture).toBeVisible();
+  await expect(capturePosture.getByRole('heading', {name: 'Local capture Disabled'})).toBeVisible();
+  await expect(capturePosture.getByRole('heading', {name: 'Remote capture Disabled'})).toBeVisible();
   await expect(capturePosture.getByText('pcap_single / 1024 MiB')).toBeVisible();
   await page.getByRole('button', {name: 'Administrators', exact: true}).click();
   await expect(page.getByText('Manage identities and authenticated access to Smithproxy')).toBeVisible();
