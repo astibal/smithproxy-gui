@@ -9139,6 +9139,54 @@ test('reloads the running revision after a concurrent startup save conflict', as
   expect(saveRequests).toBe(1);
 });
 
+test('loads startup tools once and ignores late arrivals on another system page', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  let downloads = 0;
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/assets/startup-configuration-*.js', async route => {
+    downloads++;
+    await pending;
+    await route.continue();
+  });
+  const button = (name: string) => page.getByRole('button', {name, exact: true});
+  await page.goto('/');
+  await expect(page.getByText('Config: Ready')).toBeVisible();
+  expect(downloads).toBe(0);
+  await button('System').click();
+  try {
+    await expect(page.getByText('Loading startup tools…')).toBeVisible();
+    await expect(page.getByRole('heading', {name: 'Running configuration'})).toBeVisible();
+    await button('Operations').click();
+  } finally {
+    release();
+  }
+  await expect(page.getByRole('heading', {level: 2, name: 'Operations'})).toBeVisible();
+  await expect(page.locator('#backup-picker')).toHaveCount(0);
+  await button('Startup & backups').click();
+  await expect(page.getByRole('heading', {name: 'Configuration backups'})).toBeVisible();
+  await button('Operations').click();
+  await expect(page.locator('#backup-picker')).toHaveCount(0);
+  await button('Startup & backups').click();
+  await expect(page.getByRole('heading', {name: 'Configuration backups'})).toBeVisible();
+  expect(downloads).toBe(1);
+});
+
+test('keeps unsaved state and coverage available when startup tools fail', async ({page}) => {
+  await mockSystemApi(page, {
+    smithproxy: 'ready', unsavedConfig: true, unmappedConfigSections: ['future_access_policy'],
+  }, true);
+  await page.route('**/assets/startup-configuration-*.js', route => route.abort());
+  await page.goto('/');
+  await page.getByRole('button', {name: /Configuration coverage:/}).click();
+  await expect(page.getByText('Could not load startup tools.', {exact: false})).toBeVisible();
+  await expect(page.getByText('Unsaved changes will be lost on restart.', {exact: false})).toBeVisible();
+  await expect(page.getByRole('article', {name: 'Some configuration is not supported'})).toBeFocused();
+  await page.getByRole('button', {name: 'GUI service', exact: true}).click();
+  await expect(page.getByRole('heading', {name: 'Startup settings'})).toBeVisible();
+  await expect(page.getByText('Could not load startup tools.', {exact: false})).toHaveCount(0);
+});
+
 test('loads management editors once and only on their own pages', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
   let downloads = 0;

@@ -151,7 +151,8 @@ import {guiStartupChanges} from './app/gui-startup-changes';
 import type {EditableGuiConfiguration} from './views/gui-configuration-view';
 import {renderTrafficHistory, SamplePosition} from './views/traffic-history';
 import {initialArchiveList, renderCoverageList} from './views/archive-list';
-import {renderBackup, renderManagedResources, renderRunningConfiguration, type ArchiveOperation} from './views/startup-configuration';
+import {renderRunningConfiguration} from './views/running-configuration';
+import type {ArchiveOperation} from './views/startup-configuration';
 import {renderInterfaceInventory} from './views/interface-inventory';
 import {defaultNeighborFilters, renderNeighbors} from './views/neighbors';
 import type {SessionSort, SessionStateFilter} from './views/session-view';
@@ -163,6 +164,7 @@ import {
   renderDebugLoggingView,
 } from './views/system-diagnostics-view';
 
+type StartupView = typeof import('./views/startup-configuration');
 type SessionView = typeof import('./views/session-view');
 type LogViews = typeof import('./views/logs-view');
 type ManagementViews = typeof import('./views/management-views');
@@ -598,6 +600,7 @@ export class SmithproxyApp extends LitElement {
   @state() private archiveResourceNotice: string | undefined;
   @state() private archiveResourceExecutable = false;
   @state() private archiveResourceDeleteArmed: {path: string; revision: string; archiveHash: string} | undefined;
+  @state() private startupView: StartupView | 'idle' | 'loading' | 'failed' = 'idle';
   @state() private sessionView: SessionView | 'idle' | 'loading' | 'failed' = 'idle';
   @state() private logViews: LogViews | 'idle' | 'loading' | 'failed' = 'idle';
   @state() private managementViews: ManagementViews | 'idle' | 'loading' | 'failed' = 'idle';
@@ -1941,6 +1944,15 @@ export class SmithproxyApp extends LitElement {
       if (accessEpoch === this.administratorAccessEpoch) this.administratorInventoryBusy = false;
     }
     if (reload) await this.loadAdministratorInventory();
+  }
+
+  private async loadStartupView(): Promise<void> {
+    this.startupView = 'loading';
+    try {
+      this.startupView = await import('./views/startup-configuration');
+    } catch {
+      this.startupView = 'failed';
+    }
   }
 
   private async loadSessionView(): Promise<void> {
@@ -4861,6 +4873,10 @@ export class SmithproxyApp extends LitElement {
       void this.loadArchiveInventory();
     }
 
+    // GUI service needs the archive revision but never mounts the archive editors.
+    if (this.activeSection === 'System' && this.systemView === 'configuration' && this.startupView === 'idle') {
+      void this.loadStartupView();
+    }
     // Both the sidebar and the restart indicator can open this page.
     if (this.showManagementView && this.managementViews === 'idle') {
       void this.loadManagementViews();
@@ -12461,6 +12477,78 @@ export class SmithproxyApp extends LitElement {
     });
   }
 
+  private renderStartupTools() {
+    // Browsers cannot restore a file input. Keep active picks mounted across
+    // System tabs, but let leaving System discard the resource selection.
+    const keepPicker = this.archiveResourceFile || this.archiveResourceExecutable || this.archiveFileName;
+    if (this.systemView !== 'configuration' && !keepPicker) return nothing;
+    if (this.startupView === 'failed') {
+      return html`<p role="alert">Could not load startup tools. Save any pending work, then reload the page.</p>`;
+    }
+    if (typeof this.startupView === 'string') return html`<p role="status">Loading startup tools…</p>`;
+    const {renderBackup, renderManagedResources} = this.startupView;
+    const startup = {
+      operation: this.archiveOperation,
+      busy: this.archiveBusy,
+      saveAvailable: this.configSaveAvailable,
+      hasRevision: Boolean(this.snapshot?.revision),
+      inventory: this.archiveInventory,
+      formatBytes: (size: number) => this.formatBytes(size),
+    };
+    return html`
+      ${renderBackup({
+        ...startup,
+        currentUrl: this.systemClient?.archiveDownloadUrl('current'),
+        previousUrl: this.systemClient?.archiveDownloadUrl('previous'),
+        fileName: this.archiveFileName,
+        validation: this.archiveValidation,
+        restored: this.archiveRestore,
+        error: this.archiveSelectionError,
+        canRead: this.configReadAvailable,
+        consent: this.restoreConsentCurrent,
+        list: this.backupList,
+        updateList: state => { this.backupList = state; },
+        select: event => { void this.selectArchive(event); },
+        acknowledge: checked => this.acknowledgeRestore(checked),
+        restore: () => { void this.restoreSelectedArchive(); },
+        clear: () => {
+          this.resetArchiveSelection();
+          this.renderRoot.querySelector<HTMLInputElement>('#backup-picker')?.focus();
+        },
+      })}
+      ${renderManagedResources({
+        ...startup,
+        list: this.resourceList,
+        updateList: state => {
+          this.archiveResourceDeleteArmed = undefined;
+          this.resourceList = state;
+        },
+        removingPath: this.archiveResourceDeleteArmed?.path,
+        path: this.archiveResourcePath,
+        hasFile: Boolean(this.archiveResourceFile),
+        executable: this.archiveResourceExecutable,
+        error: this.archiveError,
+        notice: this.archiveResourceNotice,
+        downloadUrl: path => this.systemClient?.archiveResourceUrl(path) ?? '#',
+        refresh: () => { void this.loadArchiveInventory(); },
+        usePath: path => this.useResourcePath(path),
+        review: path => this.reviewResourceRemoval(path),
+        cancel: path => this.cancelResourceRemoval(path),
+        remove: path => { void this.deleteArchiveResource(path); },
+        setPath: path => {
+          this.archiveResourceNotice = undefined;
+          this.archiveResourcePath = path;
+        },
+        setFile: file => {
+          this.archiveResourceNotice = undefined;
+          this.archiveResourceFile = file;
+        },
+        setExecutable: enabled => { this.archiveResourceExecutable = enabled; },
+        write: () => { void this.writeArchiveResource(); },
+      })}
+    `;
+  }
+
   private renderSystem() {
     if (this.systemView === 'control-plane') return this.renderSystemControlPlane();
     const settings = this.snapshot?.settings;
@@ -12484,14 +12572,6 @@ export class SmithproxyApp extends LitElement {
     const capabilityTone = this.capabilityBootstrapState === 'ready' ? 'success' :
       this.capabilityBootstrapState === 'unavailable' ? 'danger' : 'warning';
     const enabledCapabilityCount = this.enabledCapabilityCount();
-    const startup = {
-      operation: this.archiveOperation,
-      busy: this.archiveBusy,
-      saveAvailable: this.configSaveAvailable,
-      hasRevision: Boolean(this.snapshot?.revision),
-      inventory: this.archiveInventory,
-      formatBytes: (size: number) => this.formatBytes(size),
-    };
     // A system page reports only drafts belonging to the task shown on that page.
     // Trust and signature drafts live exclusively in their dedicated object views.
     const pendingGroups = pendingSettingsGroups(this.workspaceDraft?.changes ?? []);
@@ -12510,7 +12590,9 @@ export class SmithproxyApp extends LitElement {
           Pending draft values are shown in these cards. Running configuration remains unchanged until you commit the draft.
         </div>` : nothing}
         <div class="system-grid" data-view=${this.systemView}>
-          ${renderRunningConfiguration(this.snapshot, this.configSaveAvailable, this.configSaveError)}
+          ${this.systemView === 'configuration'
+            ? renderRunningConfiguration(this.snapshot, this.configSaveAvailable, this.configSaveError)
+            : nothing}
           ${(this.snapshot?.unmappedSections.length || this.snapshot?.unmappedPaths.length) ? html`
             <article class="domain-card" id="configuration-coverage" tabindex="-1" data-system-section="configuration" aria-labelledby="coverage-title">
               <header role="alert">
@@ -12528,56 +12610,7 @@ export class SmithproxyApp extends LitElement {
               })}
             </article>
           ` : nothing}
-          ${renderBackup({
-            ...startup,
-            currentUrl: this.systemClient?.archiveDownloadUrl('current'),
-            previousUrl: this.systemClient?.archiveDownloadUrl('previous'),
-            fileName: this.archiveFileName,
-            validation: this.archiveValidation,
-            restored: this.archiveRestore,
-            error: this.archiveSelectionError,
-            canRead: this.configReadAvailable,
-            consent: this.restoreConsentCurrent,
-            list: this.backupList,
-            updateList: state => { this.backupList = state; },
-            select: event => { void this.selectArchive(event); },
-            acknowledge: checked => this.acknowledgeRestore(checked),
-            restore: () => { void this.restoreSelectedArchive(); },
-            clear: () => {
-              this.resetArchiveSelection();
-              this.renderRoot.querySelector<HTMLInputElement>('#backup-picker')?.focus();
-            },
-          })}
-          ${renderManagedResources({
-            ...startup,
-            list: this.resourceList,
-            updateList: state => {
-              this.archiveResourceDeleteArmed = undefined;
-              this.resourceList = state;
-            },
-            removingPath: this.archiveResourceDeleteArmed?.path,
-            path: this.archiveResourcePath,
-            hasFile: Boolean(this.archiveResourceFile),
-            executable: this.archiveResourceExecutable,
-            error: this.archiveError,
-            notice: this.archiveResourceNotice,
-            downloadUrl: path => this.systemClient?.archiveResourceUrl(path) ?? '#',
-            refresh: () => { void this.loadArchiveInventory(); },
-            usePath: path => this.useResourcePath(path),
-            review: path => this.reviewResourceRemoval(path),
-            cancel: path => this.cancelResourceRemoval(path),
-            remove: path => { void this.deleteArchiveResource(path); },
-            setPath: path => {
-              this.archiveResourceNotice = undefined;
-              this.archiveResourcePath = path;
-            },
-            setFile: file => {
-              this.archiveResourceNotice = undefined;
-              this.archiveResourceFile = file;
-            },
-            setExecutable: enabled => { this.archiveResourceExecutable = enabled; },
-            write: () => { void this.writeArchiveResource(); },
-          })}
+          ${this.renderStartupTools()}
           ${this.renderManagementView()}
           <details class="domain-card management-diagnostics" data-system-section="operations">
             <summary>
