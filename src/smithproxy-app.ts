@@ -908,6 +908,7 @@ export class SmithproxyApp extends LitElement {
     }
     this.systemProbeInFlight = true;
     if (Date.now() >= this.nextCapabilityRefreshAt) await this.loadCapabilities();
+    const eventsBeforeProbe = this.operationalEvents;
     const accessEpoch = this.monitoringAccessEpoch;
     const accessIsCurrent = (): boolean =>
       accessEpoch === this.monitoringAccessEpoch && this.managementApiAvailable;
@@ -1059,6 +1060,13 @@ export class SmithproxyApp extends LitElement {
         state: 'unavailable',
         detail: 'Interface monitoring is unavailable while the management service is offline.',
       };
+      // A stream update may have arrived while the status request was pending.
+      if (this.eventsAvailable && this.operationalEvents === eventsBeforeProbe) {
+        this.eventsError = 'Event history could not be refreshed while management was offline.';
+      }
+      if (this.alertsAvailable) {
+        this.alertsError = 'Operational alerts are unavailable while the management service is offline.';
+      }
       this.auditError = 'Management audit is unavailable while the management service is offline.';
       this.jobsError = 'Background operations are unavailable while the management service is offline.';
     } finally {
@@ -16325,7 +16333,8 @@ export class SmithproxyApp extends LitElement {
     const activeAlertCount = this.alertsError ? 0 : this.operationalAlerts.alerts.length;
     const hasCriticalAlert = this.operationalAlerts.alerts.some(alert => alert.severity === 'critical');
     const alertTone = this.alertsError || hasCriticalAlert ? 'danger' : activeAlertCount > 0 ? 'warning' : 'success';
-    const streamTone = this.eventStreamError || this.eventStreamState === 'invalid' ? 'danger' :
+    const historyUnavailable = this.eventsAvailable && Boolean(this.eventsError);
+    const streamTone = historyUnavailable || this.eventStreamError || this.eventStreamState === 'invalid' ? 'danger' :
       this.eventStreamState === 'live' ? 'success' : 'warning';
     const {activeJobCount, failedJobCount} = operationCounts(this.backendJobs);
     const jobsUnavailable = this.jobsError !== undefined || !this.jobsAvailable;
@@ -16517,9 +16526,9 @@ export class SmithproxyApp extends LitElement {
           eventVisible: this.eventStreamError !== undefined || this.eventsError !== undefined ||
             this.eventStreamState !== 'live',
           eventTone: streamTone,
-          eventTitle: this.eventStreamError ?? this.eventsError ??
+          eventTitle: this.eventsError ?? this.eventStreamError ??
             'Open operational event transport health',
-          eventLabel: displayState(this.eventStreamState),
+          eventLabel: historyUnavailable ? 'History unavailable' : displayState(this.eventStreamState),
           operationVisible: jobsUnavailable || attentionJobCount > 0,
           operationTone: jobTone,
           operationTitle: this.jobsError ?? 'Open background operations',

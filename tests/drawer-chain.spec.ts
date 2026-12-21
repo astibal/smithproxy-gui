@@ -6778,6 +6778,36 @@ test('shows live Smithproxy status transitions', async ({page}) => {
   await expect(health).toHaveCount(0);
 });
 
+test('retires stale monitoring and log counts when the status probe fails', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready', jobFailure: true}, true);
+  let offline = false;
+  await page.route('**/api/v1/status', route => offline ? route.fulfill({status: 503}) : route.fallback());
+  await page.route('**/api/v1/events', route => route.fulfill({status: 204}));
+  await page.goto('/');
+  const status = page.getByRole('contentinfo', {name: 'System status'});
+  const badges = page.locator('.monitoring-nav-item .nav-badge, .logs-nav-item .nav-badge');
+  const refresh = () => page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(badges).toHaveText(['1', '1']);
+
+  offline = true;
+  await refresh();
+  await expect(status).toContainText('Management: Offline');
+  await expect(status).toContainText('Alerts: Unavailable');
+  await expect(status).toContainText('Events: History unavailable');
+  await expect(badges).toHaveCount(0);
+  await page.getByRole('button', {name: 'Logs', exact: true}).click();
+  const logs = page.locator('.logs-content');
+  await expect(logs.locator('.metrics-message time')).toBeVisible();
+  await expect(logs.getByRole('list')).toContainText('Configuration refresh did not converge');
+
+  offline = false;
+  await refresh();
+  await expect(status).toContainText('Management: Online');
+  await expect(status).toContainText('Alerts: 1 active');
+  await expect(badges).toHaveText(['1', '1']);
+  await expect(logs.locator('.metrics-message time')).toHaveCount(0);
+});
+
 test('retires the monitoring badge until active alerts recover', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready', jobFailure: true}, true);
   let unavailable = false;
