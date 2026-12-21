@@ -23,6 +23,7 @@ export interface ApplicationHeaderViewModel {
   savingDraft: boolean;
   searchQuery: string;
   signedIn: boolean;
+  administrator: string | null | undefined;
   reviewDraft(): void;
   saveRunningConfiguration(): void;
   openGuiService(): void;
@@ -144,8 +145,12 @@ export function renderApplicationHeader(model: ApplicationHeaderViewModel): Temp
           model.updateSearch(input.value);
         }}>
       ${model.signedIn ? html`
-        <button class="secondary" type="button" title="End administrator session"
-          @click=${() => model.signOut()}>Sign out</button>
+        <button class="secondary" type="button" aria-label="Sign out"
+          title=${model.administrator ? `Signed in as ${model.administrator}` : 'End administrator session'}
+          @click=${() => model.signOut()}>
+          ${model.administrator ? html`<small dir="auto">${model.administrator}</small>` : nothing}
+          Sign out
+        </button>
       ` : nothing}
     </div>
   </header>`;

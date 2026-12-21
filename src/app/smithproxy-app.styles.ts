@@ -83,6 +83,19 @@ export const smithproxyAppStyles = css`
   .topbar { display: flex; gap: 16px; align-items: center; padding: 0 20px; border-bottom: 1px solid var(--app-border); background: color-mix(in srgb, var(--app-surface) 88%, transparent); }
   .header-tools { display: contents; }
   .header-tools button { white-space: nowrap; }
+  .header-tools button.secondary:has(small) { flex: none; padding-block: 2px; }
+  .header-tools small {
+    display: block;
+    max-width: 10ch;
+    margin: auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 12px;
+    color: var(--app-muted);
+  }
+  @media (min-width: 1200px) {
+    .header-tools small { max-width: 28ch; }
+  }
   .topbar h1 { margin: 0; font-size: 18px; }
   .topbar p { flex: 1; margin: 0; color: var(--app-muted); }
   .config-workflow { display: flex; flex: 0 0 auto; gap: 7px; align-items: center; }

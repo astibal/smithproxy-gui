@@ -16538,6 +16538,7 @@ export class SmithproxyApp extends LitElement {
             refreshInFlight: this.configRefreshInFlight,
             savingDraft: this.draftSaving,
             searchQuery: this.searchQuery,
+            administrator: this.gatewaySession?.administrator,
             signedIn: this.gatewaySession?.mode === 'standalone' &&
               this.gatewaySession.authenticated,
             reviewDraft: () => {

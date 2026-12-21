@@ -12946,14 +12946,17 @@ test('keeps standalone sign out alongside draft and startup actions', async ({pa
   await page.setViewportSize({width: 390, height: 844});
   await mockSystemApi(page, {
     smithproxy: 'ready', gatewayMode: 'standalone', gatewayAuthenticated: true,
-    gatewayAdministrator: 'admin', unsavedConfig: true, configSaveReady: true,
+    gatewayAdministrator: 'operations-administrator-west', unsavedConfig: true, configSaveReady: true,
     initialDraftChanges: [{path: 'policy.[0].action', value: 'reject'}],
   }, true);
   await page.goto('/');
   const topbar = page.locator('.topbar');
-  await expect(topbar.getByRole('button', {name: 'Sign out'})).toBeVisible();
+  const signOut = topbar.getByRole('button', {name: 'Sign out', exact: true});
+  await expect(signOut).toHaveAccessibleDescription('Signed in as operations-administrator-west');
+  await expect(signOut.locator('small')).toHaveText('operations-administrator-west');
   for (const width of [390, 360, 621, 768, 1024, 1152, 1280]) {
     await page.setViewportSize({width, height: 844});
+    await expect(signOut).toBeInViewport({ratio: 1});
     const overflow = await topbar.evaluate(bar => ({
       x: bar.scrollWidth - bar.clientWidth, y: bar.scrollHeight - bar.clientHeight,
     }));
