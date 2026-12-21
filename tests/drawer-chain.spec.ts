@@ -11019,6 +11019,8 @@ test('finds administrators without changing account protections or keeping confi
   await button('Administrators').click();
   const accounts = page.getByRole('list', {name: 'Configured administrators'});
   await expect(accounts.getByRole('listitem')).toHaveCount(8);
+  const totals = page.getByText('7 enabled · 1 disabled', {exact: true});
+  await expect(totals).toBeVisible();
   await expect(button('Clear filters')).toHaveCount(0);
   await expect(accounts.getByRole('listitem').first()).toBeInViewport({ratio: 1});
   await expect(button('Add administrator')).toBeInViewport();
@@ -11057,6 +11059,7 @@ test('finds administrators without changing account protections or keeping confi
   await status.selectOption('disabled');
   await page.getByRole('button', {name: 'Clear filters'}).press('Enter');
   await expect(button('Clear filters')).toHaveCount(0);
+  await expect(totals).toBeVisible();
   await expect(search).toBeFocused();
   await expect(status).toHaveValue('all');
   await expect(accounts.getByRole('listitem')).toHaveCount(8);
@@ -11084,6 +11087,7 @@ test('protects the final enabled administrator in gateway mode', async ({page}) 
   const card = page.getByRole('article').filter({
     has: page.getByRole('heading', {name: 'Configured accounts'}),
   });
+  await expect(card).toContainText('1 enabled');
   await expect(card).toContainText('final enabled identity · protected from lockout');
   await expect(card.getByRole('button', {name: 'Disable security-admin'})).toBeDisabled();
   await expect(card.getByRole('button', {name: 'Disable security-admin'})).toHaveAttribute(

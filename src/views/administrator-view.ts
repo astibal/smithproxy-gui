@@ -57,6 +57,16 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
   });
   // Only the rendered rows are filtered. Lockout and duplicate checks use the entire inventory.
   const enabledCount = accounts.filter(item => item.enabled).length;
+  const disabledCount = accounts.length - enabledCount;
+  const accountWarning = !model.busy && (!inventory || (accounts.length > 0 && !enabledCount));
+  const accountSummary = () => {
+    if (model.busy) return 'Loading';
+    if (!inventory) return 'Unavailable';
+    if (hasFilters && !editor && !keysEditor) return `${visible.length} of ${accounts.length} accounts`;
+    if (!accounts.length) return nothing;
+    if (!disabledCount) return `${enabledCount} enabled`;
+    return `${enabledCount} enabled · ${disabledCount} disabled`;
+  };
   const signedInName = model.authenticated ? model.currentAdministrator : undefined;
   const showSessionIdentity = inventory && signedInName &&
     !accounts.some(item => item.name === signedInName);
@@ -80,13 +90,7 @@ export function renderAdministratorView(model: AdministratorViewModel): Template
   return html`<article class="domain-card job-card" data-system-section="administrators">
     <header>
       <h3>Configured accounts</h3>
-      ${(query || byStatus) && inventory && !editor && !keysEditor && !model.busy ? html`
-        <span class="list-filter-summary" role="status">${visible.length} of ${accounts.length} accounts</span>
-      ` : html`
-        <span class="runtime-state ${inventory && enabledCount > 0 ? 'success' : 'warning'}">
-          ● ${model.busy ? 'Loading' : inventory ? `${enabledCount} enabled` : 'Unavailable'}
-        </span>
-      `}
+      <span class=${accountWarning ? 'runtime-state warning' : 'list-filter-summary'} role="status">${accountSummary()}</span>
     </header>
     ${showSessionIdentity ? html`
       <p>Signed in as <code>${signedInName}</code>. This identity is not in the configured account list.</p>
