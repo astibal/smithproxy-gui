@@ -13109,6 +13109,30 @@ test('pages audit history newest first and searches beyond the visible page', as
   await page.getByRole('button', {name: 'Clear filters'}).click();
   await expect(pages).toContainText('1–25 of 52');
   expect(await pages.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+
+  // A new audit record must not displace the last row while it is being read.
+  await older.click();
+  await rows.last().locator('summary').click();
+  await expect(rows.last().getByText('abc-3')).toBeVisible();
+  entries.push({...entries[51], id: 'audit-53', request_id: 'abc-53',
+    occurred_at_unix_ms: Date.now(), targets: ['policy.[52].action']});
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(pages).toContainText('27–51 of 53');
+  await expect(rows.last().getByText('abc-3')).toBeVisible();
+  await older.click();
+  await expect(pages).toContainText('52–53 of 53');
+  await expect(rows.first()).toContainText('policy.[1].action');
+  await newer.click();
+  await expect(pages).toContainText('27–51 of 53');
+  await newer.click();
+  await expect(pages).toContainText('2–26 of 53');
+  await newer.click();
+  await expect(rows.first()).toContainText('policy.[52].action');
+  await older.click();
+  entries.splice(0, 30);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(pages).toHaveCount(0);
+  await expect(rows.first()).toContainText('policy.[52].action');
 });
 
 test('keeps the oldest operational event reachable on short screens', async ({page}) => {

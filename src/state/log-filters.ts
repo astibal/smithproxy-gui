@@ -13,7 +13,7 @@ export function needsAttention(event: OperationalEvent): boolean {
 }
 
 export interface AuditFilters {
-  page?: number;
+  firstRecordId?: string | undefined;
   exactRequest?: boolean;
   outcome: 'all' | AuditEntry['outcome'];
   query: string;

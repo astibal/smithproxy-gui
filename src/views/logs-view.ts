@@ -187,20 +187,23 @@ export function renderAudit(
 
   // Filter the entire recent history first, including targets outside the current page.
   const pageSize = 25;
-  const lastPage = Math.max(0, Math.ceil(auditEntries.length / pageSize) - 1);
-  const page = Math.min(filters.page ?? 0, lastPage);
-  const start = page * pageSize;
+  // The newest page follows incoming records. Older pages keep their first
+  // record until it leaves the retained history, then return to the newest.
+  const anchor = filters.firstRecordId;
+  const start = anchor ? Math.max(0, auditEntries.findIndex(entry => entry.id === anchor)) : 0;
+  const older = start + pageSize;
+  const newer = Math.max(0, start - pageSize);
   const rows = auditEntries.slice(start, start + pageSize);
   const showPage = (event: MouseEvent, next: number) => {
     const button = event.currentTarget as HTMLButtonElement;
     button.closest('.logs-content')?.scrollTo({top: 0});
     // At either end the pressed button becomes disabled. Keep keyboard
     // navigation in the pager without reversing direction on another Enter.
-    const atBoundary = next === 0 || next === lastPage;
+    const atBoundary = next === 0 || next + pageSize >= auditEntries.length;
     if (atBoundary && event.detail === 0) {
       button.parentElement?.querySelector<HTMLElement>('[role="status"]')?.focus({preventScroll: true});
     }
-    update({...filters, page: next});
+    update({...filters, firstRecordId: next === 0 ? undefined : auditEntries[next]?.id});
   };
   return html`
     <div class="section-head">
@@ -220,7 +223,7 @@ export function renderAudit(
       <label class="list-filter">Outcome
         <select .value=${filters.outcome} @change=${(event: Event) => {
           const outcome = (event.currentTarget as HTMLSelectElement).value as AuditFilters['outcome'];
-          update({...filters, outcome, page: 0});
+          update({...filters, outcome, firstRecordId: undefined});
         }}>
           <option value="all">All outcomes</option>
           <option value="succeeded">Succeeded</option>
@@ -231,13 +234,13 @@ export function renderAudit(
       ${filters.query || filters.outcome !== 'all'
         ? renderClearFilters(() => update({outcome: 'all', query: ''})) : nothing}
     </div>
-    ${lastPage > 0 ? html`
+    ${auditEntries.length > pageSize || start > 0 ? html`
       <div class="event-filters audit-pages" role="group" aria-label="Audit pages">
-        <button class="secondary" type="button" ?disabled=${page === 0}
-          @click=${(event: MouseEvent) => showPage(event, page - 1)}>Newer</button>
+        <button class="secondary" type="button" ?disabled=${start === 0}
+          @click=${(event: MouseEvent) => showPage(event, newer)}>Newer</button>
         <span class="list-filter-summary" role="status" tabindex="-1">${start + 1}–${start + rows.length} of ${auditEntries.length}</span>
-        <button class="secondary" type="button" ?disabled=${page === lastPage}
-          @click=${(event: MouseEvent) => showPage(event, page + 1)}>Older</button>
+        <button class="secondary" type="button" ?disabled=${older >= auditEntries.length}
+          @click=${(event: MouseEvent) => showPage(event, older)}>Older</button>
       </div>` : nothing}
     ${error ? html`<div class="metrics-message" role="status">${error} Showing the last available records.</div>` : nothing}
     ${auditEntries.length === 0 ? html`
