@@ -1,3 +1,4 @@
+import {profileModeLabel, profileModes, type ProfileMode} from './config/profile-modes';
 import {
   channelAction, channelId, forwardingChannels, sessionChannels, sshChannels, type SshChannel,
 } from './config/ssh-channels';
@@ -9811,9 +9812,13 @@ export class SmithproxyApp extends LitElement {
 
     // Keep the field alongside the displayed value. Only search the existing
     // allowlist, including its aliases, never the serialized profile.
-    type Field = {label: string; value: string | number; key?: string};
+    type Field = {label: string; value: string | number; key?: string; raw?: number};
     const scalar = (field: string, fallback: string | number, label = field): Field =>
       ({label, value: value(field, fallback)});
+    const mode = (field: ProfileMode, fallback: number): Field => {
+      const current = value(field, fallback);
+      return {label: profileModes[field].label, value: profileModeLabel(field, current), key: field, raw: current};
+    };
     const toggle = (field: ProfileToggle, fallback: boolean): Field => {
       const {label, trueLabel, falseLabel} = profileToggles[field];
       return {key: field, label, value: value(field, fallback) ? trueLabel : falseLabel};
@@ -9846,9 +9851,9 @@ export class SmithproxyApp extends LitElement {
       toggle('allow_invalid_certs', item.tls.allowInvalidCertificates),
       toggle('allow_self_signed', item.tls.allowSelfSigned),
       toggle('ct_enable', item.tls.certificateTransparency),
-      scalar('ocsp_mode', item.tls.ocspMode, 'OCSP certificate checks'),
+      mode('ocsp_mode', item.tls.ocspMode),
       toggle('ocsp_stapling', item.tls.ocspStapling),
-      scalar('ocsp_stapling_mode', item.tls.ocspStaplingMode, 'OCSP stapling policy'),
+      mode('ocsp_stapling_mode', item.tls.ocspStaplingMode),
       toggle('alpn_block', item.tls.blockAlpn),
       toggle('sni_based_cert', item.tls.sniBasedCertificates),
       toggle('ip_based_cert', item.tls.ipBasedCertificates),
@@ -9860,7 +9865,7 @@ export class SmithproxyApp extends LitElement {
       toggle('failed_certcheck_replacement', item.tls.failedCertificateReplacement),
       toggle('failed_certcheck_override', item.tls.failedCertificateOverride),
       scalar('failed_certcheck_override_timeout', item.tls.failedCertificateOverrideTimeout, 'Override timeout'),
-      scalar('failed_certcheck_override_timeout_type', item.tls.failedCertificateOverrideTimeoutType, 'Override timeout behavior'),
+      mode('failed_certcheck_override_timeout_type', item.tls.failedCertificateOverrideTimeoutType),
       toggle('sslkeylog', item.tls.sslKeyLog),
       scalar('client_hello_timeout', item.tls.clientHelloTimeoutMs, 'Client hello timeout'),
       scalar('handshake_timeout', item.tls.handshakeTimeoutMs, 'Handshake timeout'),
@@ -9870,7 +9875,7 @@ export class SmithproxyApp extends LitElement {
       'inspection', 'pfs', 'certificate', 'ocsp', 'alpn', 'sni', 'alerts',
     );
     if (item.detection) values.push(
-      scalar('mode', item.detection.mode, 'Detection phase'),
+      mode('mode', item.detection.mode),
       toggle('engines_enabled', item.detection.enginesEnabled),
       toggle('kb_enabled', item.detection.knowledgeBaseEnabled),
       'detection phase', 'l7 engines', 'knowledge base',
@@ -9927,7 +9932,8 @@ export class SmithproxyApp extends LitElement {
       if (query.length < 3) return label.split(/[^a-z0-9]+/u).some(word => word.startsWith(query));
       return label.includes(query) || field.key?.includes(query);
     };
-    const match = fields.find(field => this.searchMatches([field.value], query)) ?? fields.find(matchesLabel);
+    const match = fields.find(field => this.searchMatches([field.value, field.raw ?? ''], query)) ??
+      fields.find(matchesLabel);
     if (match) return {detail: `${item.type} · ${match.label}: ${match.value}`, label: match.label};
 
     const alias = values.find(candidate => typeof candidate === 'string' && candidate.includes(query));
@@ -9963,9 +9969,8 @@ export class SmithproxyApp extends LitElement {
         enabled(scalar('use_pfs', item.tls.usePfs))} · alerts ${scalar('alerts', item.tls.alerts)}`;
     }
     if (item.detection) {
-      const modes = ['disabled', 'observe', 'enforce'] as const;
       const mode = scalar('mode', item.detection.mode);
-      return `${modes[mode]} · engines ${enabled(scalar('engines_enabled', item.detection.enginesEnabled))} · KB ${
+      return `${profileModeLabel('mode', mode)} · engines ${enabled(scalar('engines_enabled', item.detection.enginesEnabled))} · KB ${
         enabled(scalar('kb_enabled', item.detection.knowledgeBaseEnabled))}`;
     }
     if (item.content) {
@@ -10022,9 +10027,7 @@ export class SmithproxyApp extends LitElement {
         text('alerts', 'unusual')}`;
     }
     if (type === 'detection') {
-      const modeValue = operation.fields['mode'];
-      const mode = typeof modeValue === 'number' && modeValue >= 0 && modeValue <= 2
-        ? ['disabled', 'observe', 'enforce'][modeValue] : 'unknown';
+      const mode = profileModeLabel('mode', operation.fields['mode']);
       return `${mode} · engines ${enabled(flag('engines_enabled', true))} · KB ${enabled(flag('kb_enabled', true))}`;
     }
     if (type === 'content') {
@@ -13852,18 +13855,11 @@ export class SmithproxyApp extends LitElement {
           ${booleanSelect('tls-allow-self-signed', 'Allow self-signed certificates',
             booleanField('allow_self_signed', false))}
           ${booleanSelect('tls-ct', 'Certificate transparency', booleanField('ct_enable', true))}
-          <label for="profile-create-tls-ocsp-mode-${entry.id}">OCSP certificate checks</label>
-          <select id="profile-create-tls-ocsp-mode-${entry.id}"
-            .value=${String(field('ocsp_mode', 1))} ?disabled=${readOnly}>
-            <option value="0">Disabled</option><option value="1">Leaf certificate</option>
-            <option value="2">Full chain</option>
-          </select>
+              ${this.renderProfileMode(`profile-create-tls-ocsp-mode-${entry.id}`, 'ocsp_mode',
+                field('ocsp_mode', 1), readOnly)}
           ${booleanSelect('tls-ocsp-stapling', 'OCSP stapling', booleanField('ocsp_stapling', true))}
-          <label for="profile-create-tls-stapling-mode-${entry.id}">OCSP stapling policy</label>
-          <select id="profile-create-tls-stapling-mode-${entry.id}"
-            .value=${String(field('ocsp_stapling_mode', 1))} ?disabled=${readOnly}>
-            <option value="0">Loose</option><option value="1">Strict</option><option value="2">Required</option>
-          </select>
+              ${this.renderProfileMode(`profile-create-tls-stapling-mode-${entry.id}`, 'ocsp_stapling_mode',
+                field('ocsp_stapling_mode', 1), readOnly)}
             </div>
           </fieldset>
           <fieldset class="editor-group">
@@ -13898,11 +13894,8 @@ export class SmithproxyApp extends LitElement {
           <label for="profile-create-tls-override-timeout-${entry.id}">Override timeout</label>
           <input id="profile-create-tls-override-timeout-${entry.id}" type="number" min="1" max="2147483647"
             .value=${String(field('failed_certcheck_override_timeout', 600))} .readOnly=${readOnly} />
-          <label for="profile-create-tls-override-timeout-type-${entry.id}">Override timeout behavior</label>
-          <select id="profile-create-tls-override-timeout-type-${entry.id}"
-            .value=${String(field('failed_certcheck_override_timeout_type', 0))} ?disabled=${readOnly}>
-            <option value="0">Absolute expiry</option><option value="1">Idle expiry</option>
-          </select>
+              ${this.renderProfileMode(`profile-create-tls-override-timeout-type-${entry.id}`, 'failed_certcheck_override_timeout_type',
+                field('failed_certcheck_override_timeout_type', 0), readOnly)}
             </div>
           </fieldset>
           <fieldset class="editor-group">
@@ -13933,11 +13926,8 @@ export class SmithproxyApp extends LitElement {
             </div>
           </fieldset>
         ` : type === 'detection' ? html`
-          <label for="profile-create-mode-${entry.id}">Detection mode</label>
-          <select id="profile-create-mode-${entry.id}" .value=${String(field('mode', 0))} ?disabled=${readOnly}>
-            <option value="0">0 · disabled</option><option value="1">1 · observe</option>
-            <option value="2">2 · enforce</option>
-          </select>
+              ${this.renderProfileMode(`profile-create-mode-${entry.id}`, 'mode',
+                field('mode', 0), readOnly)}
           ${booleanSelect('engines', 'Detection engines', booleanField('engines_enabled', true))}
           ${booleanSelect('knowledge-base', 'Knowledge base', booleanField('kb_enabled', true))}
         ` : type === 'dns' ? html`
@@ -14113,6 +14103,18 @@ export class SmithproxyApp extends LitElement {
       </div>
       ${this.renderNamedRenameNotice(`${base}.name`)}
       ${this.renderObjectUsage(protocol)}
+    `;
+  }
+
+  private renderProfileMode(id: string, field: ProfileMode, value: DraftScalar, disabled: boolean) {
+    const {label, options} = profileModes[field];
+    return html`
+      <label for=${id}>${label}</label>
+      <select id=${id} ?disabled=${disabled}>
+        ${options.map((name, index) => html`
+          <option value=${index} .selected=${value === index}>${name}</option>
+        `)}
+      </select>
     `;
   }
 
@@ -14369,19 +14371,11 @@ export class SmithproxyApp extends LitElement {
               ${booleanSelect('allow_invalid_certs', tls.allowInvalidCertificates)}
               ${booleanSelect('allow_self_signed', tls.allowSelfSigned)}
               ${booleanSelect('ct_enable', tls.certificateTransparency)}
-          <label for="tls-ocsp-mode-${entry.id}">OCSP certificate checks</label>
-          <select id="tls-ocsp-mode-${entry.id}" .value=${String(persistent('ocsp_mode', tls.ocspMode))}
-            ?disabled=${fieldReadOnly('ocsp_mode')}>
-            <option value="0">Disabled</option><option value="1">Leaf certificate</option>
-            <option value="2">Full chain</option>
-          </select>
+              ${this.renderProfileMode(`tls-ocsp-mode-${entry.id}`, 'ocsp_mode',
+                persistent('ocsp_mode', tls.ocspMode), fieldReadOnly('ocsp_mode'))}
               ${booleanSelect('ocsp_stapling', tls.ocspStapling)}
-          <label for="tls-ocsp-stapling-mode-${entry.id}">OCSP stapling policy</label>
-          <select id="tls-ocsp-stapling-mode-${entry.id}"
-            .value=${String(persistent('ocsp_stapling_mode', tls.ocspStaplingMode))}
-            ?disabled=${fieldReadOnly('ocsp_stapling_mode')}>
-            <option value="0">Loose</option><option value="1">Strict</option><option value="2">Required</option>
-          </select>
+              ${this.renderProfileMode(`tls-ocsp-stapling-mode-${entry.id}`, 'ocsp_stapling_mode',
+                persistent('ocsp_stapling_mode', tls.ocspStaplingMode), fieldReadOnly('ocsp_stapling_mode'))}
             </div>
           </fieldset>
           <fieldset class="editor-group">
@@ -14412,12 +14406,8 @@ export class SmithproxyApp extends LitElement {
           <input id="tls-failed-override-timeout-${entry.id}" type="number" min="1" max="2147483647"
             .value=${String(persistent('failed_certcheck_override_timeout', tls.failedCertificateOverrideTimeout))}
             .readOnly=${fieldReadOnly('failed_certcheck_override_timeout')} />
-          <label for="tls-failed-override-timeout-type-${entry.id}">Override timeout behavior</label>
-          <select id="tls-failed-override-timeout-type-${entry.id}"
-            .value=${String(persistent('failed_certcheck_override_timeout_type', tls.failedCertificateOverrideTimeoutType))}
-            ?disabled=${fieldReadOnly('failed_certcheck_override_timeout_type')}>
-            <option value="0">Absolute expiry</option><option value="1">Idle expiry</option>
-          </select>
+              ${this.renderProfileMode(`tls-failed-override-timeout-type-${entry.id}`, 'failed_certcheck_override_timeout_type',
+                persistent('failed_certcheck_override_timeout_type', tls.failedCertificateOverrideTimeoutType), fieldReadOnly('failed_certcheck_override_timeout_type'))}
             </div>
           </fieldset>
           <fieldset class="editor-group">
@@ -14457,11 +14447,8 @@ export class SmithproxyApp extends LitElement {
             <legend>Detection pipeline</legend>
             <p>Selects when traffic classification runs and which local detection sources participate.</p>
             <div class="form-grid">
-          <label for="detection-mode-${entry.id}">Detection phase</label>
-          <select id="detection-mode-${entry.id}" .value=${String(persistent('mode', detection.mode))}
-            ?disabled=${fieldReadOnly('mode')}>
-            <option value="0">Disabled</option><option value="1">Pre-read</option><option value="2">Post-read</option>
-          </select>
+              ${this.renderProfileMode(`detection-mode-${entry.id}`, 'mode',
+                persistent('mode', detection.mode), fieldReadOnly('mode'))}
               ${booleanSelect('engines_enabled', detection.enginesEnabled)}
               ${booleanSelect('kb_enabled', detection.knowledgeBaseEnabled)}
             </div>

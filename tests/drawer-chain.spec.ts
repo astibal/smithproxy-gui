@@ -3800,7 +3800,7 @@ test('creates complete typed routing detection and DNS profiles', async ({page})
   await editor.getByLabel('Name').fill('branch-detect');
   await editor.getByLabel('Profile type').selectOption('detection');
   await expect(editor.getByLabel('Name')).toHaveValue('branch-detect');
-  await editor.getByLabel('Detection mode').selectOption('2');
+  await editor.getByLabel('Detection phase').selectOption({label: 'Post-read'});
   await editor.getByLabel('Detection engines').selectOption('false');
   await editor.getByLabel('Knowledge base').selectOption('true');
   await editor.getByRole('button', {name: 'Save to draft'}).click();
@@ -4496,7 +4496,8 @@ test('duplicates a typed profile from persistent and pending values without augm
   await expect(createEditor.getByLabel('Profile type')).toHaveValue('detection');
   await expect(createEditor.getByLabel('Profile type')).toBeDisabled();
   await expect(createEditor.getByLabel('Name')).toHaveValue('detect-copy');
-  await expect(createEditor.getByLabel('Detection mode')).toHaveValue('2');
+  await expect(createEditor.getByLabel('Detection phase')).toHaveValue('2');
+  await expect(createEditor.getByLabel('Detection phase').locator('option:checked')).toHaveText('Post-read');
   await expect(createEditor.getByLabel('Detection engines')).toHaveValue('false');
   await expect(createEditor.getByLabel('Knowledge base')).toHaveValue('false');
   await expect(createEditor.locator('.scope-note')).toContainText(
@@ -11567,6 +11568,33 @@ test('finds capture controls and returns to their pending values without echoing
   const ttl = editor.getByLabel('Tunnel TTL');
   await expect(ttl).toHaveValue('42');
   await expect(ttl).toBeInViewport({ratio: 1});
+});
+
+test('finds profile phases and policies by their visible option names', async ({page}) => {
+  await mockSystemApi(page, {
+    smithproxy: 'ready',
+    initialDraftChanges: [
+      {path: 'tls_profiles.[0].ocsp_mode', value: 2},
+      {path: 'tls_profiles.[0].failed_certcheck_override_timeout_type', value: 1},
+    ],
+  }, true);
+  await page.goto('/');
+  await selectObjectCategory(page, 'Profiles and routing');
+  await expect(page.getByRole('button', {name: /^detect detection /i})).toContainText('Pre-read');
+  const search = page.getByRole('searchbox', {name: 'Search', exact: true});
+  for (const [label, choice] of [
+    ['Detection phase', 'Pre-read'],
+    ['OCSP certificate checks', 'Full chain'],
+    ['OCSP stapling policy', 'Strict'],
+    ['Override timeout behavior', 'Idle expiry'],
+  ] as const) {
+    await search.fill(choice);
+    const results = page.getByRole('group', {name: 'Search results'});
+    await results.getByRole('button').filter({hasText: `${label}: ${choice}`}).click();
+    const control = page.getByRole('dialog').getByLabel(label, {exact: true});
+    await expect(control.locator('option:checked')).toHaveText(choice);
+    await page.keyboard.press('Escape');
+  }
 });
 
 test('uses the editor wording for inverted profile switches in search', async ({page}) => {
