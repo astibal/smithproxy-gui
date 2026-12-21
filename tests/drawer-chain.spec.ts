@@ -6632,7 +6632,16 @@ test('keeps global search behind nested policy editors on browser Back', async (
   await policy.press('Enter');
   const reference = page.getByRole('button', {name: 'office', exact: true});
   await reference.press('Enter');
-  await expect(page.getByRole('dialog', {name: 'Edit office'})).toBeVisible();
+  const nested = page.getByRole('dialog', {name: 'Edit office'});
+  await expect(nested).toBeVisible();
+  for (const width of [620, 621, 900, 901, 1024, 1280]) {
+    await page.setViewportSize({width, height: 720});
+    await expect.poll(() => nested.evaluate(el => {
+      const bounds = el.getBoundingClientRect();
+      return bounds.left >= 0 && bounds.right <= innerWidth;
+    }), String(width)).toBe(true);
+    await expect(nested.getByRole('button', {name: 'Close office'})).toBeInViewport({ratio: 1});
+  }
   await page.goBack();
   await expect(reference).toBeFocused();
   await page.goBack();

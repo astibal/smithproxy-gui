@@ -875,21 +875,21 @@ export const smithproxyAppStyles = css`
   .drawer {
     position: absolute;
     z-index: 10;
-    inset: 0 0 0 20%;
+    /* Reduce the stack offset before it can push the close and save actions off screen. */
+    inset: 0 0 0 clamp(0px, 20% + var(--drawer-depth, 0) * 52px, 100% - 620px);
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) auto;
-    min-width: min(620px, 100%);
     border-left: 1px solid var(--app-border-strong);
     background: var(--app-surface);
     box-shadow: -18px 0 44px var(--st-shadow, #0008);
     animation: slide-in 150ms ease-out;
   }
-  .drawer[data-depth='1'] { z-index: 11; left: calc(20% + 52px); }
-  .drawer[data-depth='2'] { z-index: 12; left: calc(20% + 104px); }
-  .drawer[data-depth='3'] { z-index: 13; left: calc(20% + 156px); }
-  .drawer[data-depth='4'] { z-index: 14; left: calc(20% + 208px); }
-  .drawer[data-depth='5'] { z-index: 15; left: calc(20% + 260px); }
+  .drawer[data-depth='1'] { z-index: 11; --drawer-depth: 1; }
+  .drawer[data-depth='2'] { z-index: 12; --drawer-depth: 2; }
+  .drawer[data-depth='3'] { z-index: 13; --drawer-depth: 3; }
+  .drawer[data-depth='4'] { z-index: 14; --drawer-depth: 4; }
+  .drawer[data-depth='5'] { z-index: 15; --drawer-depth: 5; }
   .drawer.drawer.focus-mode { left: 0; min-width: 0; }
   .drawer.contextual-console-open { grid-template-rows: auto auto minmax(0, 1fr) auto; }
   .drawer-head { display: flex; gap: 12px; align-items: center; padding: 15px 18px; border-bottom: 1px solid var(--app-border); background: var(--app-raised); }
@@ -1067,12 +1067,7 @@ export const smithproxyAppStyles = css`
     .brand span:last-child { display: none; }
     .brand { justify-content: center; margin-inline: 0; }
 
-    .drawer { left: 8%; min-width: 0; }
-    .drawer[data-depth='1'] { left: calc(8% + 18px); }
-    .drawer[data-depth='2'] { left: calc(8% + 36px); }
-    .drawer[data-depth='3'] { left: calc(8% + 54px); }
-    .drawer[data-depth='4'] { left: calc(8% + 72px); }
-    .drawer[data-depth='5'] { left: calc(8% + 90px); }
+    .drawer { left: calc(8% + var(--drawer-depth, 0) * 18px); }
     .row { grid-template-columns: minmax(110px, 1fr) minmax(110px, 1fr) 80px; }
     .row:where(:not(.object-row)) > :nth-child(3), .row > :nth-child(5) { display: none; }
     .policy-row-main { min-width: 0; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 72px; }
