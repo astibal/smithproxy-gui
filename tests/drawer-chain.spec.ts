@@ -4560,6 +4560,37 @@ test('copies readable values while keeping nested rules separate in a duplicated
   expect(state.structuralMutationRequests![0].operation.fields).not.toHaveProperty('content_rules');
 });
 
+test('projects pending SSH channel actions into the editor, copy, inventory and search', async ({page}) => {
+  await mockSystemApi(page, {
+    smithproxy: 'ready', commitReady: true, structuralDraftsReady: true,
+    initialDraftChanges: [
+      {path: 'ssh_profiles.[0].shell', value: 'reject'},
+      {path: 'ssh_profiles.[0].exec', value: 'pass'},
+      {path: 'ssh_profiles.[0].local_forward', value: 'pass'},
+    ],
+  }, true);
+  await page.goto('/');
+  await selectObjectCategory(page, 'Profiles and routing');
+  const profile = page.getByRole('button', {name: /^default-ssh ssh /i});
+  await profile.click();
+  const editor = page.getByRole('dialog', {name: 'Edit default-ssh'});
+  const checkActions = async (drawer: Locator) => {
+    await expect(drawer.getByLabel('Shell', {exact: true})).toHaveValue('reject');
+    await expect(drawer.getByLabel('Exec', {exact: true})).toHaveValue('pass');
+    await expect(drawer.getByLabel('Local forwarding')).toHaveValue('pass');
+    await expect(drawer.getByLabel('Remote forwarding')).toHaveValue('reject');
+  };
+  await checkActions(editor);
+  await editor.getByRole('button', {name: 'Duplicate profile'}).click();
+  await checkActions(page.getByRole('dialog', {name: 'Create profile'}));
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(profile).toContainText('4/9 channels allowed');
+  await page.getByRole('searchbox', {name: 'Search', exact: true}).fill('local forwarding');
+  const results = page.getByRole('group', {name: 'Search results'});
+  await expect(results).toContainText('Local forwarding: Pass');
+});
+
 test('prefills every remaining typed profile with complete administrator values', async ({page}) => {
   await mockSystemApi(page, {
     smithproxy: 'ready', commitReady: true, structuralDraftsReady: true,
@@ -6144,6 +6175,7 @@ test('binds every profile editor to augment-owned persistent values', async ({pa
       origin('detection_profiles.[0].mode', 2, 1),
       origin('content_profiles.[0].write_format', 'pcap', 'pcap_single'),
       origin('ssh_profiles.[0].shell', false, true),
+      origin('ssh_profiles.[0].exec', 'pass', 'reject'),
       origin('alg_dns_profiles.[0].randomize_id', false, true),
       origin('script_profiles.[0].type', 1, 0),
       origin('auth_profiles.[0].authenticate', false, true),
@@ -6189,6 +6221,7 @@ test('binds every profile editor to augment-owned persistent values', async ({pa
   await verify(/^detect detection /u, 'detect', 'Detection phase', '2');
   await verify(/^capture content /u, 'capture', 'Capture format', 'pcap');
   await verify(/^default-ssh ssh /u, 'default-ssh', 'Shell', 'reject');
+  await verify(/^default-ssh ssh /u, 'default-ssh', 'Exec', 'pass');
   await verify(/^resolver dns /u, 'resolver', 'Randomize upstream ID', 'false');
   await verify(/^audit script /u, 'audit', 'Runtime', 'go');
 });

@@ -1,3 +1,6 @@
+import {
+  channelAction, channelId, forwardingChannels, sessionChannels, sshChannels, type SshChannel,
+} from './config/ssh-channels';
 import {LitElement, html, nothing, type PropertyValues, type TemplateResult} from 'lit';
 import {customElement, property, state} from 'lit/decorators.js';
 import {keyed} from 'lit/directives/keyed.js';
@@ -4028,6 +4031,19 @@ export class SmithproxyApp extends LitElement {
     return `profile-copy-${crypto.randomUUID().slice(0, 8)}`;
   }
 
+  private sshAction(
+    profile: NonNullable<ProfileObject['ssh']>, channel: SshChannel,
+    prefix: string | undefined, source: 'inventory' | 'editor',
+  ) {
+    if (!prefix) return channelAction(profile, channel, undefined);
+    const path = prefix + channel.field;
+    const pending = this.pendingDraftValue(path);
+    // Inventory reflects effective flags. Editing and copying use the saved
+    // value underneath a temporary override, just like other profile fields.
+    const stored = source === 'editor' ? this.valueOrigin(path)?.persistentValue : undefined;
+    return channelAction(profile, channel, pending ?? stored);
+  }
+
   private duplicateProfile(profile: ProfileObject, origin?: HTMLElement): void {
     const type = this.profileType(profile);
     const prefix = this.profileOriginPrefixes().get(profile.id);
@@ -4122,14 +4138,10 @@ export class SmithproxyApp extends LitElement {
         ? `${value.ruleCount} nested content rule${value.ruleCount === 1 ? '' : 's'}` : '';
     } else if (profile.ssh) {
       const value = profile.ssh;
-      const action = (field: string, fallback: boolean) => scalar(field, fallback) ? 'pass' : 'reject';
+      const actions = Object.fromEntries(sshChannels.map(channel =>
+        [channel.field, this.sshAction(value, channel, prefix, 'editor')]));
       fields = {name, hostkey_policy: scalar('hostkey_policy', value.hostKeyPolicy), host_key: value.hostKey,
-        shell: action('shell', value.shell), exec: action('exec', value.exec),
-        subsystem: action('subsystem', value.subsystem), pty: action('pty', value.pty),
-        environment: action('environment', value.environment),
-        local_forward: action('local_forward', value.localForward),
-        remote_forward: action('remote_forward', value.remoteForward),
-        x11: action('x11', value.x11), agent: action('agent', value.agent)};
+        ...actions};
       omitted = '';
     } else if (profile.script) {
       const runtime = profile.script.runtime === 'python' ? 0 : profile.script.runtime === 'go' ? 1 : -1;
@@ -6111,17 +6123,11 @@ export class SmithproxyApp extends LitElement {
     } else if (type === 'ssh') {
       const policy = element<HTMLSelectElement>('ssh-policy');
       const hostKey = element<HTMLInputElement>('ssh-host-key');
-      const actionNames = [
-        ['ssh-shell', 'shell'], ['ssh-exec', 'exec'], ['ssh-subsystem', 'subsystem'],
-        ['ssh-pty', 'pty'], ['ssh-environment', 'environment'],
-        ['ssh-local-forward', 'local_forward'], ['ssh-remote-forward', 'remote_forward'],
-        ['ssh-x11', 'x11'], ['ssh-agent', 'agent'],
-      ] as const;
       const actions: Record<string, string> = {};
-      for (const [id, fieldName] of actionNames) {
-        const input = element<HTMLSelectElement>(id);
+      for (const channel of sshChannels) {
+        const input = element<HTMLSelectElement>(channelId(channel));
         if (!input || !['pass', 'reject'].includes(input.value)) return;
-        actions[fieldName] = input.value;
+        actions[channel.field] = input.value;
       }
       const hostKeyValue = hostKey?.value.trim() ?? '';
       if (!policy || !hostKey || !['insecure', 'accept-new', 'strict'].includes(policy.value) ||
@@ -7279,22 +7285,11 @@ export class SmithproxyApp extends LitElement {
           this.draftError = 'The host-key path must contain at most 1024 printable characters.';
           return undefined;
         }
-        const actions = [
-          ['shell', 'shell'],
-          ['exec', 'exec'],
-          ['subsystem', 'subsystem'],
-          ['pty', 'pty'],
-          ['environment', 'environment'],
-          ['local_forward', 'local-forward'],
-          ['remote_forward', 'remote-forward'],
-          ['x11', 'x11'],
-          ['agent', 'agent'],
-        ] as const;
         const changes: DraftChange[] = [];
-        for (const [path, id] of actions) {
-          const select = this.renderRoot.querySelector<HTMLSelectElement>(`#ssh-${id}-${entry.id}`);
+        for (const channel of sshChannels) {
+          const select = this.renderRoot.querySelector<HTMLSelectElement>(`#${channelId(channel)}-${entry.id}`);
           if (!select || (select.value !== 'pass' && select.value !== 'reject')) return undefined;
-          changes.push({path: `ssh_profiles.[${index}].${path}`, value: select.value});
+          changes.push({path: `ssh_profiles.[${index}].${channel.field}`, value: select.value});
         }
         return [
           {path: `ssh_profiles.[${index}].name`, value: normalizedName},
@@ -9892,15 +9887,13 @@ export class SmithproxyApp extends LitElement {
       {label: 'Session filter configured', value: Number(item.content.sessionFilterConfigured)},
       'payload capture', 'capture format', 'webhook', 'ja4', 'content rules',
     );
-    if (item.ssh) values.push(
-      scalar('hostkey_policy', item.ssh.hostKeyPolicy, 'Upstream host-key policy'),
-      {label: 'Host key configured', value: Number(item.ssh.hostKeyConfigured)},
-      booleanNumber('shell', item.ssh.shell), booleanNumber('exec', item.ssh.exec),
-      booleanNumber('subsystem', item.ssh.subsystem), booleanNumber('pty', item.ssh.pty),
-      booleanNumber('environment', item.ssh.environment),
-      booleanNumber('local_forward', item.ssh.localForward),
-      booleanNumber('remote_forward', item.ssh.remoteForward),
-      booleanNumber('x11', item.ssh.x11), booleanNumber('agent', item.ssh.agent),
+    const ssh = item.ssh;
+    if (ssh) values.push(
+      scalar('hostkey_policy', ssh.hostKeyPolicy, 'Upstream host-key policy'),
+      {label: 'Host key configured', value: Number(ssh.hostKeyConfigured)},
+      ...sshChannels.map(channel => ({
+        label: channel.label, value: this.sshAction(ssh, channel, prefix, 'inventory') === 'pass' ? 'Pass' : 'Reject',
+      })),
       'host key', 'forwarding',
     );
     if (item.dns) values.push(
@@ -9974,14 +9967,10 @@ export class SmithproxyApp extends LitElement {
         enabled(scalar('write_payload', item.content.writePayload))} · webhook ${
         enabled(scalar('webhook_enable', item.content.webhookEnabled))}`;
     }
-    if (item.ssh) {
-      const allowed = [
-        ['shell', item.ssh.shell], ['exec', item.ssh.exec], ['subsystem', item.ssh.subsystem],
-        ['pty', item.ssh.pty], ['environment', item.ssh.environment],
-        ['local_forward', item.ssh.localForward], ['remote_forward', item.ssh.remoteForward],
-        ['x11', item.ssh.x11], ['agent', item.ssh.agent],
-      ].filter(([field, fallback]) => scalar(String(field), Boolean(fallback))).length;
-      return `${scalar('hostkey_policy', item.ssh.hostKeyPolicy)} host key · ${allowed}/9 channels allowed`;
+    const ssh = item.ssh;
+    if (ssh) {
+      const allowed = sshChannels.filter(channel => this.sshAction(ssh, channel, prefix, 'inventory') === 'pass').length;
+      return `${scalar('hostkey_policy', ssh.hostKeyPolicy)} host key · ${allowed}/${sshChannels.length} channels allowed`;
     }
     if (item.dns) {
       return `request ID ${enabled(scalar('match_request_id', item.dns.matchRequestId))} · randomize ${
@@ -10035,11 +10024,8 @@ export class SmithproxyApp extends LitElement {
         enabled(flag('write_payload', false))} · webhook ${enabled(flag('webhook_enable', false))}`;
     }
     if (type === 'ssh') {
-      const fields = [
-        'shell', 'exec', 'subsystem', 'pty', 'environment', 'local_forward', 'remote_forward', 'x11', 'agent',
-      ];
-      const allowed = fields.filter(field => text(field, 'reject') !== 'reject').length;
-      return `${text('hostkey_policy', 'strict')} host key · ${allowed}/9 channels allowed`;
+      const allowed = sshChannels.filter(channel => text(channel.field, 'reject') === 'pass').length;
+      return `${text('hostkey_policy', 'strict')} host key · ${allowed}/${sshChannels.length} channels allowed`;
     }
     if (type === 'dns') {
       return `request ID ${enabled(flag('match_request_id', true))} · randomize ${
@@ -14038,21 +14024,16 @@ export class SmithproxyApp extends LitElement {
             <legend>Session permissions</legend>
             <p>Allows or rejects interactive shells, commands, subsystems, terminals, and environment changes.</p>
             <div class="form-grid">
-          ${actionSelect('ssh-shell', 'Shell', stringField('shell', 'reject'))}
-          ${actionSelect('ssh-exec', 'Exec', stringField('exec', 'reject'))}
-          ${actionSelect('ssh-subsystem', 'Subsystem', stringField('subsystem', 'reject'))}
-          ${actionSelect('ssh-pty', 'PTY', stringField('pty', 'reject'))}
-          ${actionSelect('ssh-environment', 'Environment', stringField('environment', 'reject'))}
+              ${sessionChannels.map(channel =>
+                actionSelect(channelId(channel), channel.label, stringField(channel.field, 'reject')))}
             </div>
           </fieldset>
           <fieldset class="editor-group">
             <legend>Forwarding permissions</legend>
             <p>Controls network, X11, and agent forwarding through the intercepted SSH session.</p>
             <div class="form-grid">
-          ${actionSelect('ssh-local-forward', 'Local forwarding', stringField('local_forward', 'reject'))}
-          ${actionSelect('ssh-remote-forward', 'Remote forwarding', stringField('remote_forward', 'reject'))}
-          ${actionSelect('ssh-x11', 'X11 forwarding', stringField('x11', 'reject'))}
-          ${actionSelect('ssh-agent', 'Agent forwarding', stringField('agent', 'reject'))}
+              ${forwardingChannels.map(channel =>
+                actionSelect(channelId(channel), channel.label, stringField(channel.field, 'reject')))}
             </div>
           </fieldset>
         ` : html`
@@ -14133,12 +14114,6 @@ export class SmithproxyApp extends LitElement {
   ) {
     return html`<select id=${id} .value=${String(value)} ?disabled=${disabled}>
       <option value="true">${trueLabel}</option><option value="false">${falseLabel}</option>
-    </select>`;
-  }
-
-  private renderPassRejectSelect(id: string, value: boolean, disabled: boolean) {
-    return html`<select id=${id} .value=${value ? 'pass' : 'reject'} ?disabled=${disabled}>
-      <option value="pass">Pass</option><option value="reject">Reject</option>
     </select>`;
   }
 
@@ -14302,8 +14277,17 @@ export class SmithproxyApp extends LitElement {
     ) => this.renderBooleanSelect(
       id, persistent(field, value), fieldReadOnly(field), trueLabel, falseLabel,
     );
-    const passRejectSelect = (id: string, field: string, value: boolean) =>
-      this.renderPassRejectSelect(id, persistent(field, value), fieldReadOnly(field));
+    const channelSelect = (channel: SshChannel) => {
+      if (!ssh) return nothing;
+      const id = `${channelId(channel)}-${entry.id}`;
+      const action = this.sshAction(ssh, channel, prefix, 'editor');
+      return html`
+        <label for=${id}>${channel.label}</label>
+        <select id=${id} .value=${action} ?disabled=${fieldReadOnly(channel.field)}>
+          <option value="pass">Pass</option><option value="reject">Reject</option>
+        </select>
+      `;
+    };
     const configuredScriptType = script?.runtime === 'python' ? 0 : script?.runtime === 'go' ? 1 : -1;
     // Normalize the selected scalar before mapping the bounded enum to UI labels.
     const persistentScriptType = Number(persistent('type', configuredScriptType));
@@ -14632,30 +14616,14 @@ export class SmithproxyApp extends LitElement {
             <legend>Session permissions</legend>
             <p>Allows or rejects interactive shells, commands, subsystems, terminals, and environment changes.</p>
             <div class="form-grid">
-          <label for="ssh-shell-${entry.id}">Shell</label>
-          ${passRejectSelect(`ssh-shell-${entry.id}`, 'shell', ssh.shell)}
-          <label for="ssh-exec-${entry.id}">Exec</label>
-          ${passRejectSelect(`ssh-exec-${entry.id}`, 'exec', ssh.exec)}
-          <label for="ssh-subsystem-${entry.id}">Subsystem</label>
-          ${passRejectSelect(`ssh-subsystem-${entry.id}`, 'subsystem', ssh.subsystem)}
-          <label for="ssh-pty-${entry.id}">PTY</label>
-          ${passRejectSelect(`ssh-pty-${entry.id}`, 'pty', ssh.pty)}
-          <label for="ssh-environment-${entry.id}">Environment</label>
-          ${passRejectSelect(`ssh-environment-${entry.id}`, 'environment', ssh.environment)}
+              ${sessionChannels.map(channelSelect)}
             </div>
           </fieldset>
           <fieldset class="editor-group">
             <legend>Forwarding permissions</legend>
             <p>Controls network, X11, and agent forwarding through the intercepted SSH session.</p>
             <div class="form-grid">
-          <label for="ssh-local-forward-${entry.id}">Local forwarding</label>
-          ${passRejectSelect(`ssh-local-forward-${entry.id}`, 'local_forward', ssh.localForward)}
-          <label for="ssh-remote-forward-${entry.id}">Remote forwarding</label>
-          ${passRejectSelect(`ssh-remote-forward-${entry.id}`, 'remote_forward', ssh.remoteForward)}
-          <label for="ssh-x11-${entry.id}">X11 forwarding</label>
-          ${passRejectSelect(`ssh-x11-${entry.id}`, 'x11', ssh.x11)}
-          <label for="ssh-agent-${entry.id}">Agent forwarding</label>
-          ${passRejectSelect(`ssh-agent-${entry.id}`, 'agent', ssh.agent)}
+              ${forwardingChannels.map(channelSelect)}
             </div>
           </fieldset>
         ` : dns ? html`
