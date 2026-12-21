@@ -4573,7 +4573,7 @@ export class SmithproxyApp extends LitElement {
     if (this.pendingSettingsDestination !== undefined) this.requestUpdate();
   }
 
-  private scrollToSettingsGroup(destination: FieldDestination, behavior: ScrollBehavior = 'smooth'): void {
+  private scrollToSettingsGroup(destination: FieldDestination, behavior: ScrollBehavior = 'smooth'): HTMLElement | undefined {
     const body = this.renderRoot.querySelector<HTMLElement>('.drawer:not([inert]) .drawer-body');
     const target = body?.querySelector<HTMLElement>(`[data-settings-group="${destination.group}"]`);
     if (!body || !target) return;
@@ -4614,6 +4614,18 @@ export class SmithproxyApp extends LitElement {
     if (label && behavior === 'auto') {
       this.rememberFieldJump(body, destination);
     }
+    return target;
+  }
+
+  private jumpToSettings(event: MouseEvent, destination: FieldDestination): void {
+    const keyboard = event.detail === 0;
+    const target = this.scrollToSettingsGroup(destination, keyboard ? 'instant' : 'smooth');
+    if (!keyboard || !target) return;
+
+    // Start the next Tab inside the selected group without opening a mobile keyboard.
+    const anchor = target.querySelector<HTMLElement>(':scope > summary') ?? target;
+    if (anchor === target) anchor.tabIndex = -1;
+    anchor.focus({preventScroll: true});
   }
 
   private openObjectDrawer(entry: DrawerEntry, origin?: HTMLElement): void {
@@ -14954,7 +14966,7 @@ export class SmithproxyApp extends LitElement {
           .filter(section => section.group !== 'debug' || this.snapshot?.debug)
           .map(section => html`
             <button type="button" data-jump=${section.group}
-              @click=${() => this.scrollToSettingsGroup({group: section.group})}>
+              @click=${(event: MouseEvent) => this.jumpToSettings(event, {group: section.group})}>
               ${section.label}
             </button>
           `)}

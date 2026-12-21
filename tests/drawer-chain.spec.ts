@@ -1412,13 +1412,18 @@ test('keeps system section shortcuts accessible while editing on a phone', async
     await expect(heading).toBeVisible();
     expect(await heading.evaluate(node => node.scrollWidth <= node.clientWidth), selector).toBe(true);
   }
-  await nav.getByRole('button', {name: 'Listeners'}).click();
+  await nav.getByRole('button', {name: 'Listeners'}).press('Enter');
   const port = editor.getByLabel('Plaintext port');
   await expect(port).toBeInViewport();
+  await page.keyboard.press('Tab');
+  await expect(port).toBeFocused();
   await expect(editor.locator('.drawer-foot')).toBeHidden();
   await port.fill('8123');
   await expect(editor.getByRole('status')).toHaveText('Unsaved changes');
-  await nav.getByRole('button', {name: 'Diagnostics'}).click();
+  await nav.getByRole('button', {name: 'Diagnostics'}).press('Space');
+  await expect(editor.locator('summary').filter({hasText: 'Developer diagnostics'})).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(editor.getByLabel('Payload CRC logging')).toBeFocused();
   await expect(editor.getByLabel('Payload CRC logging')).toBeInViewport();
   await expect(nav).toBeInViewport({ratio: 1});
   await nav.getByRole('button', {name: 'Listeners'}).click();
