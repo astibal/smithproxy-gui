@@ -9011,7 +9011,8 @@ export class SmithproxyApp extends LitElement {
                 </span>
               </div>`;
             })}
-            ${repeat(structuralOperations, operation => operation.localId, operation => {
+            ${repeat(structuralOperations, operation => operation.localId, (operation, index) => {
+              const summaryId = `draft-operation-summary-${index}`;
               const removalBlocker = pendingCreateRemovalBlocker(this.workspaceDraft, operation.localId);
               const editor = draftEditors[operation.collection];
               const editable = editor && (operation.op === 'create' ||
@@ -9027,10 +9028,11 @@ export class SmithproxyApp extends LitElement {
                   ${operation.collection} · ${operation.op}
                   ${renderDraftDependencies(removalBlocker, revealRow)}
                 </div>
-                <div class="draft-value" role="cell">${renderDraftOperation(operation, summary)}</div>
+                <div class="draft-value" role="cell" id=${summaryId}>${renderDraftOperation(operation, summary)}</div>
                 <span class="draft-actions" role="cell">
                   ${editable ? html`
                     <button class="secondary" type="button"
+                      aria-describedby=${summaryId}
                       ?disabled=${!this.structuralOperationTransactionsAvailable(operation)}
                       @click=${(event: MouseEvent) => this.openDraftStructuralOperation(
                         operation.localId, event.currentTarget as HTMLElement,
@@ -9038,6 +9040,7 @@ export class SmithproxyApp extends LitElement {
                   ` : nothing}
                   <button class="secondary" type="button"
                     aria-label=${removalLabel}
+                    aria-describedby=${summaryId}
                     title=${removalBlocker?.message ?? nothing}
                     ?disabled=${removalBlocker !== undefined || this.draftSaving ||
                       this.draftValidating || this.draftCommitting}

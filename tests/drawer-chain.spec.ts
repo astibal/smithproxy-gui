@@ -3027,10 +3027,15 @@ test('reviews relative policy positions in the same direction as the policy list
   const move = page.getByRole('row').filter({hasText: 'policy · move'});
   await expect(move).toContainText('After Policy 2 (policy-1)');
   await expect(move).toContainText('Policy 1 (policy-0)');
-  await move.getByRole('button', {name: 'Edit', exact: true}).click();
+  const edit = move.getByRole('button', {name: 'Edit', exact: true});
+  await edit.click();
   const order = page.getByRole('dialog', {name: 'Edit Policy 1'}).getByLabel('Draft order');
   await expect(order).toHaveValue('after:policy-1');
   await expect(order.locator('option:checked')).toHaveText('After Policy 2');
+  await page.keyboard.press('Escape');
+  await expect(edit).toBeFocused();
+  await expect(edit).toHaveAccessibleDescription(/Policy 1 .*After Policy 2/);
+  await expect(move.getByRole('button', {name: /Remove move/})).toHaveAccessibleDescription(/Policy 1 .*After Policy 2/);
 });
 
 test('projects ordered draft operations in request order', async ({page}) => {
