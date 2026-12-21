@@ -14182,6 +14182,25 @@ test('reports an audit read failure separately from an empty result', async ({pa
   await expect(logs).not.toContainText('Unavailable');
 });
 
+test('keeps active audit filters editable when a refresh empties the history', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Logs', exact: true}).click();
+  await page.getByRole('button', {name: 'Management audit'}).click();
+  const logs = page.locator('.logs-content');
+  const outcome = logs.getByRole('combobox', {name: 'Outcome'});
+  await outcome.selectOption('conflict');
+  await page.route('**/api/v1/audit/recent', route => route.fulfill({json: {
+    source: 'gui-core', actor_available: false, entries: [],
+  }}));
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(logs).toContainText('No recent audit records.');
+  await expect(outcome).toHaveValue('conflict');
+  await logs.getByRole('button', {name: 'Clear filters'}).click();
+  await expect(outcome).toHaveCount(0);
+  await expect(logs).toContainText('No recent audit records.');
+});
+
 test('finds audit records by authentication method without matching partial method names', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'});
   const entries = ['gateway', 'session', 'none'].map((authentication, index) => ({

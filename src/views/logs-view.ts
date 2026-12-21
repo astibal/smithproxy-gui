@@ -190,7 +190,11 @@ export function renderAudit(
   snapshot: AuditSnapshot | undefined, error: string | undefined, receivedAt: number | undefined,
   filters: AuditFilters, update: (filters: AuditFilters) => void,
 ) {
-  if (!snapshot || (!snapshot.entries.length && !filters.exactRequest)) {
+  const filterMethod = filters.authentication !== 'all';
+  const filterOutcome = filters.outcome !== 'all';
+  const hasFilters = Boolean(filters.query) || filterMethod || filterOutcome;
+  // A refresh can empty the history while the operator is editing filters.
+  if (!snapshot || (!snapshot.entries.length && !hasFilters)) {
     return emptyHistory('Management audit', error, snapshot ? 'No recent audit records.' : undefined);
   }
   const auditOperationLabel = ({operation, outcome}: AuditEntry): string => {
@@ -207,9 +211,13 @@ export function renderAudit(
     succeeded: 'Succeeded', conflict: 'Conflict', rejected: 'Rejected',
   })[outcome];
   const query = filters.query.trim().toLowerCase();
-  const filterMethod = filters.authentication !== 'all';
-  const filterOutcome = filters.outcome !== 'all';
   const lookupOnly = filters.exactRequest && !filterMethod && !filterOutcome;
+  let emptyMessage = 'No audit records match the current filters.';
+  if (lookupOnly) {
+    emptyMessage = 'No record for this request in the recent audit history.';
+  } else if (!snapshot.entries.length) {
+    emptyMessage = 'No recent audit records.';
+  }
   const auditEntries = snapshot.entries.filter(entry => {
     if (filterMethod && filters.authentication !== entry.authentication) return false;
     if (filterOutcome && filters.outcome !== entry.outcome) return false;
@@ -280,7 +288,7 @@ export function renderAudit(
           <option value="none">None</option>
         </select>
       </label>
-      ${filters.query || filterOutcome || filterMethod
+      ${hasFilters
         ? renderClearFilters(() => update(defaultAuditFilters)) : nothing}
     </div>
     ${paged ? html`
@@ -297,9 +305,7 @@ export function renderAudit(
       </div>` : nothing}
     ${historyWarning(error, receivedAt)}
     ${auditEntries.length === 0 ? html`
-      <div class="metrics-message" role="status">${lookupOnly
-        ? 'No record for this request in the recent audit history.'
-        : 'No audit records match the current filters.'}</div>
+      <div class="metrics-message" role="status">${emptyMessage}</div>
     ` : html`
       <div class="event-list" role="list" aria-label="Management audit" @click=${trackDetails}>
         ${repeat(rows, entry => entry.id, entry => {
