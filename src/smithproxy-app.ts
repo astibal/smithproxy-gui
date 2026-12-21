@@ -10679,12 +10679,14 @@ export class SmithproxyApp extends LitElement {
       const pendingCount = draftReferences(this.workspaceDraft, name, collection).length;
       return {
         used: liveCount > 0 || pendingCount > 0,
-        label: pendingCount > 0
-          ? liveCount > 0 ? `${liveCount}+` : String(pendingCount)
-          : String(liveCount),
+        liveCount,
         pendingCount,
       };
     };
+    // A draft can edit an existing reference, so the two counts are not additive.
+    const renderUses = (liveCount: number | null, pendingCount: number) => html`
+      <span><span class="uses-label">Uses: </span>${liveCount ?? `${pendingCount} draft`}${liveCount !== null && pendingCount
+        ? html`<small class="draft-uses">${pendingCount} draft</small>` : nothing}</span>`;
     const pendingUsage = (operation: DraftCreateOperation) => {
       const name = fieldText(operation, 'name');
       return name ? draftReferences(this.workspaceDraft, name, operation.collection, operation.localId).length : 0;
@@ -10742,7 +10744,7 @@ export class SmithproxyApp extends LitElement {
       const liveCount = item.usedBy.length + this.effectivePrivateProfileReferences(item);
       const collection = profileCreateCollections[item.type as ProfileCreateType];
       const usage = collection ? liveUsage(name, liveCount, collection) :
-        {used: liveCount > 0, label: String(liveCount), pendingCount: 0};
+        {used: liveCount > 0, liveCount, pendingCount: 0};
       return {item, prefix, name, summary, usage};
     }).filter(row => kindMatches('profile') && profileTypeMatches(row.item.type) && usageMatches(row.usage.used) &&
       queryMatches([row.name, row.item.type, row.summary, 'profile']));
@@ -11017,7 +11019,7 @@ export class SmithproxyApp extends LitElement {
           ?hidden=${!kindMatches('address') || (filtersActive && addressRows.length + pendingAddressRows.length === 0)}>
           <summary><h3>Address objects</h3><small>${addressRows.length + pendingAddressRows.length}</small></summary>
           <div class="table" role="group" aria-label="Address objects">
-            <div class="row object-row heading" aria-hidden="true">
+            <div class="row object-row heading usage-heading" aria-hidden="true">
               <span>Name</span><span>Type</span><span>Value</span><span>Uses</span>
             </div>
             ${addressRows.map(({item: address, index, name, type, value, usage}) => {
@@ -11026,7 +11028,7 @@ export class SmithproxyApp extends LitElement {
                 @click=${(event: MouseEvent) => this.openAddress(address.id, event.currentTarget as HTMLElement)}>
                 <strong>${name}</strong><span>${this.renderAddressType(type)}</span><span class="object-value">${value}</span>
                 <span class="row-meta">
-                  <span title=${usage.pendingCount > 0 ? 'Includes pending draft references' : nothing}>${usage.label}</span>
+                  ${renderUses(usage.liveCount, usage.pendingCount)}
                   ${this.renderPendingBadge('address', address.id)}${this.renderOverlayBadge(`${base}.`, overlayCounts)}
                 </span>
               </button>`;
@@ -11038,7 +11040,7 @@ export class SmithproxyApp extends LitElement {
                 ? this.renderAddressType(fieldText(operation, 'type') as AddressObject['type'])
                 : 'Address'}</span>
               <span class="object-value">${fieldText(operation, 'value')}</span>
-              <span class="row-meta"><span>${usage}</span><span class="pending-badge"
+              <span class="row-meta">${renderUses(null, usage)}<span class="pending-badge"
                 title="This address object will be created when the draft is committed">Pending create</span></span>
             </button>`)}
           </div>
@@ -11048,7 +11050,7 @@ export class SmithproxyApp extends LitElement {
           ?hidden=${!kindMatches('port') || (filtersActive && portRows.length + pendingPortRows.length === 0)}>
           <summary><h3>Port objects</h3><small>${portRows.length + pendingPortRows.length}</small></summary>
           <div class="table" role="group" aria-label="Port objects">
-            <div class="row object-row heading" aria-hidden="true">
+            <div class="row object-row heading usage-heading" aria-hidden="true">
               <span>Name</span><span>Type</span><span>Value</span><span>Uses</span>
             </div>
             ${portRows.map(({item: port, index, name, start, end, usage}) => {
@@ -11058,7 +11060,7 @@ export class SmithproxyApp extends LitElement {
                 <strong>${name}</strong><span>Port range</span>
                 <span class="object-value">${start === end ? start : `${start}–${end}`}</span>
                 <span class="row-meta">
-                  <span title=${usage.pendingCount > 0 ? 'Includes pending draft references' : nothing}>${usage.label}</span>
+                  ${renderUses(usage.liveCount, usage.pendingCount)}
                   ${this.renderPendingBadge('port', port.id)}${this.renderOverlayBadge(`${base}.`, overlayCounts)}
                 </span>
               </button>`;
@@ -11072,7 +11074,7 @@ export class SmithproxyApp extends LitElement {
                 @click=${(event: MouseEvent) => openPending(operation, event.currentTarget as HTMLElement)}>
                 <strong>${fieldText(operation, 'name', 'New port object')}</strong><span>Port range</span>
                 <span class="object-value">${range}</span>
-                <span class="row-meta"><span>${usage}</span><span class="pending-badge"
+                <span class="row-meta">${renderUses(null, usage)}<span class="pending-badge"
                   title="This port object will be created when the draft is committed">Pending create</span></span>
               </button>`;
             })}
@@ -11083,7 +11085,7 @@ export class SmithproxyApp extends LitElement {
           ?hidden=${!kindMatches('protocol') || (filtersActive && protocolRows.length + pendingProtocolRows.length === 0)}>
           <summary><h3>Protocol objects</h3><small>${protocolRows.length + pendingProtocolRows.length}</small></summary>
           <div class="table" role="group" aria-label="Protocol objects">
-            <div class="row object-row heading" aria-hidden="true">
+            <div class="row object-row heading usage-heading" aria-hidden="true">
               <span>Name</span><span>Type</span><span>Value</span><span>Uses</span>
             </div>
             ${protocolRows.map(({item: protocol, index, name, number, usage}) => {
@@ -11092,7 +11094,7 @@ export class SmithproxyApp extends LitElement {
                 @click=${(event: MouseEvent) => this.openProtocol(protocol.id, event.currentTarget as HTMLElement)}>
                 <strong>${name}</strong><span>IP protocol</span><span class="object-value">${number}</span>
                 <span class="row-meta">
-                  <span title=${usage.pendingCount > 0 ? 'Includes pending draft references' : nothing}>${usage.label}</span>
+                  ${renderUses(usage.liveCount, usage.pendingCount)}
                   ${this.renderPendingBadge('protocol', protocol.id)}${this.renderOverlayBadge(`${base}.`, overlayCounts)}
                 </span>
               </button>`;
@@ -11101,7 +11103,7 @@ export class SmithproxyApp extends LitElement {
               @click=${(event: MouseEvent) => openPending(operation, event.currentTarget as HTMLElement)}>
               <strong>${fieldText(operation, 'name', 'New protocol object')}</strong><span>IP protocol</span>
               <span class="object-value">${fieldNumber(operation, 'id') ?? 'Unknown'}</span>
-              <span class="row-meta"><span>${usage}</span><span class="pending-badge"
+              <span class="row-meta">${renderUses(null, usage)}<span class="pending-badge"
                 title="This protocol object will be created when the draft is committed">Pending create</span></span>
             </button>`)}
           </div>
@@ -11114,7 +11116,7 @@ export class SmithproxyApp extends LitElement {
             <small>${profileRows.length + pendingProfileRows.length}</small></summary>
           <div class="table" role="group" aria-label=${this.profileObjectFilter === 'all'
             ? 'Profiles and routing' : this.objectViewLabel()}>
-            <div class="row object-row heading" aria-hidden="true">
+            <div class="row object-row heading usage-heading" aria-hidden="true">
               <span>Name</span><span>Type</span><span>Value exposure</span><span>Uses</span>
             </div>
             ${profileRows.map(({item: profile, prefix, name, summary, usage}) => {
@@ -11123,7 +11125,7 @@ export class SmithproxyApp extends LitElement {
                 <strong>${name}</strong><span class="action">${profile.type}</span>
                 <span class="row-meta"><span class="object-value">${summary}</span>${
                   this.renderPendingBadge('profile', profile.id)}${this.renderOverlayBadge(prefix, overlayCounts)}</span>
-                <span title=${usage.pendingCount > 0 ? 'Includes pending draft references' : nothing}>${usage.label}</span>
+                ${renderUses(usage.liveCount, usage.pendingCount)}
               </button>`;
             })}
             ${pendingProfileRows.map(({operation, type, summary, usage}) => html`<button class="row object-row" type="button"
@@ -11132,7 +11134,7 @@ export class SmithproxyApp extends LitElement {
               <span class="action">${type ?? 'profile'}</span>
               <span class="row-meta"><span class="object-value">${summary}</span><span class="pending-badge"
                 title="This profile will be created when the draft is committed">Pending create</span></span>
-              <span>${usage}</span>
+              ${renderUses(null, usage)}
             </button>`)}
           </div>
         </details>

@@ -2922,7 +2922,7 @@ test('shows and reopens structural creates from primary policy and object lists'
     const row = page.getByRole('group', {name: groupName})
       .getByRole('button').filter({hasText: itemName});
     await expect(row).toContainText('Pending create');
-    await expect(row.getByText(String(usageCount), {exact: true})).toBeVisible();
+    await expect(row).toContainText(`Uses: ${usageCount} draft`);
   }
   await page.getByRole('group', {name: 'Address objects'})
     .getByRole('button').filter({hasText: 'pending-address'}).click();
@@ -5102,7 +5102,7 @@ test('uses effective identity references for pending profile deletion', async ({
   await page.getByRole('button', {name: 'Objects', exact: true}).click();
   const profiles = page.getByRole('group', {name: 'Profiles and routing'});
   const profileRow = profiles.getByRole('button', {name: /unused-detection detection/i});
-  await expect(profileRow.locator('span').last()).toHaveText('0');
+  await expect(profileRow).toHaveAccessibleName(/Uses: 0$/);
   await profileRow.click();
 
   const editor = page.getByRole('dialog', {name: 'Edit unused-detection'});
@@ -7400,6 +7400,8 @@ test('keeps profile and signature filters in the content view on a narrow viewpo
   for (const width of [320, 390, 600]) {
     await page.setViewportSize({width, height: 800});
     await expect(profile).toBeInViewport({ratio: 0.9});
+    await expect(profile.getByText('Uses:', {exact: true})).toBeVisible();
+    await expect(profile).toHaveAccessibleName(/Uses: 1/);
     const addBox = (await create.boundingBox())!;
     const inputBox = (await search.boundingBox())!;
     expect(addBox.x + addBox.width).toBeLessThan(inputBox.x);
@@ -12501,7 +12503,7 @@ test('keeps object values and usage visible across compact and wide inventories'
   for (const width of [390, 621, 768, 901, 1280]) {
     await page.setViewportSize({width, height: 900});
     await expect(address.getByText('10.0.0.0/24', {exact: true})).toBeVisible();
-    await expect(address.getByText('1', {exact: true})).toBeVisible();
+    await expect(address.getByText(/^Uses: 1$/)).toBeVisible();
     await expect(port.getByText('443', {exact: true})).toBeVisible();
     for (const row of [address, port]) {
       expect(await row.evaluate(node => node.scrollWidth - node.clientWidth), String(width)).toBe(0);

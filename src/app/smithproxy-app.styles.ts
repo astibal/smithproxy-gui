@@ -589,7 +589,11 @@ export const smithproxyAppStyles = css`
     grid-template-columns: minmax(0, 1fr) 115px minmax(0, 1.5fr) 100px;
     overflow-wrap: anywhere;
   }
+  .uses-label { position: absolute; clip-path: inset(50%); }
+  .draft-uses { display: block; color: var(--app-muted); }
   @container (max-width: 700px) {
+    .row.usage-heading { display: none; }
+    .uses-label { position: static; clip-path: none; }
     .row.object-row { grid-template-columns: minmax(0, 1fr) minmax(0, 38%); gap: 6px 12px; }
     .object-row > :nth-child(even) { justify-self: end; justify-content: end; text-align: right; }
     .object-row > :nth-child(3) { color: var(--app-muted); }
