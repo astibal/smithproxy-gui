@@ -191,9 +191,15 @@ export function renderAudit(
   const page = Math.min(filters.page ?? 0, lastPage);
   const start = page * pageSize;
   const rows = auditEntries.slice(start, start + pageSize);
-  const showPage = (event: Event, next: number) => {
+  const showPage = (event: MouseEvent, next: number) => {
     const button = event.currentTarget as HTMLButtonElement;
     button.closest('.logs-content')?.scrollTo({top: 0});
+    // At either end the pressed button becomes disabled. Keep keyboard
+    // navigation in the pager without reversing direction on another Enter.
+    const atBoundary = next === 0 || next === lastPage;
+    if (atBoundary && event.detail === 0) {
+      button.parentElement?.querySelector<HTMLElement>('[role="status"]')?.focus({preventScroll: true});
+    }
     update({...filters, page: next});
   };
   return html`
@@ -228,10 +234,10 @@ export function renderAudit(
     ${lastPage > 0 ? html`
       <div class="event-filters audit-pages" role="group" aria-label="Audit pages">
         <button class="secondary" type="button" ?disabled=${page === 0}
-          @click=${(event: Event) => showPage(event, page - 1)}>Newer</button>
-        <span class="list-filter-summary" role="status">${start + 1}–${start + rows.length} of ${auditEntries.length}</span>
+          @click=${(event: MouseEvent) => showPage(event, page - 1)}>Newer</button>
+        <span class="list-filter-summary" role="status" tabindex="-1">${start + 1}–${start + rows.length} of ${auditEntries.length}</span>
         <button class="secondary" type="button" ?disabled=${page === lastPage}
-          @click=${(event: Event) => showPage(event, page + 1)}>Older</button>
+          @click=${(event: MouseEvent) => showPage(event, page + 1)}>Older</button>
       </div>` : nothing}
     ${error ? html`<div class="metrics-message" role="status">${error} Showing the last available records.</div>` : nothing}
     ${auditEntries.length === 0 ? html`
