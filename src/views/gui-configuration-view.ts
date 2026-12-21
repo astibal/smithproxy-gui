@@ -42,12 +42,13 @@ const guiSectionDefaults = {
 
 export function createGuiDraft(value: GuiConfiguration | undefined): EditableGuiConfiguration {
   const current = value?.state === 'ready' ? value : undefined;
+  const smithproxy = current ? current.smithproxy : guiSectionDefaults.smithproxy;
   return {
     backend: current?.backend ? {...current.backend} : {
       bindAddress: '127.0.0.1', port: 18082, basePath: '/smithproxy-gui',
     },
     frontend: current?.frontend ? {...current.frontend} : undefined,
-    smithproxy: current ? current.smithproxy : guiSectionDefaults.smithproxy,
+    smithproxy: smithproxy ? {...smithproxy} : undefined,
     gateway: current?.gateway ? {...current.gateway} : undefined,
   };
 }
@@ -55,7 +56,7 @@ export function createGuiDraft(value: GuiConfiguration | undefined): EditableGui
 function toggleSection(draft: EditableGuiConfiguration, section: keyof OptionalSections, enabled: boolean) {
   if (enabled) {
     const restored = draft.disabled?.[section] ?? guiSectionDefaults[section];
-    return {...draft, [section]: restored};
+    return {...draft, [section]: {...restored}};
   }
   return {...draft, disabled: {...draft.disabled, [section]: draft[section]}, [section]: undefined};
 }
