@@ -3252,23 +3252,39 @@ for (const scenario of ['validation', 'commit', 'invalid header', 'missing recor
         details: {code: 'duplicate_entry', detail: 'Duplicate entry.', path: 'address_objects', operation: 0},
       }}},
     }));
+    const requests = scenario === 'missing record' ? [] : ['abc123-7', 'abc123-71'];
+    const entries = requests.map((request, index) => ({
+      id: `audit-${index + 1}`, occurred_at_unix_ms: Date.now() - 30000 + index, request_id: request,
+      operation: `config.draft.${operation}`, outcome: 'rejected', authentication: 'gateway', actor: null,
+      target_count: 1, targets: ['policy.[0].action'], targets_truncated: false,
+    }));
+    // Leave the operator on an older page whose filters exclude the failed request.
+    if (committing) {
+      for (let i = 1; i <= 27; i++) {
+        entries.push({
+          ...entries[0]!, id: `audit-${i + 2}`, request_id: `def456-${i}`,
+          occurred_at_unix_ms: Date.now() - 20000 + i, authentication: 'session', outcome: 'conflict',
+          targets: [`policy.[${i}].action`],
+        });
+      }
+    }
     await page.route('**/api/v1/audit/recent', route => route.fulfill({json: {
-      source: 'gui-core', actor_available: false,
-      entries: scenario === 'missing record' ? [] : ['abc123-7', 'abc123-71'].map((request, index) => ({
-        id: `audit-${index + 1}`, occurred_at_unix_ms: Date.now() - 1000 + index, request_id: request,
-        operation: `config.draft.${operation}`, outcome: 'rejected', authentication: 'gateway', actor: null,
-        target_count: 1, targets: ['policy.[0].action'], targets_truncated: false,
-      })),
+      source: 'gui-core', actor_available: false, entries,
     }}));
     await page.goto('/');
     const click = (name: string) => page.getByRole('button', {name, exact: true}).click();
     const regularSearch = page.getByRole('searchbox', {name: /Request ID/});
     const outcome = page.getByRole('combobox', {name: 'Outcome', exact: true});
+    const method = page.getByRole('combobox', {name: 'Authentication', exact: true});
+    const pages = page.getByRole('group', {name: 'Audit pages'});
     if (committing) {
       await click('Logs');
       await click('Management audit');
       await regularSearch.fill('policy');
       await outcome.selectOption('conflict');
+      await method.selectOption('session');
+      await click('Older');
+      await expect(pages).toContainText('26–27 of 27');
     }
     await page.getByRole('button', {name: 'Review draft · 1'}).click();
     await page.getByRole('button', {name: 'Commit configuration'}).click();
@@ -3283,6 +3299,8 @@ for (const scenario of ['validation', 'commit', 'invalid header', 'missing recor
     await expect(page.locator('.logs-content')).toBeFocused();
     const search = page.getByRole('searchbox', {name: 'Exact request ID'});
     await expect(search).toHaveValue('abc123-7');
+    await expect(method).toHaveValue('all');
+    await expect(outcome).toHaveValue('all');
     if (scenario === 'missing record') {
       await expect(page.getByText('No record for this request in the recent audit history.')).toBeVisible();
       await click('Clear filters');
@@ -3305,6 +3323,9 @@ for (const scenario of ['validation', 'commit', 'invalid header', 'missing recor
       await click('Management audit');
       await expect(regularSearch).toHaveValue('policy');
       await expect(outcome).toHaveValue('conflict');
+      await expect(method).toHaveValue('session');
+      await expect(pages).toContainText('26–27 of 27');
+      await expect(audit.getByRole('listitem').first()).toContainText('policy.[2].action');
       return;
     }
     await search.fill('abc123');
