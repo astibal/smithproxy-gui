@@ -1302,6 +1302,32 @@ test('reconnects the CLI after the broker closes a session', async ({page}) => {
   await expect(status).toHaveText('Connected');
 });
 
+test('keeps search focus when the CLI terminal finishes loading late', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready', consoleReady: true}, true, false);
+  await page.routeWebSocket('**/api/v1/console', () => {});
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/assets/xterm-*.js', async route => {
+    await pending;
+    await route.continue();
+  });
+  await page.goto('/');
+  const cli = page.getByRole('region', {name: 'Smithproxy CLI console'});
+  const search = page.getByPlaceholder('Search configuration');
+  try {
+    await cli.getByRole('button', {name: 'Expand console'}).click();
+    await expect(cli.getByText('Loading…')).toBeVisible();
+    await search.fill('off');
+  } finally {
+    release();
+  }
+  await expect(cli.getByText('Connected', {exact: true})).toBeVisible();
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+  await expect(search).toBeFocused();
+  await page.keyboard.type('ice');
+  await expect(search).toHaveValue('office');
+});
+
 test('keeps the collapsed console compact and toggles it with Backquote', async ({page}) => {
   let connections = 0;
   await page.routeWebSocket('**/api/v1/console', () => { connections += 1; });

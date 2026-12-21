@@ -129,13 +129,18 @@ export class SmithproxyConsole extends LitElement {
   };
 
   private async openConsole(): Promise<void> {
+    const root = this.getRootNode();
+    if (!(root instanceof ShadowRoot || root instanceof Document)) return;
+    const opener = root.activeElement;
     await this.ensureTerminal();
     if (!this.expanded || !this.terminal) return;
     this.connect();
     requestAnimationFrame(() => {
       if (!this.expanded) return;
       this.fitAddon?.fit();
-      this.terminal?.focus();
+      // Loading xterm can outlast the user's move to a different control.
+      const current = root.activeElement;
+      if (!current || current === opener || current === this) this.terminal?.focus();
     });
   }
 
