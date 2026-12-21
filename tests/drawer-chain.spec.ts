@@ -14418,10 +14418,26 @@ for (const history of [
     const logs = page.locator('.logs-content');
     const filter = logs.getByRole('combobox', {name: history.filter});
     await filter.selectOption(history.value);
-    await page.route(`**/api/v1/${history.endpoint}/recent`, route => route.fulfill({json: history.empty}));
-    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    let unavailable = false;
+    await page.route(`**/api/v1/${history.endpoint}/recent`, route => route.fulfill(
+      unavailable ? {status: 503} : {json: history.empty},
+    ));
+    const refresh = () => page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await refresh();
     await expect(logs).toContainText(history.message);
     await expect(filter).toHaveValue(history.value);
+
+    unavailable = true;
+    await refresh();
+    await expect(logs).toContainText('Unavailable');
+    await expect(logs).not.toContainText(history.message);
+    await expect(logs).toContainText('Last successful update');
+    await expect(filter).toHaveValue(history.value);
+
+    unavailable = false;
+    await refresh();
+    await expect(logs).toContainText(history.message);
+    await expect(logs).not.toContainText('Unavailable');
     await logs.getByRole('button', {name: 'Clear filters'}).press('Enter');
     await expect(filter).toHaveCount(0);
     await expect(logs).toBeFocused();

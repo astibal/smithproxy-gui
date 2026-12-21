@@ -50,14 +50,16 @@ function matchesTechnicalField(query: string, ...fields: string[]): boolean {
   return query.length > 0 && fields.some(field => field.toLowerCase().includes(query));
 }
 
-// Search only the fields already available to the operator in this snapshot.
-function historyWarning(error: string | undefined, receivedAt: number | undefined) {
-  if (!error) return nothing;
+// A failed refresh cannot confirm an empty history, even with active filters.
+function historyStatus(error: string | undefined, receivedAt: number | undefined, emptyMessage?: string) {
+  if (!error) {
+    return emptyMessage ? html`<div class="metrics-message" role="status">${emptyMessage}</div>` : nothing;
+  }
   const received = receivedAt ? new Date(receivedAt) : undefined;
   return html`
     <div class="metrics-message" role="status">
       ${error}
-      ${received ? html`Showing records received at
+      ${received ? html`Last successful update
         <time datetime=${received.toISOString()}>${received.toLocaleString()}</time>.` : nothing}
     </div>
   `;
@@ -88,6 +90,7 @@ export function renderEvents(
     ? matches : matches.filter(event => event.category === filters.category);
   const controlPlaneCount = matches.filter(event => event.category === 'control-plane').length;
   const jobEventCount = matches.length - controlPlaneCount;
+  const noResults = allEvents.length ? 'No events match the current filters.' : emptyMessage;
   return html`
     <div class="section-head">
       <div>
@@ -127,10 +130,8 @@ export function renderEvents(
           @click=${() => { update({...filters, category}); }}>${label}</button>
       `)}
     </div>
-    ${historyWarning(error, receivedAt)}
-    ${events.length === 0 ? html`
-      <div class="metrics-message" role="status">${allEvents.length ? 'No events match the current filters.' : emptyMessage}</div>
-    ` : html`
+    ${historyStatus(error, receivedAt, events.length ? undefined : noResults)}
+    ${events.length === 0 ? nothing : html`
       <div class="event-list" role="list" aria-label="Operational events">
         ${repeat(events, event => event.id, event => html`
           <article class="event-row" role="listitem">
@@ -305,10 +306,8 @@ export function renderAudit(
         <button class="secondary" type="button" ?disabled=${older >= auditEntries.length}
           @click=${(event: MouseEvent) => showPage(event, older)}>Older</button>
       </div>` : nothing}
-    ${historyWarning(error, receivedAt)}
-    ${auditEntries.length === 0 ? html`
-      <div class="metrics-message" role="status">${emptyMessage}</div>
-    ` : html`
+    ${historyStatus(error, receivedAt, auditEntries.length ? undefined : emptyMessage)}
+    ${auditEntries.length === 0 ? nothing : html`
       <div class="event-list" role="list" aria-label="Management audit" @click=${trackDetails}>
         ${repeat(rows, entry => entry.id, entry => {
           const remainingTargets = Math.max(0, entry.targetCount - entry.targets.length);
