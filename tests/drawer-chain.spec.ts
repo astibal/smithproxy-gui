@@ -13654,6 +13654,51 @@ test('distinguishes a missing log module from an empty log', async ({page}) => {
   await expect(page.locator('.logs-content')).toHaveCount(0);
 });
 
+test('combines audit method, outcome and path across pages', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'});
+  const entries = Array.from({length: 60}, (_, index) => ({
+    id: `audit-${index + 1}`, occurred_at_unix_ms: Date.now() - 60000 + index,
+    request_id: `abc-${index + 1}`, operation: 'config.draft.commit',
+    outcome: index < 30 ? 'conflict' : 'succeeded',
+    authentication: index % 2 ? 'gateway' : 'session', actor: null,
+    target_count: 1, targets: [`policy.[${index}].action`], targets_truncated: false,
+  }));
+  await page.route('**/api/v1/audit/recent', route => route.fulfill({json: {
+    source: 'gui-core', actor_available: false, entries,
+  }}));
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Logs', exact: true}).click();
+  await page.getByRole('button', {name: 'Management audit'}).click();
+  const logs = page.locator('.logs-content');
+  const method = logs.getByRole('combobox', {name: 'Authentication', exact: true});
+  const outcome = logs.getByRole('combobox', {name: 'Outcome', exact: true});
+  const search = logs.getByRole('searchbox');
+  const rows = logs.getByRole('listitem');
+  const pages = logs.getByRole('group', {name: 'Audit pages'});
+
+  await pages.getByRole('button', {name: 'Older'}).click();
+  await method.selectOption('session');
+  await expect(pages).toContainText('1–25 of 30');
+  await outcome.selectOption('conflict');
+  await expect(rows).toHaveCount(15);
+  await search.fill('policy.[2].action');
+  await expect(rows).toHaveCount(1);
+  await expect(method).toHaveValue('session');
+  await expect(outcome).toHaveValue('conflict');
+  for (const width of [1280, 768, 390, 320]) {
+    await page.setViewportSize({width, height: 800});
+    await expect(method).toBeInViewport({ratio: 1});
+    expect(await logs.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+  await method.selectOption('gateway');
+  await expect(logs).toContainText('No audit records match the current filters.');
+  await logs.getByRole('button', {name: 'Clear filters'}).press('Enter');
+  await expect(search).toBeFocused();
+  await expect(method).toHaveValue('all');
+  await expect(outcome).toHaveValue('all');
+  await expect(pages).toContainText('1–25 of 60');
+});
+
 test('pages audit history newest first and searches beyond the visible page', async ({page}) => {
   await page.setViewportSize({width: 390, height: 800});
   await mockSystemApi(page, {smithproxy: 'ready'});

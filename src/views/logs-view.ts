@@ -3,7 +3,7 @@ import {html, nothing} from 'lit';
 import {repeat} from 'lit/directives/repeat.js';
 import type {AuditEntry, AuditSnapshot, EventSnapshot} from '../api/system-client';
 import {displayState} from '../state/system-status';
-import {defaultEventFilters, needsAttention, type AuditFilters, type EventFilters} from '../state/log-filters';
+import {defaultAuditFilters, defaultEventFilters, needsAttention, type AuditFilters, type EventFilters} from '../state/log-filters';
 
 function resultCount(visible: number, total: number, unit: 'event' | 'record') {
   const count = visible === total ? String(total) : `${visible} of ${total}`;
@@ -189,9 +189,12 @@ export function renderAudit(
     succeeded: 'Succeeded', conflict: 'Conflict', rejected: 'Rejected',
   })[outcome];
   const query = filters.query.trim().toLowerCase();
-  const lookupOnly = filters.exactRequest && filters.outcome === 'all';
+  const filterMethod = filters.authentication !== 'all';
+  const filterOutcome = filters.outcome !== 'all';
+  const lookupOnly = filters.exactRequest && !filterMethod && !filterOutcome;
   const auditEntries = snapshot.entries.filter(entry => {
-    if (filters.outcome !== 'all' && filters.outcome !== entry.outcome) return false;
+    if (filterMethod && filters.authentication !== entry.authentication) return false;
+    if (filterOutcome && filters.outcome !== entry.outcome) return false;
     if (filters.exactRequest) return entry.requestId === query;
     return !query || entry.authentication === query || [entry.requestId, entry.operation, auditOperationLabel(entry), ...entry.targets]
       .some(value => value.toLowerCase().includes(query));
@@ -231,7 +234,7 @@ export function renderAudit(
     </div>
     <div class="list-filters">
       ${searchField(filters.exactRequest ? 'Exact request ID' : 'Request ID, operation, path or authentication method',
-        filters.query, query => update({outcome: filters.outcome, query}))}
+        filters.query, query => update({authentication: filters.authentication, outcome: filters.outcome, query}))}
       <label class="list-filter">Outcome
         <select .value=${filters.outcome} @change=${(event: Event) => {
           const outcome = (event.currentTarget as HTMLSelectElement).value as AuditFilters['outcome'];
@@ -243,8 +246,19 @@ export function renderAudit(
           <option value="rejected">Rejected</option>
         </select>
       </label>
-      ${filters.query || filters.outcome !== 'all'
-        ? renderClearFilters(() => update({outcome: 'all', query: ''})) : nothing}
+      <label class="list-filter">Authentication
+        <select .value=${filters.authentication} @change=${(event: Event) => {
+          const authentication = (event.currentTarget as HTMLSelectElement).value as AuditFilters['authentication'];
+          update({...filters, authentication, firstRecordId: undefined});
+        }}>
+          <option value="all">All methods</option>
+          <option value="gateway">Gateway</option>
+          <option value="session">Session</option>
+          <option value="none">None</option>
+        </select>
+      </label>
+      ${filters.query || filterOutcome || filterMethod
+        ? renderClearFilters(() => update(defaultAuditFilters)) : nothing}
     </div>
     ${auditEntries.length > pageSize || start > 0 ? html`
       <div class="event-filters audit-pages" role="group" aria-label="Audit pages">

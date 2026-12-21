@@ -15,6 +15,9 @@ export function needsAttention(event: OperationalEvent): boolean {
 export interface AuditFilters {
   firstRecordId?: string | undefined;
   exactRequest?: boolean;
+  authentication: 'all' | AuditEntry['authentication'];
   outcome: 'all' | AuditEntry['outcome'];
   query: string;
 }
+
+export const defaultAuditFilters: AuditFilters = {authentication: 'all', outcome: 'all', query: ''};

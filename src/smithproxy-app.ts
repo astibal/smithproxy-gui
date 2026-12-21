@@ -106,7 +106,7 @@ import {
   statusTone,
   type SystemStatus,
 } from './state/system-status';
-import {defaultEventFilters, needsAttention, type AuditFilters} from './state/log-filters';
+import {defaultAuditFilters, defaultEventFilters, needsAttention, type AuditFilters} from './state/log-filters';
 import {smithproxyAppStyles} from './app/smithproxy-app.styles';
 import {
   navigation,
@@ -492,7 +492,7 @@ export class SmithproxyApp extends LitElement {
   @state() private eventStreamReconnectCount = 0;
   @state() private eventFilters = defaultEventFilters;
   @state() private draftAuditLookup: AuditFilters | undefined;
-  @state() private auditFilters: AuditFilters = {outcome: 'all', query: ''};
+  @state() private auditFilters: AuditFilters = defaultAuditFilters;
   @state() private policyListQuery = '';
   @state() private policyStatusFilter: PolicyStatusFilter = 'all';
   @state() private policyActionFilter = 'all';
@@ -12815,7 +12815,7 @@ export class SmithproxyApp extends LitElement {
 
   private async findAuditRequest(requestId: string): Promise<void> {
     if (!this.auditAvailable) return;
-    this.draftAuditLookup = {outcome: 'all', query: requestId, exactRequest: true};
+    this.draftAuditLookup = {...defaultAuditFilters, query: requestId, exactRequest: true};
     this.activeSection = 'Logs';
     this.logsView = 'audit';
     this.logsNavigationExpanded = true;
