@@ -14950,7 +14950,6 @@ export class SmithproxyApp extends LitElement {
         atomically with the change: ${missingGroups.join(', ')}.
       </div>` : nothing}
       <nav class="settings-section-nav" aria-label="System settings sections">
-        <span>Jump to</span>
         ${settingsEditorSections
           .filter(section => section.group !== 'debug' || this.snapshot?.debug)
           .map(section => html`

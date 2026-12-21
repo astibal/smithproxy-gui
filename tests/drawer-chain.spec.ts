@@ -1404,6 +1404,7 @@ test('keeps system section shortcuts accessible while editing on a phone', async
   const editor = page.getByRole('dialog', {name: 'Edit System settings'});
   const nav = editor.getByRole('navigation', {name: 'System settings sections'});
   expect(await nav.evaluate(bar => bar.scrollHeight <= bar.clientHeight)).toBe(true);
+  await expect(nav.getByRole('button', {name: 'Listeners'})).toBeInViewport({ratio: 1});
   await expect(nav).toBeInViewport({ratio: 1});
   await page.setViewportSize({width: 320, height: 780});
   for (const selector of ['.topbar h1', '.drawer-head', '.drawer-title h2']) {

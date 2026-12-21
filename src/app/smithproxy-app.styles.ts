@@ -915,8 +915,6 @@ export const smithproxyAppStyles = css`
     display: flex; flex-wrap: nowrap; gap: 6px; align-items: center; overflow-x: auto; scrollbar-width: thin;
     height: var(--section-bar-height); box-sizing: border-box; white-space: nowrap;
     margin: 0 0 16px; padding: 4px; border-bottom: 1px solid var(--app-border); background: var(--app-surface); }
-  .settings-section-nav > span { align-self: center; margin-right: 3px; color: var(--app-muted); font-size: 11px;
-    font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
   .settings-section-nav button { flex: none; min-height: 32px; display: block; width: auto; padding: 5px 8px; border: 1px solid var(--app-border);
     border-radius: 3px; background: var(--app-canvas); color: var(--app-muted); font: inherit; font-size: 11px;
     text-align: center; cursor: pointer; }
