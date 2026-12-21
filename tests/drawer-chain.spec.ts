@@ -1251,6 +1251,14 @@ test('offers the slide-out CLI only when a real broker capability is available',
   await expect.poll(() => cliConnections).toBe(2);
   await expect.poll(() => cliInputs.length).toBe(2);
   expect(cliInputs.at(-1)?.toString()).toBe('configure engine\redit policy\redit [0]\r');
+
+  // Reconnecting inside the same drawer must also navigate from the CLI root.
+  await objectConsole.getByRole('button', {name: 'Disconnect'}).click();
+  await objectConsole.getByRole('button', {name: 'Reconnect'}).click();
+  await expect.poll(() => cliConnections).toBe(3);
+  await expect.poll(() => cliInputs.map(input => input.toString())).toEqual(
+    Array(3).fill('configure engine\redit policy\redit [0]\r'),
+  );
 });
 
 test('keeps terminal Escape inside the CLI while reviewing search results', async ({page}) => {

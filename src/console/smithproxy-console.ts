@@ -128,6 +128,12 @@ export class SmithproxyConsole extends LitElement {
     this.requestToggle();
   };
 
+  private reconnect(): void {
+    // A new broker connection starts at the root. Restore only the drawer path.
+    if (this.contextual) this.openAt(this.commands);
+    else void this.openConsole();
+  }
+
   private async openConsole(): Promise<void> {
     const root = this.getRootNode();
     if (!(root instanceof ShadowRoot || root instanceof Document)) return;
@@ -267,7 +273,7 @@ export class SmithproxyConsole extends LitElement {
             <span class="state ${this.connectionState}">${consoleLabels[this.connectionState]}</span>
           </button>
           ${this.expanded && canReconnect ? html`
-            <button class="action" type="button" @click=${() => { void this.openConsole(); }}>Reconnect</button>` : nothing}
+            <button class="action" type="button" @click=${this.reconnect}>Reconnect</button>` : nothing}
           ${this.expanded && this.connectionState === 'connected' ? html`
             <button class="action" type="button"
               @click=${() => this.disconnect()}>Disconnect</button>` : nothing}
