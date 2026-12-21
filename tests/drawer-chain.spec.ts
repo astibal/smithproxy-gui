@@ -6696,6 +6696,10 @@ test('requires an explicit decision before closing unsaved drawer changes', asyn
   await expect(editor.getByRole('alert')).toHaveText('Discard unsaved changes in this editor?');
   await expect(editor.getByRole('button', {name: 'Keep editing'})).toBeFocused();
   await expectNoWcagViolations(page);
+  await page.keyboard.press('Escape');
+  await expect(editor.getByRole('alert')).toHaveCount(0);
+  await expect(editor.getByLabel('Name')).toHaveValue('Unsaved policy');
+  await page.keyboard.press('Escape');
   await editor.getByRole('button', {name: 'Keep editing'}).click();
   await expect(editor.getByRole('status')).toHaveText('Unsaved changes');
 

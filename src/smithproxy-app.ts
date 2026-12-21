@@ -8727,7 +8727,11 @@ export class SmithproxyApp extends LitElement {
 
     if (event.key === 'Escape' && this.drawers.length > 0) {
       event.preventDefault();
-      this.requestCloseDrawer(this.drawers.length - 1);
+      if (this.pendingCloseIndex !== undefined) {
+        this.keepEditing();
+      } else {
+        this.requestCloseDrawer(this.drawers.length - 1);
+      }
       return;
     }
     if (this.activeSection === 'Search' && !this.drawers.length) {
