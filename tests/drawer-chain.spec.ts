@@ -11569,6 +11569,36 @@ test('finds capture controls and returns to their pending values without echoing
   await expect(ttl).toBeInViewport({ratio: 1});
 });
 
+test('uses the editor wording for inverted profile switches in search', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 720});
+  await mockSystemApi(page, {
+    smithproxy: 'ready',
+    initialDraftChanges: [
+      {path: 'tls_profiles.[0].left_disable_reuse', value: true},
+      {path: 'tls_profiles.[0].alpn_block', value: true},
+    ],
+  }, true);
+  await page.goto('/');
+  await expect(page.getByText('Config: Ready')).toBeVisible();
+  const search = page.getByRole('searchbox', {name: 'Search', exact: true});
+  for (const [query, label, choice] of [
+    ['left_disable_reuse', 'Downstream session reuse', 'Disabled'],
+    ['upstream session reuse', 'Upstream session reuse', 'Allowed'],
+    ['ALPN negotiation', 'ALPN negotiation', 'Blocked'],
+    ['Allow self-signed certificates', 'Allow self-signed certificates', 'Rejected'],
+  ] as const) {
+    await search.fill(query);
+    const results = page.getByRole('group', {name: 'Search results'});
+    const result = results.getByRole('button').filter({hasText: label});
+    await expect(result).toContainText(`${label}: ${choice}`);
+    await result.click();
+    const control = page.getByRole('dialog').getByLabel(label, {exact: true});
+    await expect(control.locator('option:checked')).toHaveText(choice);
+    await expect(control).toBeInViewport({ratio: 1});
+    await page.keyboard.press('Escape');
+  }
+});
+
 test('reveals matching profile timeouts and pending capture limits from search', async ({page}) => {
   await page.setViewportSize({width: 390, height: 720});
   await mockSystemApi(page, {

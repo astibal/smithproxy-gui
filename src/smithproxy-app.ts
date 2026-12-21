@@ -1,6 +1,7 @@
 import {
   channelAction, channelId, forwardingChannels, sessionChannels, sshChannels, type SshChannel,
 } from './config/ssh-channels';
+import {profileToggles, type ProfileToggle} from './config/profile-toggles';
 import {LitElement, html, nothing, type PropertyValues, type TemplateResult} from 'lit';
 import {customElement, property, state} from 'lit/decorators.js';
 import {keyed} from 'lit/directives/keyed.js';
@@ -9810,11 +9811,13 @@ export class SmithproxyApp extends LitElement {
 
     // Keep the field alongside the displayed value. Only search the existing
     // allowlist, including its aliases, never the serialized profile.
-    type Field = {label: string; value: string | number};
+    type Field = {label: string; value: string | number; key?: string};
     const scalar = (field: string, fallback: string | number, label = field): Field =>
       ({label, value: value(field, fallback)});
-    const booleanNumber = (field: string, fallback: boolean): Field =>
-      ({label: field, value: Number(value(field, fallback))});
+    const toggle = (field: ProfileToggle, fallback: boolean): Field => {
+      const {label, trueLabel, falseLabel} = profileToggles[field];
+      return {key: field, label, value: value(field, fallback) ? trueLabel : falseLabel};
+    };
     const strings = (field: string, fallback: ReadonlyArray<string>, label: string): Field[] => {
       const items = prefix ? this.presentedListValue(`${prefix}${field}`, fallback, 'string') : fallback;
       return items.map(value => ({label, value}));
@@ -9834,31 +9837,31 @@ export class SmithproxyApp extends LitElement {
       'destination address', 'destination port', 'load balancing', 'rewrite sni',
     );
     if (item.tls) values.push(
-      booleanNumber('inspect', item.tls.inspect), booleanNumber('use_pfs', item.tls.usePfs),
-      booleanNumber('left_use_pfs', item.tls.leftUsePfs),
-      booleanNumber('right_use_pfs', item.tls.rightUsePfs),
-      booleanNumber('left_disable_reuse', item.tls.leftDisableReuse),
-      booleanNumber('right_disable_reuse', item.tls.rightDisableReuse),
-      booleanNumber('allow_untrusted_issuers', item.tls.allowUntrustedIssuers),
-      booleanNumber('allow_invalid_certs', item.tls.allowInvalidCertificates),
-      booleanNumber('allow_self_signed', item.tls.allowSelfSigned),
-      booleanNumber('ct_enable', item.tls.certificateTransparency),
+      toggle('inspect', item.tls.inspect), toggle('use_pfs', item.tls.usePfs),
+      toggle('left_use_pfs', item.tls.leftUsePfs),
+      toggle('right_use_pfs', item.tls.rightUsePfs),
+      toggle('left_disable_reuse', item.tls.leftDisableReuse),
+      toggle('right_disable_reuse', item.tls.rightDisableReuse),
+      toggle('allow_untrusted_issuers', item.tls.allowUntrustedIssuers),
+      toggle('allow_invalid_certs', item.tls.allowInvalidCertificates),
+      toggle('allow_self_signed', item.tls.allowSelfSigned),
+      toggle('ct_enable', item.tls.certificateTransparency),
       scalar('ocsp_mode', item.tls.ocspMode, 'OCSP certificate checks'),
-      booleanNumber('ocsp_stapling', item.tls.ocspStapling),
+      toggle('ocsp_stapling', item.tls.ocspStapling),
       scalar('ocsp_stapling_mode', item.tls.ocspStaplingMode, 'OCSP stapling policy'),
-      booleanNumber('alpn_block', item.tls.blockAlpn),
-      booleanNumber('sni_based_cert', item.tls.sniBasedCertificates),
-      booleanNumber('ip_based_cert', item.tls.ipBasedCertificates),
-      booleanNumber('only_custom_certs', item.tls.onlyCustomCertificates),
-      booleanNumber('no_fallback_bypass', item.tls.noFallbackBypass),
-      booleanNumber('sni_filter_use_dns_cache', item.tls.sniFilterUsesDnsCache),
-      booleanNumber('sni_filter_use_dns_domain_tree', item.tls.sniFilterUsesDnsDomainTree),
+      toggle('alpn_block', item.tls.blockAlpn),
+      toggle('sni_based_cert', item.tls.sniBasedCertificates),
+      toggle('ip_based_cert', item.tls.ipBasedCertificates),
+      toggle('only_custom_certs', item.tls.onlyCustomCertificates),
+      toggle('no_fallback_bypass', item.tls.noFallbackBypass),
+      toggle('sni_filter_use_dns_cache', item.tls.sniFilterUsesDnsCache),
+      toggle('sni_filter_use_dns_domain_tree', item.tls.sniFilterUsesDnsDomainTree),
       ...numbers('redirect_warning_ports', item.tls.redirectWarningPorts),
-      booleanNumber('failed_certcheck_replacement', item.tls.failedCertificateReplacement),
-      booleanNumber('failed_certcheck_override', item.tls.failedCertificateOverride),
+      toggle('failed_certcheck_replacement', item.tls.failedCertificateReplacement),
+      toggle('failed_certcheck_override', item.tls.failedCertificateOverride),
       scalar('failed_certcheck_override_timeout', item.tls.failedCertificateOverrideTimeout, 'Override timeout'),
       scalar('failed_certcheck_override_timeout_type', item.tls.failedCertificateOverrideTimeoutType, 'Override timeout behavior'),
-      booleanNumber('sslkeylog', item.tls.sslKeyLog),
+      toggle('sslkeylog', item.tls.sslKeyLog),
       scalar('client_hello_timeout', item.tls.clientHelloTimeoutMs, 'Client hello timeout'),
       scalar('handshake_timeout', item.tls.handshakeTimeoutMs, 'Handshake timeout'),
       {label: 'SNI bypass rules', value: item.tls.sniBypass.length},
@@ -9868,21 +9871,21 @@ export class SmithproxyApp extends LitElement {
     );
     if (item.detection) values.push(
       scalar('mode', item.detection.mode, 'Detection phase'),
-      booleanNumber('engines_enabled', item.detection.enginesEnabled),
-      booleanNumber('kb_enabled', item.detection.knowledgeBaseEnabled),
+      toggle('engines_enabled', item.detection.enginesEnabled),
+      toggle('kb_enabled', item.detection.knowledgeBaseEnabled),
       'detection phase', 'l7 engines', 'knowledge base',
     );
     if (item.content) values.push(
-      booleanNumber('write_payload', item.content.writePayload),
+      toggle('write_payload', item.content.writePayload),
       scalar('write_format', item.content.writeFormat, 'Capture format'),
       scalar('write_limit_client', item.content.writeLimitClient, 'Client capture limit (bytes)'),
       scalar('write_limit_server', item.content.writeLimitServer, 'Server capture limit (bytes)'),
-      booleanNumber('webhook_enable', item.content.webhookEnabled),
-      booleanNumber('webhook_lock_traffic', item.content.webhookLocksTraffic),
-      booleanNumber('ja4_tls_ch', item.content.ja4TlsClientHello),
-      booleanNumber('ja4_tls_ch_ignore_sni', item.content.ja4TlsClientHelloIgnoresSni),
-      booleanNumber('ja4_tls_sh', item.content.ja4TlsServerHello),
-      booleanNumber('ja4_http', item.content.ja4Http),
+      toggle('webhook_enable', item.content.webhookEnabled),
+      toggle('webhook_lock_traffic', item.content.webhookLocksTraffic),
+      toggle('ja4_tls_ch', item.content.ja4TlsClientHello),
+      toggle('ja4_tls_ch_ignore_sni', item.content.ja4TlsClientHelloIgnoresSni),
+      toggle('ja4_tls_sh', item.content.ja4TlsServerHello),
+      toggle('ja4_http', item.content.ja4Http),
       {label: 'Content rules', value: item.content.ruleCount},
       {label: 'Session filter configured', value: Number(item.content.sessionFilterConfigured)},
       'payload capture', 'capture format', 'webhook', 'ja4', 'content rules',
@@ -9897,9 +9900,9 @@ export class SmithproxyApp extends LitElement {
       'host key', 'forwarding',
     );
     if (item.dns) values.push(
-      booleanNumber('match_request_id', item.dns.matchRequestId),
-      booleanNumber('randomize_id', item.dns.randomizeId),
-      booleanNumber('cached_responses', item.dns.cachedResponses),
+      toggle('match_request_id', item.dns.matchRequestId),
+      toggle('randomize_id', item.dns.randomizeId),
+      toggle('cached_responses', item.dns.cachedResponses),
       'request id', 'randomize', 'cached responses',
     );
     if (item.script) {
@@ -9911,15 +9914,20 @@ export class SmithproxyApp extends LitElement {
       );
     }
     if (item.authentication) values.push(
-      booleanNumber('authenticate', item.authentication.authenticate),
-      booleanNumber('resolve', item.authentication.resolve),
+      toggle('authenticate', item.authentication.authenticate),
+      toggle('resolve', item.authentication.resolve),
       {label: 'Identity mappings', value: item.authentication.identityCount},
       'authenticate', 'resolve identities', 'identity mappings',
     );
     // Prefer a value match over a partial label or a general category alias.
     const fields = values.filter((candidate): candidate is Field => typeof candidate !== 'string');
-    const match = fields.find(field => this.searchMatches([field.value], query)) ??
-      fields.find(field => this.searchMatches([field.label], query));
+    const matchesLabel = (field: Field) => {
+      const label = field.label.toLocaleLowerCase();
+      // Keep short terms such as "go" from matching inside "negotiation".
+      if (query.length < 3) return label.split(/[^a-z0-9]+/u).some(word => word.startsWith(query));
+      return label.includes(query) || field.key?.includes(query);
+    };
+    const match = fields.find(field => this.searchMatches([field.value], query)) ?? fields.find(matchesLabel);
     if (match) return {detail: `${item.type} · ${match.label}: ${match.value}`, label: match.label};
 
     const alias = values.find(candidate => typeof candidate === 'string' && candidate.includes(query));
@@ -14271,12 +14279,15 @@ export class SmithproxyApp extends LitElement {
       : [];
     const fieldReadOnly = (field: string): boolean =>
       prefix ? this.originReadOnly(`${prefix}${field}`, mappedReadOnly) : mappedReadOnly;
-    const booleanSelect = (
-      id: string, field: string, value: boolean,
-      trueLabel = 'Enabled', falseLabel = 'Disabled',
-    ) => this.renderBooleanSelect(
-      id, persistent(field, value), fieldReadOnly(field), trueLabel, falseLabel,
-    );
+    const booleanSelect = (field: ProfileToggle, value: boolean) => {
+      const toggle = profileToggles[field];
+      const id = `${toggle.id}-${entry.id}`;
+      return html`
+        <label for=${id}>${toggle.label}</label>
+        ${this.renderBooleanSelect(id, persistent(field, value), fieldReadOnly(field),
+          toggle.trueLabel, toggle.falseLabel)}
+      `;
+    };
     const channelSelect = (channel: SshChannel) => {
       if (!ssh) return nothing;
       const id = `${channelId(channel)}-${entry.id}`;
@@ -14342,40 +14353,29 @@ export class SmithproxyApp extends LitElement {
             <legend>Inspection and TLS sessions</legend>
             <p>Core interception behavior, forward secrecy, and connection reuse.</p>
             <div class="form-grid">
-          <label for="tls-inspect-${entry.id}">Inspection</label>
-          ${booleanSelect(`tls-inspect-${entry.id}`, 'inspect', tls.inspect)}
-          <label for="tls-use-pfs-${entry.id}">Perfect forward secrecy</label>
-          ${booleanSelect(`tls-use-pfs-${entry.id}`, 'use_pfs', tls.usePfs)}
-          <label for="tls-left-use-pfs-${entry.id}">Downstream PFS</label>
-          ${booleanSelect(`tls-left-use-pfs-${entry.id}`, 'left_use_pfs', tls.leftUsePfs)}
-          <label for="tls-right-use-pfs-${entry.id}">Upstream PFS</label>
-          ${booleanSelect(`tls-right-use-pfs-${entry.id}`, 'right_use_pfs', tls.rightUsePfs)}
-          <label for="tls-left-disable-reuse-${entry.id}">Downstream session reuse</label>
-          ${booleanSelect(`tls-left-disable-reuse-${entry.id}`, 'left_disable_reuse', tls.leftDisableReuse, 'Disabled', 'Allowed')}
-          <label for="tls-right-disable-reuse-${entry.id}">Upstream session reuse</label>
-          ${booleanSelect(`tls-right-disable-reuse-${entry.id}`, 'right_disable_reuse', tls.rightDisableReuse, 'Disabled', 'Allowed')}
+              ${booleanSelect('inspect', tls.inspect)}
+              ${booleanSelect('use_pfs', tls.usePfs)}
+              ${booleanSelect('left_use_pfs', tls.leftUsePfs)}
+              ${booleanSelect('right_use_pfs', tls.rightUsePfs)}
+              ${booleanSelect('left_disable_reuse', tls.leftDisableReuse)}
+              ${booleanSelect('right_disable_reuse', tls.rightDisableReuse)}
             </div>
           </fieldset>
           <fieldset class="editor-group">
             <legend>Certificate validation</legend>
             <p>Controls which upstream certificates are accepted and how revocation evidence is checked.</p>
             <div class="form-grid">
-          <label for="tls-allow-untrusted-${entry.id}">Allow untrusted issuers</label>
-          ${booleanSelect(`tls-allow-untrusted-${entry.id}`, 'allow_untrusted_issuers', tls.allowUntrustedIssuers, 'Allowed', 'Rejected')}
-          <label for="tls-allow-invalid-${entry.id}">Allow invalid certificates</label>
-          ${booleanSelect(`tls-allow-invalid-${entry.id}`, 'allow_invalid_certs', tls.allowInvalidCertificates, 'Allowed', 'Rejected')}
-          <label for="tls-allow-self-signed-${entry.id}">Allow self-signed certificates</label>
-          ${booleanSelect(`tls-allow-self-signed-${entry.id}`, 'allow_self_signed', tls.allowSelfSigned, 'Allowed', 'Rejected')}
-          <label for="tls-certificate-transparency-${entry.id}">Certificate transparency</label>
-          ${booleanSelect(`tls-certificate-transparency-${entry.id}`, 'ct_enable', tls.certificateTransparency)}
+              ${booleanSelect('allow_untrusted_issuers', tls.allowUntrustedIssuers)}
+              ${booleanSelect('allow_invalid_certs', tls.allowInvalidCertificates)}
+              ${booleanSelect('allow_self_signed', tls.allowSelfSigned)}
+              ${booleanSelect('ct_enable', tls.certificateTransparency)}
           <label for="tls-ocsp-mode-${entry.id}">OCSP certificate checks</label>
           <select id="tls-ocsp-mode-${entry.id}" .value=${String(persistent('ocsp_mode', tls.ocspMode))}
             ?disabled=${fieldReadOnly('ocsp_mode')}>
             <option value="0">Disabled</option><option value="1">Leaf certificate</option>
             <option value="2">Full chain</option>
           </select>
-          <label for="tls-ocsp-stapling-${entry.id}">OCSP stapling</label>
-          ${booleanSelect(`tls-ocsp-stapling-${entry.id}`, 'ocsp_stapling', tls.ocspStapling)}
+              ${booleanSelect('ocsp_stapling', tls.ocspStapling)}
           <label for="tls-ocsp-stapling-mode-${entry.id}">OCSP stapling policy</label>
           <select id="tls-ocsp-stapling-mode-${entry.id}"
             .value=${String(persistent('ocsp_stapling_mode', tls.ocspStaplingMode))}
@@ -14388,20 +14388,13 @@ export class SmithproxyApp extends LitElement {
             <legend>Certificate selection and bypass</legend>
             <p>Selects generated or custom certificates and defines explicit bypass behavior.</p>
             <div class="form-grid">
-          <label for="tls-block-alpn-${entry.id}">ALPN negotiation</label>
-          ${booleanSelect(`tls-block-alpn-${entry.id}`, 'alpn_block', tls.blockAlpn, 'Blocked', 'Allowed')}
-          <label for="tls-sni-cert-${entry.id}">SNI certificate lookup</label>
-          ${booleanSelect(`tls-sni-cert-${entry.id}`, 'sni_based_cert', tls.sniBasedCertificates)}
-          <label for="tls-ip-cert-${entry.id}">IP certificate lookup</label>
-          ${booleanSelect(`tls-ip-cert-${entry.id}`, 'ip_based_cert', tls.ipBasedCertificates)}
-          <label for="tls-custom-only-${entry.id}">Custom certificates only</label>
-          ${booleanSelect(`tls-custom-only-${entry.id}`, 'only_custom_certs', tls.onlyCustomCertificates, 'Required', 'Not required')}
-          <label for="tls-no-fallback-${entry.id}">Fallback bypass</label>
-          ${booleanSelect(`tls-no-fallback-${entry.id}`, 'no_fallback_bypass', tls.noFallbackBypass, 'Blocked', 'Allowed')}
-          <label for="tls-sni-dns-cache-${entry.id}">SNI filter DNS cache</label>
-          ${booleanSelect(`tls-sni-dns-cache-${entry.id}`, 'sni_filter_use_dns_cache', tls.sniFilterUsesDnsCache)}
-          <label for="tls-sni-dns-tree-${entry.id}">SNI filter DNS tree</label>
-          ${booleanSelect(`tls-sni-dns-tree-${entry.id}`, 'sni_filter_use_dns_domain_tree', tls.sniFilterUsesDnsDomainTree)}
+              ${booleanSelect('alpn_block', tls.blockAlpn)}
+              ${booleanSelect('sni_based_cert', tls.sniBasedCertificates)}
+              ${booleanSelect('ip_based_cert', tls.ipBasedCertificates)}
+              ${booleanSelect('only_custom_certs', tls.onlyCustomCertificates)}
+              ${booleanSelect('no_fallback_bypass', tls.noFallbackBypass)}
+              ${booleanSelect('sni_filter_use_dns_cache', tls.sniFilterUsesDnsCache)}
+              ${booleanSelect('sni_filter_use_dns_domain_tree', tls.sniFilterUsesDnsDomainTree)}
           <span class="form-label">Certificate warning ports</span>
           ${this.renderTlsWarningPortEditor(
             entry, persistentNumbers('redirect_warning_ports', tls.redirectWarningPorts),
@@ -14413,10 +14406,8 @@ export class SmithproxyApp extends LitElement {
             <legend>Certificate failure handling</legend>
             <p>Defines replacement and temporary override behavior after validation fails.</p>
             <div class="form-grid">
-          <label for="tls-failed-replacement-${entry.id}">Certificate failure replacement</label>
-          ${booleanSelect(`tls-failed-replacement-${entry.id}`, 'failed_certcheck_replacement', tls.failedCertificateReplacement)}
-          <label for="tls-failed-override-${entry.id}">Certificate failure override</label>
-          ${booleanSelect(`tls-failed-override-${entry.id}`, 'failed_certcheck_override', tls.failedCertificateOverride)}
+              ${booleanSelect('failed_certcheck_replacement', tls.failedCertificateReplacement)}
+              ${booleanSelect('failed_certcheck_override', tls.failedCertificateOverride)}
           <label for="tls-failed-override-timeout-${entry.id}">Override timeout</label>
           <input id="tls-failed-override-timeout-${entry.id}" type="number" min="1" max="2147483647"
             .value=${String(persistent('failed_certcheck_override_timeout', tls.failedCertificateOverrideTimeout))}
@@ -14433,8 +14424,7 @@ export class SmithproxyApp extends LitElement {
             <legend>Timing and diagnostics</legend>
             <p>Handshake deadlines, client-certificate response, alerts, and diagnostic output.</p>
             <div class="form-grid">
-          <label for="tls-key-log-${entry.id}">SSL key logging</label>
-          ${booleanSelect(`tls-key-log-${entry.id}`, 'sslkeylog', tls.sslKeyLog)}
+              ${booleanSelect('sslkeylog', tls.sslKeyLog)}
           <label for="tls-hello-timeout-${entry.id}">Client hello timeout</label>
           <input id="tls-hello-timeout-${entry.id}" type="number" min="1" max="2147483647"
             .value=${String(persistent('client_hello_timeout', tls.clientHelloTimeoutMs))}
@@ -14472,18 +14462,8 @@ export class SmithproxyApp extends LitElement {
             ?disabled=${fieldReadOnly('mode')}>
             <option value="0">Disabled</option><option value="1">Pre-read</option><option value="2">Post-read</option>
           </select>
-          <label for="detection-engines-${entry.id}">L7 engines</label>
-          <select id="detection-engines-${entry.id}"
-            .value=${String(persistent('engines_enabled', detection.enginesEnabled))}
-            ?disabled=${fieldReadOnly('engines_enabled')}>
-            <option value="true">Enabled</option><option value="false">Disabled</option>
-          </select>
-          <label for="detection-kb-${entry.id}">Knowledge base</label>
-          <select id="detection-kb-${entry.id}"
-            .value=${String(persistent('kb_enabled', detection.knowledgeBaseEnabled))}
-            ?disabled=${fieldReadOnly('kb_enabled')}>
-            <option value="true">Enabled</option><option value="false">Disabled</option>
-          </select>
+              ${booleanSelect('engines_enabled', detection.enginesEnabled)}
+              ${booleanSelect('kb_enabled', detection.knowledgeBaseEnabled)}
             </div>
           </fieldset>
         ` : content ? html`
@@ -14491,8 +14471,7 @@ export class SmithproxyApp extends LitElement {
             <legend>Payload capture</legend>
             <p>Controls whether traffic payloads are retained and which capture format is used.</p>
             <div class="form-grid">
-          <label for="content-write-payload-${entry.id}">Payload capture</label>
-          ${booleanSelect(`content-write-payload-${entry.id}`, 'write_payload', content.writePayload)}
+              ${booleanSelect('write_payload', content.writePayload)}
           <label for="content-format-${entry.id}">Capture format</label>
           <select id="content-format-${entry.id}" .value=${persistent('write_format', content.writeFormat)}
             ?disabled=${fieldReadOnly('write_format')}>
@@ -14515,24 +14494,18 @@ export class SmithproxyApp extends LitElement {
             <legend>Webhook delivery</legend>
             <p>Forwards matching traffic to the configured webhook and optionally locks it for processing.</p>
             <div class="form-grid">
-          <label for="content-webhook-${entry.id}">Webhook</label>
-          ${booleanSelect(`content-webhook-${entry.id}`, 'webhook_enable', content.webhookEnabled)}
-          <label for="content-webhook-lock-${entry.id}">Webhook traffic lock</label>
-          ${booleanSelect(`content-webhook-lock-${entry.id}`, 'webhook_lock_traffic', content.webhookLocksTraffic)}
+              ${booleanSelect('webhook_enable', content.webhookEnabled)}
+              ${booleanSelect('webhook_lock_traffic', content.webhookLocksTraffic)}
             </div>
           </fieldset>
           <fieldset class="editor-group">
             <legend>Traffic fingerprints</legend>
             <p>Selects the JA4 metadata calculated for matching sessions.</p>
             <div class="form-grid">
-          <label for="content-ja4-client-${entry.id}">JA4 TLS ClientHello</label>
-          ${booleanSelect(`content-ja4-client-${entry.id}`, 'ja4_tls_ch', content.ja4TlsClientHello)}
-          <label for="content-ja4-ignore-sni-${entry.id}">JA4 ignores SNI</label>
-          ${booleanSelect(`content-ja4-ignore-sni-${entry.id}`, 'ja4_tls_ch_ignore_sni', content.ja4TlsClientHelloIgnoresSni, 'Yes', 'No')}
-          <label for="content-ja4-server-${entry.id}">JA4 TLS ServerHello</label>
-          ${booleanSelect(`content-ja4-server-${entry.id}`, 'ja4_tls_sh', content.ja4TlsServerHello)}
-          <label for="content-ja4-http-${entry.id}">JA4 HTTP</label>
-          ${booleanSelect(`content-ja4-http-${entry.id}`, 'ja4_http', content.ja4Http)}
+              ${booleanSelect('ja4_tls_ch', content.ja4TlsClientHello)}
+              ${booleanSelect('ja4_tls_ch_ignore_sni', content.ja4TlsClientHelloIgnoresSni)}
+              ${booleanSelect('ja4_tls_sh', content.ja4TlsServerHello)}
+              ${booleanSelect('ja4_http', content.ja4Http)}
             </div>
           </fieldset>
           <fieldset class="editor-group">
@@ -14631,21 +14604,9 @@ export class SmithproxyApp extends LitElement {
             <legend>DNS transaction handling</legend>
             <p>Controls request identity checks and response behavior for intercepted DNS traffic.</p>
             <div class="form-grid">
-          <label for="dns-match-${entry.id}">Match request ID</label>
-          <select id="dns-match-${entry.id}" .value=${String(persistent('match_request_id', dns.matchRequestId))}
-            ?disabled=${fieldReadOnly('match_request_id')}>
-            <option value="true">Enabled</option><option value="false">Disabled</option>
-          </select>
-          <label for="dns-randomize-${entry.id}">Randomize upstream ID</label>
-          <select id="dns-randomize-${entry.id}" .value=${String(persistent('randomize_id', dns.randomizeId))}
-            ?disabled=${fieldReadOnly('randomize_id')}>
-            <option value="true">Enabled</option><option value="false">Disabled</option>
-          </select>
-          <label for="dns-cached-${entry.id}">Cached responses</label>
-          <select id="dns-cached-${entry.id}" .value=${String(persistent('cached_responses', dns.cachedResponses))}
-            ?disabled=${fieldReadOnly('cached_responses')}>
-            <option value="true">Enabled</option><option value="false">Disabled</option>
-          </select>
+              ${booleanSelect('match_request_id', dns.matchRequestId)}
+              ${booleanSelect('randomize_id', dns.randomizeId)}
+              ${booleanSelect('cached_responses', dns.cachedResponses)}
             </div>
           </fieldset>
         ` : script ? html`
@@ -14670,10 +14631,8 @@ export class SmithproxyApp extends LitElement {
             <p>Compatibility controls for obsolete identity profiles; new deployments should not depend on them.</p>
             <div class="form-grid">
           <label>Lifecycle</label><span>Deprecated compatibility profile</span>
-          <label for="auth-authenticate-${entry.id}">Authenticate</label>
-          ${booleanSelect(`auth-authenticate-${entry.id}`, 'authenticate', authentication.authenticate)}
-          <label for="auth-resolve-${entry.id}">Resolve identities</label>
-          ${booleanSelect(`auth-resolve-${entry.id}`, 'resolve', authentication.resolve)}
+              ${booleanSelect('authenticate', authentication.authenticate)}
+              ${booleanSelect('resolve', authentication.resolve)}
           <label>Identity mappings</label>
           <button class="reference" type="button" ?disabled=${mappedReadOnly}
             @click=${(event: MouseEvent) => this.openAuthIdentities(
