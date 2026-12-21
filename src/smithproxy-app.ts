@@ -11623,13 +11623,13 @@ export class SmithproxyApp extends LitElement {
     const hasSample = interfaces.lastSuccessAtUnixMs !== null;
     const invalidSample = hasSample && (!inventoryValid || !synchronizationClean);
     const diagnosticsTone = invalidSample ? 'danger' : presentation.tone;
-    let diagnosticsLabel = presentation.label;
+    let diagnosticsLabel = this.monitoringSampleLabel(presentation, interfaces.lastSuccessAtUnixMs);
     if (hasSample && !interfaces.snapshotValid) diagnosticsLabel = 'Invalid interface snapshot';
     else if (hasSample && !interfaces.rolesValid) diagnosticsLabel = 'Invalid role map';
     else if (hasSample && !synchronizationClean) {
       const errors = interfaces.synchronizationErrors;
       diagnosticsLabel = `${errors.toLocaleString()} synchronization error${errors === 1 ? '' : 's'}`;
-    } else if (presentation.current) diagnosticsLabel = 'Healthy';
+    }
 
     return html`
       <section class="runtime-summary" aria-label="Network interfaces">
@@ -11638,7 +11638,7 @@ export class SmithproxyApp extends LitElement {
             <h3>Network interfaces</h3>
             ${hasSample ? html`<p>
               ${interfaces.interfaces.toLocaleString()} interfaces · ${interfaces.addresses.toLocaleString()} addresses
-              (${interfaces.ipv4Addresses.toLocaleString()} IPv4 · ${interfaces.ipv6Addresses.toLocaleString()} IPv6)
+              (${interfaces.ipv4Addresses.toLocaleString()}&nbsp;IPv4&nbsp;·&nbsp;${interfaces.ipv6Addresses.toLocaleString()}&nbsp;IPv6)
             </p>` : nothing}
           </div>
           <span class="runtime-state ${diagnosticsTone}">●&nbsp;${diagnosticsLabel}</span>

@@ -11546,6 +11546,7 @@ test('does not report invalid interface synchronization as healthy', async ({pag
 
   const heading = page.getByRole('region', {name: 'Network interfaces'}).locator('.runtime-heading').first();
   await expect(heading).toContainText('Invalid role map');
+  await expect(heading.locator('time')).toHaveCount(0);
   await expect(heading).not.toContainText('Ready');
   await page.setViewportSize({width: 390, height: 844});
   const inventory = page.getByRole('table', {name: 'Observed network interfaces'});
@@ -13516,6 +13517,9 @@ test('finds administratively down interfaces even when other flags remain set', 
   const live = page.getByRole('table', {name: 'Observed network interfaces'});
   await page.getByRole('searchbox', {name: 'Interface, role, link or address'}).fill('Down');
   await expect(live).toContainText('Down · Loopback');
+  const heading = page.getByRole('region', {name: 'Network interfaces'}).locator('.runtime-heading').first();
+  await expect(heading).toContainText(/Sampled \d{2}:\d{2}:\d{2}/);
+  await expect(heading.locator('time')).toHaveAttribute('datetime', /Z$/);
   await expect(live).not.toContainText('lan0');
   await live.getByText('Down · Loopback').click();
   await expect(live.getByText('Link flags 0x0008')).toBeVisible();
