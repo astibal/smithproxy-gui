@@ -7846,6 +7846,30 @@ test('sorts session totals and keeps the inspected connection across reordering'
   await expect(first).toContainText('Policy 1');
 });
 
+test('keeps visible search text within the query limit across local lists', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  await page.goto('/');
+  const limit = 'a'.repeat(128);
+  const check = async (label: string) => {
+    const field = page.getByRole('searchbox', {name: label});
+    await field.fill(limit);
+    await field.press('b');
+    await expect(field).toHaveValue(limit);
+    await field.press('Backspace');
+    await field.press('c');
+    await expect(field).toHaveValue(limit.slice(1) + 'c');
+  };
+  const click = (name: string) => page.getByRole('button', {name, exact: true}).click();
+  await click('Policy');
+  await check('Filter policy list');
+  await click('Objects');
+  await click('Address objects');
+  await check('Filter object list');
+  await click('Monitoring');
+  await click('Sessions');
+  await check('Filter observed sessions');
+});
+
 test('clears local filters without leaving the selected category', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
   await page.goto('/');

@@ -105,7 +105,7 @@ export function renderConnections(view: ConnectionView) {
     ${view.notice}
     <div class="list-filters" role="search" aria-label="Filter observed sessions">
       <label class="list-filter">Endpoint, policy or application
-        <input type="search" aria-label="Filter observed sessions"
+        <input type="search" maxlength="128" aria-label="Filter observed sessions"
           .value=${view.query}
           @input=${(event: Event) => {
             view.onQuery((event.currentTarget as HTMLInputElement).value.slice(0, 128));

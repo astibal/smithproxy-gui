@@ -9545,7 +9545,7 @@ export class SmithproxyApp extends LitElement {
         </div>
         <div class="list-filters" role="search" aria-label="Filter policies">
           <label class="list-filter">Name, reference, or protocol
-            <input type="search" aria-label="Filter policy list"
+            <input type="search" maxlength="128" aria-label="Filter policy list"
               .value=${this.policyListQuery}
               @input=${(event: Event) => {
                 this.cancelPolicyConfirmation();
@@ -11026,7 +11026,7 @@ export class SmithproxyApp extends LitElement {
               @click=${(event: MouseEvent) => this.openNewProtocol(event.currentTarget as HTMLElement)}>+</button>
           ` : this.objectKindFilter === 'profile' ? this.renderNewProfileButton() : nothing}
           <label class="list-filter"><span>Search:</span>
-            <input type="search" aria-label="Filter object list" .value=${this.objectListQuery}
+            <input type="search" maxlength="128" aria-label="Filter object list" .value=${this.objectListQuery}
               @input=${(event: Event) => {
                 this.objectListQuery = (event.currentTarget as HTMLInputElement).value.slice(0, 128);
                 this.resetObjectFilterScope();
