@@ -11536,6 +11536,35 @@ test('finds capture controls and returns to their pending values without echoing
   await expect(ttl).toBeInViewport({ratio: 1});
 });
 
+test('reveals matching profile timeouts and pending capture limits from search', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 720});
+  await mockSystemApi(page, {
+    smithproxy: 'ready',
+    initialDraftChanges: [
+      {path: 'content_profiles.[0].write_limit_client', value: 514321},
+      {path: 'content_profiles.[0].write_limit_server', value: 652345},
+    ],
+  }, true);
+  await page.goto('/');
+  await expect(page.getByText('Config: Ready')).toBeVisible();
+  const search = page.getByRole('searchbox', {name: 'Search'});
+  for (const [query, label, value] of [
+    ['handshake timeout', 'Handshake timeout', '10000'],
+    ['514321', 'Client capture limit (bytes)', '514321'],
+    ['server capture limit', 'Server capture limit (bytes)', '652345'],
+  ] as const) {
+    await search.fill(query);
+    const results = page.getByRole('group', {name: 'Search results'});
+    const result = results.getByRole('button').filter({hasText: label});
+    await expect(result).toContainText(`${label}: ${value}`);
+    await result.click();
+    const field = page.getByRole('dialog').getByLabel(label, {exact: true});
+    await expect(field).toHaveValue(value);
+    await expect(field).toBeInViewport({ratio: 1});
+    await page.keyboard.press('Escape');
+  }
+});
+
 test('searches the complete readable configuration without unsafe markup', async ({page}) => {
   await mockSystemApi(page, {
     smithproxy: 'ready',
@@ -11607,7 +11636,7 @@ test('searches the complete readable configuration without unsafe markup', async
   const contentRuleResults = results.getByRole('button').filter({
     has: page.getByText('Content rule', {exact: true}),
   });
-  await expect(results.getByRole('button').filter({hasText: 'Profile'})).toContainText('content rules');
+  await expect(results.getByRole('button').filter({hasText: 'Profile'})).toContainText('Content rules: 2');
   await expect(contentRuleResults).toHaveCount(2);
   await contentRuleResults.first().click();
   await expect(page.getByRole('dialog', {name: 'Edit Content rule 1'})).toBeVisible();

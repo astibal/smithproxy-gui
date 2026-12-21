@@ -9807,10 +9807,11 @@ export class SmithproxyApp extends LitElement {
     return values.some(value => String(value).toLocaleLowerCase().includes(query));
   }
 
-  private profileMatchDetail(item: ProfileObject, prefix: string | undefined, query: string): string | undefined {
+  private profileMatchDetail(item: ProfileObject, prefix: string | undefined, query: string):
+    {detail: string; label?: string} | undefined {
     const value = <T extends ConfigScalar>(field: string, fallback: T): T =>
       prefix ? this.presentedValue(`${prefix}${field}`, fallback) : fallback;
-    if (this.searchMatches([value('name', item.name), item.type], query)) return item.type;
+    if (this.searchMatches([value('name', item.name), item.type], query)) return {detail: item.type};
 
     // Keep the field alongside the displayed value. Only search the existing
     // allowlist, including its aliases, never the serialized profile.
@@ -9847,9 +9848,9 @@ export class SmithproxyApp extends LitElement {
       booleanNumber('allow_invalid_certs', item.tls.allowInvalidCertificates),
       booleanNumber('allow_self_signed', item.tls.allowSelfSigned),
       booleanNumber('ct_enable', item.tls.certificateTransparency),
-      scalar('ocsp_mode', item.tls.ocspMode),
+      scalar('ocsp_mode', item.tls.ocspMode, 'OCSP certificate checks'),
       booleanNumber('ocsp_stapling', item.tls.ocspStapling),
-      scalar('ocsp_stapling_mode', item.tls.ocspStaplingMode),
+      scalar('ocsp_stapling_mode', item.tls.ocspStaplingMode, 'OCSP stapling policy'),
       booleanNumber('alpn_block', item.tls.blockAlpn),
       booleanNumber('sni_based_cert', item.tls.sniBasedCertificates),
       booleanNumber('ip_based_cert', item.tls.ipBasedCertificates),
@@ -9860,18 +9861,18 @@ export class SmithproxyApp extends LitElement {
       ...numbers('redirect_warning_ports', item.tls.redirectWarningPorts),
       booleanNumber('failed_certcheck_replacement', item.tls.failedCertificateReplacement),
       booleanNumber('failed_certcheck_override', item.tls.failedCertificateOverride),
-      scalar('failed_certcheck_override_timeout', item.tls.failedCertificateOverrideTimeout),
-      scalar('failed_certcheck_override_timeout_type', item.tls.failedCertificateOverrideTimeoutType),
+      scalar('failed_certcheck_override_timeout', item.tls.failedCertificateOverrideTimeout, 'Override timeout'),
+      scalar('failed_certcheck_override_timeout_type', item.tls.failedCertificateOverrideTimeoutType, 'Override timeout behavior'),
       booleanNumber('sslkeylog', item.tls.sslKeyLog),
-      scalar('client_hello_timeout', item.tls.clientHelloTimeoutMs),
-      scalar('handshake_timeout', item.tls.handshakeTimeoutMs),
+      scalar('client_hello_timeout', item.tls.clientHelloTimeoutMs, 'Client hello timeout'),
+      scalar('handshake_timeout', item.tls.handshakeTimeoutMs, 'Handshake timeout'),
       {label: 'SNI bypass rules', value: item.tls.sniBypass.length},
       scalar('client_cert_action', item.tls.clientCertificateAction, 'Client certificate action'),
-      scalar('alerts', item.tls.alerts),
+      scalar('alerts', item.tls.alerts, 'Alerts'),
       'inspection', 'pfs', 'certificate', 'ocsp', 'alpn', 'sni', 'alerts',
     );
     if (item.detection) values.push(
-      scalar('mode', item.detection.mode),
+      scalar('mode', item.detection.mode, 'Detection phase'),
       booleanNumber('engines_enabled', item.detection.enginesEnabled),
       booleanNumber('kb_enabled', item.detection.knowledgeBaseEnabled),
       'detection phase', 'l7 engines', 'knowledge base',
@@ -9879,6 +9880,8 @@ export class SmithproxyApp extends LitElement {
     if (item.content) values.push(
       booleanNumber('write_payload', item.content.writePayload),
       scalar('write_format', item.content.writeFormat, 'Capture format'),
+      scalar('write_limit_client', item.content.writeLimitClient, 'Client capture limit (bytes)'),
+      scalar('write_limit_server', item.content.writeLimitServer, 'Server capture limit (bytes)'),
       booleanNumber('webhook_enable', item.content.webhookEnabled),
       booleanNumber('webhook_lock_traffic', item.content.webhookLocksTraffic),
       booleanNumber('ja4_tls_ch', item.content.ja4TlsClientHello),
@@ -9920,13 +9923,26 @@ export class SmithproxyApp extends LitElement {
       {label: 'Identity mappings', value: item.authentication.identityCount},
       'authenticate', 'resolve identities', 'identity mappings',
     );
-    for (const candidate of values) {
-      const text = typeof candidate === 'string' ? candidate : String(candidate.value);
-      if (!text.toLocaleLowerCase().includes(query)) continue;
-      const detail = typeof candidate === 'string' ? text : `${candidate.label}: ${text}`;
-      return `${item.type} · ${detail}`;
-    }
-    return undefined;
+    // Prefer a value match over a partial label or a general category alias.
+    const fields = values.filter((candidate): candidate is Field => typeof candidate !== 'string');
+    const match = fields.find(field => this.searchMatches([field.value], query)) ??
+      fields.find(field => this.searchMatches([field.label], query));
+    if (match) return {detail: `${item.type} · ${match.label}: ${match.value}`, label: match.label};
+
+    const alias = values.find(candidate => typeof candidate === 'string' && candidate.includes(query));
+    return alias ? {detail: `${item.type} · ${alias}`} : undefined;
+  }
+
+  private async openProfileMatch(id: string, origin: HTMLElement, label?: string): Promise<void> {
+    this.openProfile(id, origin);
+    if (!label) return;
+    await this.updateComplete;
+    // Keep Edit focused in view mode. A summary without an editable field
+    // simply opens at the top, just like a match on the profile name.
+    const drawer = this.renderRoot.querySelector('.drawer[aria-modal="true"] .drawer-body');
+    const labels = drawer?.querySelectorAll('label[for]') ?? [];
+    const target = Array.from(labels).find(item => item.textContent?.trim() === label);
+    target?.scrollIntoView({block: 'center', inline: 'nearest'});
   }
 
   private profileInventorySummary(item: ProfileObject, prefix: string | undefined): string {
@@ -10589,10 +10605,10 @@ export class SmithproxyApp extends LitElement {
     const profilePrefixes = this.profileOriginPrefixes();
     const profiles = this.snapshot.profiles.flatMap(item => {
       const prefix = profilePrefixes.get(item.id);
-      const detail = this.profileMatchDetail(item, prefix, query);
-      if (detail === undefined) return [];
+      const match = this.profileMatchDetail(item, prefix, query);
+      if (!match) return [];
       const name = prefix ? this.presentedValue(`${prefix}name`, item.name) : item.name;
-      return [{item, name, detail}];
+      return [{item, name, ...match}];
     });
     const authorities = (this.snapshot.securityAssets?.certificateAuthorities ?? []).map((item, index) => {
       const name = this.presentedValue(`tls_ca.[${index}].name`, item.name);
@@ -10707,7 +10723,8 @@ export class SmithproxyApp extends LitElement {
             ))}
             ${profiles.map(result => row(
               'Profile', result.name, result.detail,
-              origin => this.openProfile(result.item.id, origin), this.renderPendingBadge('profile', result.item.id),
+              origin => this.openProfileMatch(result.item.id, origin, result.label),
+              this.renderPendingBadge('profile', result.item.id),
             ))}
             ${contentRules.map(result => row(
               'Content rule', result.name, result.detail,
