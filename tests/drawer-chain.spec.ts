@@ -13659,6 +13659,25 @@ test('filters by every assigned policy profile beyond the two visible labels', a
   await expect(policy).toContainText('TLS inspect · Content capture · +5');
 });
 
+test('loads neighbor details on demand and keeps totals when the module fails', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  let downloads = 0;
+  await page.route('**/assets/neighbors-*.js', route => {
+    downloads++;
+    return route.abort();
+  });
+  await page.goto('/');
+  const network = page.getByRole('button', {name: 'Network', exact: true});
+  await expect(network).toBeVisible();
+  expect(downloads).toBe(0);
+  await network.click();
+  const panel = page.getByRole('region', {name: 'Neighborhood activity'});
+  await expect(panel).toContainText('8 known endpoints');
+  await expect(panel.getByRole('alert')).toContainText('Could not load endpoint details');
+  await expect(panel.getByRole('table')).toHaveCount(0);
+  expect(downloads).toBe(1);
+});
+
 test('pages neighborhood endpoints and searches all activity before slicing the results', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
   await page.route('**/api/v1/network/neighbors/summary', route => {

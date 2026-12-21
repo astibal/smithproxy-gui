@@ -151,7 +151,7 @@ import {operationCounts, renderBackgroundOperations} from './views/background-op
 import {renderRunningConfiguration} from './views/running-configuration';
 import type {ArchiveOperation} from './views/startup-configuration';
 import {renderInterfaceInventory} from './views/interface-inventory';
-import {defaultNeighborFilters, renderNeighbors} from './views/neighbors';
+import type {NeighborFilters} from './views/neighbors';
 import type {SessionSort, SessionStateFilter} from './views/session-view';
 import {renderListenerMetrics} from './views/listener-metrics';
 import {renderNetworkListeners} from './views/network-listeners';
@@ -161,7 +161,17 @@ import {
   renderDebugLoggingView,
 } from './views/system-diagnostics-view';
 
+type DeferredView<T> = T | 'idle' | 'loading' | 'failed';
+
+// Mark loading synchronously so subsequent renders cannot start a second import.
+// Browsers can cache a failed import until the document reloads.
+function loadView<T>(module: Promise<T>, update: (view: DeferredView<T>) => void) {
+  update('loading');
+  void module.then(update, () => update('failed'));
+}
+
 type StartupView = typeof import('./views/startup-configuration');
+type NeighborView = typeof import('./views/neighbors');
 type SessionView = typeof import('./views/session-view');
 type LogViews = typeof import('./views/logs-view');
 type ManagementViews = typeof import('./views/management-views');
@@ -478,7 +488,8 @@ export class SmithproxyApp extends LitElement {
   @state() private tlsCache: TlsCacheSnapshot = initialTlsCache;
   @state() private showInterceptionBase = false;
   @state() private interfaceFilter = '';
-  @state() private neighborFilters = defaultNeighborFilters;
+  @state() private neighborView: DeferredView<NeighborView> = 'idle';
+  @state() private neighborFilters?: NeighborFilters;
   @state() private neighbors: NeighborSnapshot = initialNeighbors;
   @state() private interfaces: InterfaceSnapshot = initialInterfaces;
   @state() private operationalEvents: EventSnapshot = initialEvents;
@@ -600,10 +611,10 @@ export class SmithproxyApp extends LitElement {
   @state() private archiveResourceNotice: string | undefined;
   @state() private archiveResourceExecutable = false;
   @state() private archiveResourceDeleteArmed: {path: string; revision: string; archiveHash: string} | undefined;
-  @state() private startupView: StartupView | 'idle' | 'loading' | 'failed' = 'idle';
-  @state() private sessionView: SessionView | 'idle' | 'loading' | 'failed' = 'idle';
-  @state() private logViews: LogViews | 'idle' | 'loading' | 'failed' = 'idle';
-  @state() private managementViews: ManagementViews | 'idle' | 'loading' | 'failed' = 'idle';
+  @state() private startupView: DeferredView<StartupView> = 'idle';
+  @state() private sessionView: DeferredView<SessionView> = 'idle';
+  @state() private logViews: DeferredView<LogViews> = 'idle';
+  @state() private managementViews: DeferredView<ManagementViews> = 'idle';
   @state() private guiConfiguration: GuiConfiguration | undefined;
   @state() private guiConfigurationDraft: EditableGuiConfiguration | undefined;
   @state() private guiConfigurationBusy = false;
@@ -1982,43 +1993,6 @@ export class SmithproxyApp extends LitElement {
       if (accessEpoch === this.administratorAccessEpoch) this.administratorInventoryBusy = false;
     }
     await this.finishAdministratorEdit(accessEpoch, reload);
-  }
-
-  private async loadStartupView(): Promise<void> {
-    this.startupView = 'loading';
-    try {
-      this.startupView = await import('./views/startup-configuration');
-    } catch {
-      this.startupView = 'failed';
-    }
-  }
-
-  private async loadSessionView(): Promise<void> {
-    this.sessionView = 'loading';
-    try {
-      this.sessionView = await import('./views/session-view');
-    } catch {
-      this.sessionView = 'failed';
-    }
-  }
-
-  private async loadLogViews(): Promise<void> {
-    this.logViews = 'loading';
-    try {
-      this.logViews = await import('./views/logs-view');
-    } catch {
-      this.logViews = 'failed';
-    }
-  }
-
-  private async loadManagementViews(): Promise<void> {
-    this.managementViews = 'loading';
-    try {
-      this.managementViews = await import('./views/management-views');
-    } catch {
-      // Browsers can cache a failed module import until the document reloads.
-      this.managementViews = 'failed';
-    }
   }
 
   private hasGuiEdits(): boolean {
@@ -4969,15 +4943,24 @@ export class SmithproxyApp extends LitElement {
 
     // GUI service needs the archive revision but never mounts the archive editors.
     if (this.activeSection === 'System' && this.systemView === 'configuration' && this.startupView === 'idle') {
-      void this.loadStartupView();
+      loadView(import('./views/startup-configuration'), view => { this.startupView = view; });
     }
     // Both the sidebar and the restart indicator can open this page.
     if (this.showManagementView && this.managementViews === 'idle') {
-      void this.loadManagementViews();
+      loadView(import('./views/management-views'), view => { this.managementViews = view; });
+    }
+    const showingNeighbors = this.activeSection === 'Network' &&
+      (this.networkView === 'overview' || this.networkView === 'neighborhood');
+    if (showingNeighbors && this.neighborMonitoringAvailable && this.neighborView === 'idle') {
+      loadView(import('./views/neighbors'), view => { this.neighborView = view; });
     }
     const showingSessions = this.activeSection === 'Monitoring' && this.monitoringView === 'sessions';
-    if (showingSessions && this.sessionView === 'idle') void this.loadSessionView();
-    if (this.activeSection === 'Logs' && this.logViews === 'idle') void this.loadLogViews();
+    if (showingSessions && this.sessionView === 'idle') {
+      loadView(import('./views/session-view'), view => { this.sessionView = view; });
+    }
+    if (this.activeSection === 'Logs' && this.logViews === 'idle') {
+      loadView(import('./views/logs-view'), view => { this.logViews = view; });
+    }
     if (changed.has('runtimeMetrics')) this.samplePosition?.restore();
     this.revealMobileCategory();
     this.syncDrawerEditLocks();
@@ -11593,10 +11576,19 @@ export class SmithproxyApp extends LitElement {
           <div>${neighbors.observations.toLocaleString()} observations · ${traffic}
             · ${neighbors.taggedHosts.toLocaleString()} tagged</div>
         </div>
-        ${renderNeighbors(neighbors.entries, this.neighborFilters, presentation.current,
-          filters => { this.neighborFilters = filters; }, this.formatBytes, this.timeLabel)}
+        ${this.renderNeighborDetails(presentation.current)}
       </section>
     `;
+  }
+
+  private renderNeighborDetails(current: boolean) {
+    const view = this.neighborView;
+    if (view === 'failed') {
+      return html`<p role="alert">Could not load endpoint details. Save any pending work, then reload the page.</p>`;
+    }
+    if (typeof view === 'string') return html`<p role="status">Loading endpoints…</p>`;
+    return view.renderNeighbors(this.neighbors.entries, this.neighborFilters ?? view.defaultNeighborFilters,
+      current, filters => { this.neighborFilters = filters; }, this.formatBytes, this.timeLabel);
   }
 
   private renderInterfaceSummary() {

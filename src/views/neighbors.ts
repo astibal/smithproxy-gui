@@ -4,7 +4,7 @@ import {repeat} from 'lit/directives/repeat.js';
 import type {NeighborEntrySnapshot} from '../api/system-client';
 import {neighborTotals, orderNeighbors, type NeighborOrder} from '../monitoring/neighbor-order';
 
-interface NeighborFilters {
+export interface NeighborFilters {
   order: NeighborOrder;
   query: string;
   activity: 'all' | 'today' | 'week';
