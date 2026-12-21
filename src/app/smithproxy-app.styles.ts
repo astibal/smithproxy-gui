@@ -407,6 +407,7 @@ export const smithproxyAppStyles = css`
   #listener-workload { scroll-margin-block-start: 12px; }
   .runtime-heading { display: flex; gap: 16px; align-items: end; justify-content: space-between; }
   .runtime-heading h3 { margin: 0; font-size: 16px; }
+  #observed-connections .runtime-heading h3 { overflow-wrap: anywhere; }
   .runtime-heading p { margin: 3px 0 0; color: var(--app-muted); }
   .runtime-state { color: var(--app-muted); font-size: 12px; }
   .runtime-state.success { color: var(--app-success); }

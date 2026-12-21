@@ -7769,6 +7769,30 @@ test('keeps session totals available if the connection table fails to load', asy
   await expect(activity.getByRole('button', {name: /Filter connections by/})).toHaveCount(0);
 });
 
+test('identifies the requested policy before the first connection sample arrives', async ({page}) => {
+  const state: MockState = {smithproxy: 'ready', emptySessions: true};
+  await mockSystemApi(page, state, true);
+  let unavailable = true;
+  await page.route('**/api/v1/sessions', route => unavailable ? route.fulfill({status: 503}) : route.fallback());
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Policy', exact: true}).click();
+  await page.getByRole('button', {name: /Policy 1 office internet accept/i}).click();
+  await page.getByRole('button', {name: 'Show observed connections'}).click();
+  const missing = page.getByRole('region', {name: 'Observed connections'});
+  await expect(missing.getByRole('heading')).toContainText('Policy 1');
+  await expect(missing.getByRole('status')).toContainText('No successful sample');
+  unavailable = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  const filter = page.getByRole('combobox', {name: 'Filter sessions by exact policy'});
+  await expect(filter).toHaveValue('Policy 1');
+  const table = page.getByRole('table', {name: 'Observed proxy sessions'});
+  await expect(table).toContainText('No active or recently closed sessions');
+  state.emptySessions = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(table).toContainText('192.0.2.10');
+  await expect(table.locator('tbody tr')).toHaveCount(1);
+});
+
 test('shows observed connections for the exact policy without carrying unrelated filters', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready', dnsPolicy: 'Policy 10'}, true);
   await page.goto('/');

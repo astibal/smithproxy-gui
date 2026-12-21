@@ -12521,7 +12521,9 @@ export class SmithproxyApp extends LitElement {
   private renderObservedConnections(transports: ReadonlySet<string>) {
     const live = this.liveSessions;
     if (live.lastSuccessAtUnixMs === null) {
-      return this.renderMissingSample('Observed connections', live.state);
+      // The exact policy selector is not rendered until the first sample arrives.
+      const title = this.sessionPolicy ? `Observed connections · ${this.sessionPolicy}` : 'Observed connections';
+      return this.renderMissingSample(title, live.state, 'Observed connections');
     }
     if (this.sessionView === 'failed') {
       return html`<p role="alert">Could not load connections. Save any pending work, then reload the page.</p>`;
