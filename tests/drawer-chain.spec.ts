@@ -476,7 +476,7 @@ async function mockSystemApi(
       hosts_total: 8, active_today: 3, active_week: 6, tagged_hosts: 4,
       observations: 20, bytes_up: 1000, bytes_down: 2000,
       entries: [{
-        hostname: 'workstation.example', tags: 'office', last_seen_unix_seconds: 1_800_000_000,
+        hostname: 'workstation.example', tags: 'office', last_seen_unix_seconds: Math.floor(collectorLastSuccess(sampledAt) / 1000),
         samples: [{relative_days: 0, observations: 3, bytes_up: 1000, bytes_down: 2000,
           labels: ['tls', 'browser']}],
       }],
@@ -9113,7 +9113,9 @@ test('marks delayed aggregate collectors and retained values as stale', async ({
   await expect(cache).toContainText(/values are not current.*Cached certificates.*42/s);
 
   await page.getByRole('button', {name: 'Network', exact: true}).click();
-  await expect(page.getByRole('region', {name: 'Neighborhood activity'})).toContainText('Stale data');
+  const neighborhood = page.getByRole('region', {name: 'Neighborhood activity'});
+  await expect(neighborhood).toContainText(/Stale data.*values are not current.*active on sample day/s);
+  await expect(neighborhood.getByLabel('Endpoint activity')).toContainText('7 days ending on sample day');
   await expect(page.getByRole('region', {name: 'Listener workload'}).getByText('Last known')).toHaveCount(2);
   await page.getByRole('button', {name: 'Interfaces', exact: true}).click();
   await expect(page.getByRole('region', {name: 'Network interfaces'})).toContainText('Stale data');
@@ -13662,6 +13664,8 @@ test('filters neighborhood details independently of aggregate host counts', asyn
   await page.getByRole('button', {name: 'Neighborhood', exact: true}).click();
   const neighbors = page.getByRole('region', {name: 'Neighborhood activity'});
   await expect(neighbors).toContainText('workstation.example');
+  await expect(neighbors.locator('.runtime-heading time')).toBeVisible();
+  await expect(neighbors.getByLabel('Endpoint activity')).toContainText('Active in last 7 days');
   await page.setViewportSize({width: 390, height: 800});
   const table = neighbors.getByRole('table');
   await expect(table.getByText('workstation.example')).toBeInViewport();

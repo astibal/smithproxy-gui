@@ -11578,15 +11578,18 @@ export class SmithproxyApp extends LitElement {
       <section class="runtime-summary" aria-label="Neighborhood activity">
         <div class="runtime-heading">
           <h3>Neighborhood activity</h3>
-          <span class="runtime-state ${presentation.tone}">● ${presentation.label}</span>
+          <span class="runtime-state ${presentation.tone}">
+            ● ${this.monitoringSampleLabel(presentation, neighbors.lastSuccessAtUnixMs)}
+          </span>
         </div>
+        ${this.renderCollectorNotice(presentation, neighbors.lastSuccessAtUnixMs)}
         <div class="neighbor-summary">
           <div>${neighbors.hostsTotal.toLocaleString()} known ${neighbors.hostsTotal === 1 ? 'endpoint' : 'endpoints'}
-            · ${neighbors.activeToday.toLocaleString()} ${presentation.current ? 'active today' : 'active on sample day'} · ${neighbors.activeWeek.toLocaleString()} in 7 days</div>
+            · ${neighbors.activeToday.toLocaleString()} ${presentation.current ? 'active today' : 'active on sample day'}
+            · ${neighbors.activeWeek.toLocaleString()} ${presentation.current ? 'in the last 7 days' : 'in the 7 days ending on sample day'}</div>
           <div>${neighbors.observations.toLocaleString()} observations · ${traffic}
             · ${neighbors.taggedHosts.toLocaleString()} tagged</div>
         </div>
-        ${this.renderCollectorNotice(presentation, neighbors.lastSuccessAtUnixMs)}
         ${renderNeighbors(neighbors.entries, this.neighborFilters, presentation.current,
           filters => { this.neighborFilters = filters; }, this.formatBytes, this.timeLabel)}
       </section>

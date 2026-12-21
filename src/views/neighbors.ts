@@ -64,7 +64,7 @@ export function renderNeighbors(
           }}>
             <option value="all">All endpoints</option>
             <option value="today">${current ? 'Active today' : 'Active on sample day'}</option>
-            <option value="week">Active in 7 days</option>
+            <option value="week">${current ? 'Active in last 7 days' : '7 days ending on sample day'}</option>
           </select>
         </label>
         ${entries.length > 1 ? html`
