@@ -10897,6 +10897,42 @@ test('does not report invalid interface synchronization as healthy', async ({pag
   await expect(diagnostics).toContainText('Errors2');
 });
 
+test('dates cached event and audit records until history recovers', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready', jobFailure: true}, true);
+  let offline = false;
+  for (const endpoint of ['events', 'audit']) {
+    await page.route(`**/api/v1/${endpoint}/recent`, route => offline ? route.fulfill({status: 503}) : route.fallback());
+  }
+  await page.route('**/api/v1/events', route => route.fulfill({status: 204}));
+  await page.goto('/');
+  const click = (name: string) => page.getByRole('button', {name, exact: true}).click();
+  const badge = page.locator('.logs-nav-item .nav-badge');
+  const logs = page.locator('.logs-content');
+  const timestamp = logs.locator('.metrics-message time');
+  const refresh = () => page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(badge).toHaveText('1');
+  await click('Logs');
+  await expect(logs.getByRole('list')).toBeVisible();
+
+  offline = true;
+  await refresh();
+  await expect(timestamp).toBeVisible();
+  await expect(badge).toHaveCount(0);
+  await logs.getByRole('searchbox').fill('config-refresh.failed');
+  await expect(logs.getByRole('list')).toContainText('Configuration refresh did not converge');
+  await click('Management audit');
+  await expect(timestamp).toBeVisible();
+  await expect(logs.getByRole('list')).toBeVisible();
+
+  offline = false;
+  await refresh();
+  await expect(badge).toHaveText('1');
+  await expect(timestamp).toHaveCount(0);
+  await click('Operational events');
+  await expect(timestamp).toHaveCount(0);
+  await expect(logs.getByRole('searchbox')).toHaveValue('config-refresh.failed');
+});
+
 test('uses the Logs navigation badge only for events requiring attention', async ({page}) => {
   await mockSystemApi(page, {smithproxy: 'ready', jobFailure: true}, true);
   await page.goto('/');

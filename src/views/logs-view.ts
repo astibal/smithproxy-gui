@@ -33,8 +33,20 @@ function matchesTechnicalField(query: string, ...fields: string[]): boolean {
 }
 
 // Search only the fields already available to the operator in this snapshot.
+function historyWarning(error: string | undefined, receivedAt: number | undefined) {
+  if (!error) return nothing;
+  const received = receivedAt ? new Date(receivedAt) : undefined;
+  return html`
+    <div class="metrics-message" role="status">
+      ${error}
+      ${received ? html`Showing records received at
+        <time datetime=${received.toISOString()}>${received.toLocaleString()}</time>.` : nothing}
+    </div>
+  `;
+}
+
 export function renderEvents(
-  snapshot: EventSnapshot | undefined, error: string | undefined,
+  snapshot: EventSnapshot | undefined, error: string | undefined, receivedAt: number | undefined,
   filters: EventFilters, update: (filters: EventFilters) => void,
 ) {
   if (!snapshot?.events.length) {
@@ -95,7 +107,7 @@ export function renderEvents(
           @click=${() => { update({...filters, category}); }}>${label}</button>
       `)}
     </div>
-    ${error ? html`<div class="metrics-message" role="status">${error} Showing the last available records.</div>` : nothing}
+    ${historyWarning(error, receivedAt)}
     ${events.length === 0 ? html`
       <div class="metrics-message">No events match the current filters.</div>
     ` : html`
@@ -157,7 +169,7 @@ function renderAuditPaths(paths: AuditEntry['targets'], query: string) {
 }
 
 export function renderAudit(
-  snapshot: AuditSnapshot | undefined, error: string | undefined,
+  snapshot: AuditSnapshot | undefined, error: string | undefined, receivedAt: number | undefined,
   filters: AuditFilters, update: (filters: AuditFilters) => void,
 ) {
   if (!snapshot || (!snapshot.entries.length && !filters.exactRequest)) {
@@ -246,7 +258,7 @@ export function renderAudit(
         <button class="secondary" type="button" ?disabled=${older >= auditEntries.length}
           @click=${(event: MouseEvent) => showPage(event, older)}>Older</button>
       </div>` : nothing}
-    ${error ? html`<div class="metrics-message" role="status">${error} Showing the last available records.</div>` : nothing}
+    ${historyWarning(error, receivedAt)}
     ${auditEntries.length === 0 ? html`
       <div class="metrics-message" role="status">${lookupOnly
         ? 'No record for this request in the recent audit history.'

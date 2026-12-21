@@ -528,6 +528,8 @@ export class SmithproxyApp extends LitElement {
   @state() private objectUsageFilter: ObjectUsageFilter = 'all';
   @state() private objectBulkMessage: string | undefined;
   @state() private objectBulkDeleteConfirmation: string | undefined;
+  private eventsReceivedAt: number | undefined;
+  private auditReceivedAt: number | undefined;
   @state() private eventsError: string | undefined;
   @state() private alertsError: string | undefined;
   @state() private auditError: string | undefined;
@@ -819,6 +821,7 @@ export class SmithproxyApp extends LitElement {
         this.eventsError = undefined;
         this.eventStreamError = undefined;
         this.eventStreamLastMessageAtUnixMs = Date.now();
+        this.eventsReceivedAt = this.eventStreamLastMessageAtUnixMs;
         this.eventStreamState = 'live';
       },
       event: event => {
@@ -832,6 +835,7 @@ export class SmithproxyApp extends LitElement {
         this.eventsError = undefined;
         this.eventStreamError = undefined;
         this.eventStreamLastMessageAtUnixMs = Date.now();
+        this.eventsReceivedAt = this.eventStreamLastMessageAtUnixMs;
         this.eventStreamState = 'live';
       },
       invalid: error => {
@@ -989,6 +993,7 @@ export class SmithproxyApp extends LitElement {
       if (this.operationalEvents === eventsAtRequest) {
         if (events.status === 'fulfilled') {
           this.operationalEvents = events.value;
+          this.eventsReceivedAt = Date.now();
           this.eventsError = undefined;
         } else {
           this.eventsError = events.reason instanceof Error
@@ -1007,6 +1012,7 @@ export class SmithproxyApp extends LitElement {
       if (this.auditAvailable) {
         if (audit.status === 'fulfilled') {
           this.managementAudit = audit.value;
+          this.auditReceivedAt = Date.now();
           this.auditError = undefined;
         } else {
           this.auditError = audit.reason instanceof Error
@@ -1113,6 +1119,7 @@ export class SmithproxyApp extends LitElement {
     if (!this.eventsAvailable) {
       this.disconnectEventStream();
       this.operationalEvents = initialEvents;
+      this.eventsReceivedAt = undefined;
       this.eventsError = undefined;
       this.eventStreamError = undefined;
       this.eventStreamState = 'unavailable';
@@ -1131,6 +1138,7 @@ export class SmithproxyApp extends LitElement {
     }
     if (!this.auditAvailable) {
       this.managementAudit = initialAudit;
+      this.auditReceivedAt = undefined;
       this.draftAuditLookup = undefined;
       this.auditError = 'Management audit is not available for this management session.';
     }
@@ -12754,8 +12762,8 @@ export class SmithproxyApp extends LitElement {
     const events = this.operationalEvents === initialEvents ? undefined : this.operationalEvents;
     const audit = this.managementAudit === initialAudit ? undefined : this.managementAudit;
     return this.logsView === 'events'
-      ? renderEvents(events, eventsError, this.eventFilters, filters => { this.eventFilters = filters; })
-      : renderAudit(audit, this.auditError, this.draftAuditLookup ?? this.auditFilters, filters => {
+      ? renderEvents(events, eventsError, this.eventsReceivedAt, this.eventFilters, filters => { this.eventFilters = filters; })
+      : renderAudit(audit, this.auditError, this.auditReceivedAt, this.draftAuditLookup ?? this.auditFilters, filters => {
           if (this.draftAuditLookup) this.draftAuditLookup = filters;
           else this.auditFilters = filters;
         });
@@ -16324,7 +16332,7 @@ export class SmithproxyApp extends LitElement {
     const jobTone = this.jobsError ? 'danger' : !this.jobsAvailable ? 'warning' :
       failedJobCount > 0 ? 'danger' : activeJobCount > 0 ? 'warning' : 'success';
     const attentionJobCount = jobsUnavailable ? 0 : activeJobCount + failedJobCount;
-    const attentionEventCount = this.operationalEvents.events.filter(needsAttention).length;
+    const attentionEventCount = this.eventsError ? 0 : this.operationalEvents.events.filter(needsAttention).length;
     const unmappedConfigurationCount = (this.snapshot?.unmappedSections.length ?? 0) +
       (this.snapshot?.unmappedPaths.length ?? 0);
     const gateway = this.gatewayStatus();
