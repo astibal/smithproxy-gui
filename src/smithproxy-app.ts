@@ -11738,7 +11738,7 @@ export class SmithproxyApp extends LitElement {
       }, {
         name: 'Observed connections', source: 'Observed connections', detail: this.liveSessions.detail,
         state: this.liveSessions.state, checked: this.liveSessions.checkedAtUnixMs,
-        lastSuccess: this.liveSessions.lastSuccessAtUnixMs, intervalMs: sampleIntervalMs.sessions, target: 'sessions',
+        lastSuccess: this.liveSessions.lastSuccessAtUnixMs, intervalMs: sampleIntervalMs.sessions, target: 'observed-connections',
       }] : []),
       ...(this.tlsMonitoringAvailable ? [{
         name: 'TLS cache', source: 'TLS cache', detail: this.tlsCache.detail,
@@ -11822,10 +11822,11 @@ export class SmithproxyApp extends LitElement {
     target: string, panelId?: 'event-delivery' | 'configuration-access' | 'configuration-coverage',
   ): Promise<void> {
     if (panelId === 'configuration-coverage') this.coverageList = initialArchiveList;
+    const connections = target === 'observed-connections';
     let section: ExpandableNavigationItem;
-    if (target === 'traffic' || target === 'sessions' || target === 'tls') {
+    if (connections || target === 'traffic' || target === 'sessions' || target === 'tls') {
       section = 'Monitoring';
-      this.monitoringView = target;
+      this.monitoringView = connections ? 'sessions' : target;
       this.monitoringNavigationExpanded = true;
     } else if (target === 'neighborhood' || target === 'interfaces' || target === 'listener-workload') {
       section = 'Network';
@@ -11840,7 +11841,7 @@ export class SmithproxyApp extends LitElement {
     this.activeSection = section;
     void this.fitSidebarNavigation(section);
     await this.updateComplete;
-    const destination = target === 'listener-workload' ? target : panelId;
+    const destination = connections || target === 'listener-workload' ? target : panelId;
     const panel = destination && this.renderRoot.querySelector<HTMLElement>(`#${destination}`);
     if (panel) {
       // A direct status link must reveal its target before moving keyboard focus.
@@ -12418,7 +12419,9 @@ export class SmithproxyApp extends LitElement {
             </table>
           </div>
         ` : nothing}
-        ${this.renderObservedConnections(transports)}
+        <div id="observed-connections" class="runtime-summary" role="group" aria-label="Connection inventory" tabindex="-1">
+          ${this.renderObservedConnections(transports)}
+        </div>
       </section>
     `;
   }

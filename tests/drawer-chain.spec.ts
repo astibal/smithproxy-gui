@@ -7753,6 +7753,7 @@ test('narrows observed connections from a transport summary without losing local
 });
 
 test('reports an isolated connection list outage in health and clears it on recovery', async ({page}) => {
+  await page.setViewportSize({width: 844, height: 390});
   await mockSystemApi(page, {smithproxy: 'ready'}, true);
   let unavailable = true;
   await page.route('**/api/v1/sessions', route => unavailable ? route.fulfill({status: 503}) : route.fallback());
@@ -7764,6 +7765,10 @@ test('reports an isolated connection list outage in health and clears it on reco
   await connection.getByRole('button').click();
   await expect(page.getByRole('table', {name: 'Session traffic by transport'})).toBeVisible();
   await expect(page.getByRole('table', {name: 'Observed proxy sessions'})).toHaveCount(0);
+
+  const missing = page.getByRole('region', {name: 'Observed connections'});
+  await expect(missing.getByRole('status')).toBeInViewport({ratio: 1});
+  await expect(page.getByRole('group', {name: 'Connection inventory'})).toBeFocused();
 
   await page.getByRole('button', {name: 'Monitoring', exact: true}).click();
   const diagnostics = page.getByRole('group', {name: 'Data collection diagnostics'});
@@ -8860,7 +8865,12 @@ test('opens each delayed data source from mobile collection diagnostics', async 
     expect(await table.evaluate(node => node.scrollWidth <= node.parentElement!.clientWidth)).toBe(true);
     await link.click();
     await expect(page.getByRole('region', {name: destination, exact: true})).toBeVisible();
-    await expect(page.locator('.workspace .content')).toBeFocused();
+    if (source === 'Observed connections') {
+      await expect(page.getByRole('group', {name: 'Connection inventory'})).toBeFocused();
+      await expect(page.getByRole('heading', {name: 'Observed connections'})).toBeInViewport({ratio: 1});
+    } else {
+      await expect(page.locator('.workspace .content')).toBeFocused();
+    }
   }
 });
 
