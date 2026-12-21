@@ -1377,6 +1377,13 @@ test('keeps the collapsed console compact and toggles it with Backquote', async 
   await expect(input).not.toBeFocused();
   await toggle.press('Enter');
   await expect(input).toBeFocused();
+  await page.setViewportSize({width: 568, height: 320});
+  await expect.poll(async () => {
+    const cli = await consoleRegion.boundingBox();
+    const status = await page.locator('.statusbar').boundingBox();
+    return cli!.y + cli!.height - status!.y;
+  }).toBeCloseTo(0);
+  await expect(consoleRegion.locator('.xterm-screen')).toBeInViewport({ratio: 0.99});
   expect(connections).toBe(1);
   await page.keyboard.press('`');
   await expect(toggle).toBeFocused();

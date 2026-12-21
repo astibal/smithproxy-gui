@@ -1233,3 +1233,11 @@
   @media (prefers-reduced-motion: reduce) {
     .drawer { animation: none; }
   }
+
+  /* Let the terminal shrink before it covers the status bar on short screens. */
+  @media (max-width: 620px) and (max-height: 420px) {
+    .main { display: flex; flex-direction: column; }
+    .topbar { flex: 0 0 94px; }
+    .workspace { flex: 1 1 0; }
+    .main > smithproxy-console { min-height: 0; }
+  }
