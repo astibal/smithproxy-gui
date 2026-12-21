@@ -12073,15 +12073,18 @@ export class SmithproxyApp extends LitElement {
   }
 
   private openRuntimeMetric(target: 'sessions' | 'traffic' | 'listener-workload') {
-    // The card counts all active connections, regardless of earlier table filters.
-    if (target === 'sessions') {
-      this.sessionStateFilter = 'active';
-      this.sessionTransport = '';
-      this.sessionPolicy = '';
-      this.sessionListQuery = '';
-      this.inspectedSessionId = undefined;
-    }
-    void this.openOperationalHealthDetails(target);
+    if (target === 'sessions') this.openSessionList();
+    else void this.openOperationalHealthDetails(target);
+  }
+
+  private openSessionList(policy = '') {
+    // The dashboard counts active sessions. A policy also includes recent closures.
+    this.sessionStateFilter = policy ? 'all' : 'active';
+    this.sessionTransport = '';
+    this.sessionPolicy = policy;
+    this.sessionListQuery = '';
+    this.inspectedSessionId = undefined;
+    void this.openOperationalHealthDetails(policy ? 'observed-connections' : 'sessions');
   }
 
   private renderRuntimeSummary(interactive = false) {
@@ -13127,6 +13130,9 @@ export class SmithproxyApp extends LitElement {
     if (!policy) return nothing;
     const policyIndex = this.snapshot?.policies.findIndex(item => item.id === entry.id) ?? -1;
     const policyBase = `policy.[${policyIndex}]`;
+    const canInspect = this.sessionActivityAvailable && this.drawers.length === 1 &&
+      this.activeSection === 'Policy' && policy.name && this.policyDisplayName(policy) === policy.name &&
+      !this.snapshot?.policies.some(other => other.id !== policy.id && other.name === policy.name);
     const liveReadOnly = !this.draftAvailable;
     const protocolValue = this.persistentValue(`${policyBase}.proto`, policy.protocol);
     const sourceValues = this.persistentListValue(
@@ -13175,6 +13181,13 @@ export class SmithproxyApp extends LitElement {
         <span class="policy-route" title=${[sources, destinations]
           .map(values => values.join(', ') || 'any').join(' → ')}>
           From <strong>${addressSummary(sources)}</strong> to <strong>${addressSummary(destinations)}</strong>
+          ${canInspect ? html`
+            <button type="button" class="transport-link" ?disabled=${this.dirtyDrawerKeys.has(this.drawerKey(entry))}
+              @click=${() => {
+                this.requestCloseDrawer(0);
+                if (!this.drawers.length) this.openSessionList(policy.name);
+              }}>Show observed connections</button>
+          ` : nothing}
         </span>
       </div>
 

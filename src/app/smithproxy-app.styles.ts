@@ -943,6 +943,7 @@ export const smithproxyAppStyles = css`
   .editor-context span { padding-right: 9px; border-right: 1px solid var(--app-border); color: var(--app-muted); font-size: 12px; }
   .editor-context span:last-child { padding-right: 0; border-right: 0; }
   .editor-context .policy-route { flex-basis: 100%; overflow-wrap: anywhere; }
+  .policy-route .transport-link { margin-inline-start: 10px; }
   .editor-context strong { color: var(--app-text); }
   .editor-context code { color: var(--app-text); font: 12px ui-monospace, SFMono-Regular, Consolas, monospace; }
   .editor-section { padding: 16px 0 18px; border-top: 1px solid var(--app-border); }

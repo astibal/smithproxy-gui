@@ -2639,6 +2639,7 @@ test('selects only known policy references while editing', async ({page}) => {
   await expect(picker).toHaveValue('internet');
   await sources.getByRole('button', {name: 'Add to Sources'}).click();
   const summary = editor.locator('[aria-label="Policy at a glance"]');
+  await expect(summary.getByRole('button', {name: 'Show observed connections'})).toBeDisabled();
   await expect(summary).toContainText('From any, internet to internet');
   const enabled = editor.getByLabel('Accept traffic for evaluation');
   await enabled.uncheck();
@@ -7743,6 +7744,26 @@ test('keeps session totals available if the connection table fails to load', asy
   await expect(activity.getByRole('alert')).toContainText('Could not load connections');
   await expect(activity.getByRole('table', {name: 'Session traffic by transport'})).toContainText('tls');
   await expect(activity.getByRole('button', {name: /Filter connections by/})).toHaveCount(0);
+});
+
+test('shows observed connections for the exact policy without carrying unrelated filters', async ({page}) => {
+  await mockSystemApi(page, {smithproxy: 'ready', dnsPolicy: 'Policy 10'}, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Monitoring', exact: true}).click();
+  await page.getByRole('button', {name: 'Sessions', exact: true}).click();
+  const search = page.getByRole('searchbox', {name: 'Filter observed sessions'});
+  await search.fill('DNS');
+  await page.getByRole('button', {name: 'Policy', exact: true}).click();
+  await page.getByRole('button', {name: /Policy 1 office internet accept/i}).click();
+  const editor = page.getByRole('dialog', {name: 'Edit Policy 1'});
+  await editor.getByRole('button', {name: 'Show observed connections'}).click();
+  await expect(editor).toHaveCount(0);
+  await expect(search).toHaveValue('');
+  await expect(page.getByRole('combobox', {name: 'Filter sessions by exact policy'})).toHaveValue('Policy 1');
+  const rows = page.getByRole('table', {name: 'Observed proxy sessions'}).locator('tbody tr');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('192.0.2.10');
+  await expect(page.getByRole('group', {name: 'Connection inventory'})).toBeFocused();
 });
 
 test('avoids linking an inspected connection to an ambiguous policy name', async ({page}) => {
