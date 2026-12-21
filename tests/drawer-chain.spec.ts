@@ -199,6 +199,7 @@ type MockState = {
   policyNat?: string;
   emptyPolicies?: boolean;
   unusedPrimitives?: boolean;
+  unusedAddressName?: string;
   unusedProfile?: boolean;
   privateProfileReferences?: number;
   privateDraftProfileReferencesComplete?: boolean;
@@ -916,7 +917,7 @@ async function mockSystemApi(
         {id: 'address-0', name: 'office', type: 'cidr', type_editable: true, value: '10.0.0.0/24'},
         {id: 'address-1', name: 'internet', type: 'fqdn', value: 'example.test'},
         ...(state.unusedPrimitives
-          ? [{id: 'address-2', name: 'unused-branch', type: 'cidr', type_editable: true, value: '198.51.100.0/24'}]
+          ? [{id: 'address-2', name: state.unusedAddressName ?? 'unused-branch', type: 'cidr', type_editable: true, value: '198.51.100.0/24'}]
           : []),
       ],
       unmapped_sections: state.unmappedConfigSections ?? [],
@@ -13304,6 +13305,40 @@ test('starts a new configuration search at the top after browsing a long result 
   await page.keyboard.press('Escape');
   await expect(search).toHaveValue('');
   await expect(search).toBeFocused();
+});
+
+test('keeps long address names readable across search and mobile editing', async ({page}) => {
+  const name = 'branch'.padEnd(60, 'x') + 'east';
+  await page.setViewportSize({width: 320, height: 640});
+  await mockSystemApi(page, {smithproxy: 'ready', unusedPrimitives: true, unusedAddressName: name}, true);
+  await page.goto('/');
+  const search = page.getByRole('searchbox', {name: 'Search', exact: true});
+  await search.fill(name);
+  const row = page.getByRole('group', {name: 'Search results'}).getByRole('button', {name: new RegExp(name)});
+  // Compare fractional CSS coordinates directly to avoid WebKit intersection rounding.
+  await expect.poll(() => row.evaluate(el => {
+    const bounds = el.getBoundingClientRect();
+    const panel = el.closest('.search-view')!.getBoundingClientRect();
+    return bounds.left >= panel.left && bounds.right <= panel.right &&
+      bounds.top >= panel.top && bounds.bottom <= panel.bottom && el.scrollWidth <= el.clientWidth;
+  })).toBe(true);
+  await row.press('Enter');
+  const dialog = page.getByRole('dialog', {name: `Edit ${name}`});
+  await expect(dialog).toBeVisible();
+  const heading = dialog.getByRole('heading', {name, exact: true});
+  expect(await heading.evaluate(el => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth)).toBe(true);
+  for (const width of [320, 390, 540, 768, 1280]) {
+    await page.setViewportSize({width, height: 640});
+    await expect.poll(() => dialog.evaluate(el => {
+      const bounds = el.getBoundingClientRect();
+      const body = el.querySelector('.drawer-body')!;
+      return bounds.left >= 0 && bounds.right <= innerWidth && body.scrollWidth <= body.clientWidth;
+    }), String(width)).toBe(true);
+    await expect(dialog.getByRole('button', {name: 'Save to draft'})).toBeInViewport({ratio: 1});
+  }
+  await page.setViewportSize({width: 320, height: 640});
+  await page.keyboard.press('Escape');
+  await expect(row).toBeFocused();
 });
 
 test('navigates configuration matches by keyboard and resumes at the opened result', async ({page}) => {

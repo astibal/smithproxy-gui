@@ -877,6 +877,7 @@ export const smithproxyAppStyles = css`
     z-index: 10;
     inset: 0 0 0 20%;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) auto;
     min-width: min(620px, 100%);
     border-left: 1px solid var(--app-border-strong);
@@ -1225,7 +1226,7 @@ export const smithproxyAppStyles = css`
     .drawer-head { flex-wrap: wrap; justify-content: flex-end; gap: 6px; padding: 8px 12px; }
     .drawer-title { display: flex; flex: 1 0 100%; align-items: baseline; gap: 8px; }
     .drawer-title small { flex: none; font-size: 11px; }
-    .drawer-title h2 { margin: 0; font-size: 16px; }
+    .drawer-title h2 { margin: 0; font-size: 16px; white-space: normal; overflow-wrap: anywhere; max-height: 3lh; }
     .drawer-head .primary, .drawer-head .secondary { min-height: 34px; padding: 6px 9px; }
     .drawer-body { --body-inset: 12px; padding-inline: 12px; }
   }
