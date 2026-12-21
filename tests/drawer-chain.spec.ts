@@ -7315,12 +7315,15 @@ test('keeps session details during an outage and forgets a removed connection', 
   await expect(table.getByRole('group', {name: 'Session details'})).toBeVisible();
 
   state.smithproxy = 'ready';
+  await table.getByRole('button', {name: /^Hide session 192/}).focus();
   state.emptySessions = true;
   await refresh();
   await expect(table.getByText('192.0.2.10:51342')).toHaveCount(0);
+  await expect(table).toBeFocused();
   state.emptySessions = false;
   await refresh();
   await expect(inspect).toHaveAttribute('aria-expanded', 'false');
+  await expect(table).toBeFocused();
 });
 
 test('keeps keyboard inspection on the same connection when refreshed totals reorder rows', async ({page}) => {

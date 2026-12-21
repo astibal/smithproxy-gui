@@ -939,11 +939,6 @@ export class SmithproxyApp extends LitElement {
       }
       if (liveSessions.status === 'fulfilled') {
         this.updateLiveSessions(liveSessions.value);
-        const {state, entries} = liveSessions.value;
-        if (state === 'ready' && this.inspectedSessionId) {
-          const stillListed = entries.some(entry => entry.id === this.inspectedSessionId);
-          if (!stillListed) this.inspectedSessionId = undefined;
-        }
       } else {
         this.liveSessions = {
           ...this.liveSessions,
@@ -12432,14 +12427,20 @@ export class SmithproxyApp extends LitElement {
   private updateLiveSessions(snapshot: LiveSessionSnapshot): void {
     const focused = this.shadowRoot?.activeElement;
     this.liveSessions = snapshot;
+    if (snapshot.state === 'ready' && this.inspectedSessionId) {
+      const stillListed = snapshot.entries.some(entry => entry.id === this.inspectedSessionId);
+      if (!stillListed) this.inspectedSessionId = undefined;
+    }
+
     if (!(focused instanceof HTMLButtonElement) || !focused.classList.contains('session-inspect')) return;
 
-    // Moving a keyed row can blur its button. Never transfer focus to a
-    // replacement connection or reclaim it after the user navigates away.
+    // A moved row keeps its button. If it disappears, return to its original
+    // table so the next keystroke cannot inspect a different connection.
+    const table = focused.closest('table');
     void this.updateComplete.then(() => {
-      if (focused.isConnected && this.ownerDocument.activeElement === this.ownerDocument.body) {
-        focused.focus({preventScroll: true});
-      }
+      if (this.ownerDocument.activeElement !== this.ownerDocument.body) return;
+      if (focused.isConnected) focused.focus({preventScroll: true});
+      else if (table?.isConnected) table.focus();
     });
   }
 

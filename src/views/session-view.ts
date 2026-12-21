@@ -143,7 +143,7 @@ export function renderConnections(view: ConnectionView) {
       </span>
     </div>
     <div class="table connection-list">
-      <table class="listener-table" aria-label="Observed proxy sessions">
+      <table class="listener-table" aria-label="Observed proxy sessions" tabindex="-1">
         <thead><tr><th>Status</th><th>Source</th><th>Destination</th><th>Protocol</th><th>Application insight</th><th>Policy</th>
           ${renderSessionSort(view, 'rate', 'Rate')}
           ${renderSessionSort(view, 'transferred', 'Transferred')}
