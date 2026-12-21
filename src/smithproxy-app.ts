@@ -4958,6 +4958,12 @@ export class SmithproxyApp extends LitElement {
     if (showingSessions && this.sessionView === 'idle') {
       loadView(import('./views/session-view'), view => { this.sessionView = view; });
     }
+    // A deep link can only scroll as far as the loading placeholder allows.
+    // Finish positioning once, unless the user has already moved focus.
+    if (changed.has('sessionView') && typeof this.sessionView !== 'string') {
+      const focused = this.shadowRoot?.activeElement;
+      if (focused?.id === 'observed-connections') focused.scrollIntoView({block: 'start'});
+    }
     if (this.activeSection === 'Logs' && this.logViews === 'idle') {
       loadView(import('./views/logs-view'), view => { this.logViews = view; });
     }

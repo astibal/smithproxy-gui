@@ -7833,6 +7833,32 @@ test('keeps session totals available if the connection table fails to load', asy
   await expect(activity.getByRole('button', {name: /Filter connections by/})).toHaveCount(0);
 });
 
+test('reveals the requested policy after a slow connection view download', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 640});
+  await mockSystemApi(page, {smithproxy: 'ready'}, true);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/assets/session-view-*.js', async route => {
+    await pending;
+    await route.continue();
+  });
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Policy', exact: true}).click();
+  await page.getByRole('button', {name: /^Policy 1 office/i}).click();
+  const panel = page.getByRole('group', {name: 'Connection inventory'});
+  try {
+    await page.getByRole('button', {name: 'Show observed connections'}).click();
+    await expect(panel).toBeFocused();
+    await expect(panel.getByRole('status')).toContainText('Loading connections');
+  } finally {
+    release();
+  }
+  const policy = panel.getByRole('combobox', {name: 'Filter sessions by exact policy'});
+  await expect(policy).toHaveValue('Policy 1');
+  await expect(policy).toBeInViewport({ratio: 1});
+  await expect(panel).toBeFocused();
+});
+
 test('identifies the requested policy before the first connection sample arrives', async ({page}) => {
   const state: MockState = {smithproxy: 'ready', emptySessions: true};
   await mockSystemApi(page, state, true);
