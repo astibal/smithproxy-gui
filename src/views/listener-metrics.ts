@@ -29,7 +29,9 @@ export function renderListenerMetrics(
       <table class="listener-table" aria-label=${workload ? 'Runtime listener workload' : 'Traffic by listener'}>
         <thead><tr>
           <th>Listener</th>${workload ? html`<th>State</th>` : nothing}
-          <th>Workers</th><th>Active sessions</th><th>Total sessions</th><th>Upload</th><th>Download</th>
+          <th>Workers</th>
+          <th aria-sort=${workload ? 'descending' : nothing}>Active sessions</th>
+          <th>Total sessions</th><th>Upload</th><th>Download</th>
         </tr></thead>
         <tbody>${rows.map(listener => {
           const unused = workload && listener.workers === 0;

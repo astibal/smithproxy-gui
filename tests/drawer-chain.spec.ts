@@ -9029,6 +9029,7 @@ test('labels retained traffic before showing counters on mobile', async ({page})
   await expect(summary).toContainText('At last successful sample');
   const table = page.getByRole('table', {name: 'Traffic by listener'});
   await table.evaluate(node => node.scrollIntoView({block: 'end'}));
+  await expect(table.locator('th[aria-sort]')).toHaveCount(0);
   await expect(table.getByRole('cell', {name: 'tls'})).toBeInViewport({ratio: 1});
   expect(await table.evaluate(node => node.scrollHeight <= node.parentElement!.clientHeight)).toBe(true);
   await expect(table.getByRole('cell', {name: 'tcp'})).toBeVisible();
@@ -9041,6 +9042,7 @@ test('keeps network listener state and byte totals readable on phones and tablet
   await page.goto('/');
   await page.getByRole('button', {name: 'Network', exact: true}).click();
   const workload = page.getByRole('table', {name: 'Runtime listener workload'});
+  await expect(workload.getByRole('columnheader', {name: /Active sessions/})).toHaveAttribute('aria-sort', 'descending');
   for (const width of [390, 768, 1024]) {
     await page.setViewportSize({width, height: 844});
     await workload.evaluate(node => node.scrollIntoView({block: 'center'}));

@@ -416,6 +416,7 @@ export const smithproxyAppStyles = css`
   .runtime-state.danger { color: var(--app-danger); }
   /* Keep the scrollable dashboard from shrinking the table below its rows. */
   .dashboard:has(> .traffic-listeners) { grid-auto-rows: max-content; }
+  .traffic-listeners th[aria-sort="descending"]::after { content: " ↓"; }
   .traffic-listeners, .traffic-summary { container-type: inline-size; }
   @container (max-width: 620px) {
     .traffic-summary .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
