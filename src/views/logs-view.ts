@@ -302,7 +302,9 @@ export function renderAudit(
         ` : nothing}
         <button class="secondary" type="button" ?disabled=${start === 0}
           @click=${(event: MouseEvent) => showPage(event, newer)}>Newer</button>
-        <span class="list-filter-summary" role="status" tabindex="-1">${start + 1}–${start + rows.length} of ${auditEntries.length}</span>
+        <span class="list-filter-summary" role="status" tabindex="-1">
+          ${error ? html`<strong class="audit-cached">Cached</strong> ` : nothing}${start + 1}–${start + rows.length} of ${auditEntries.length}
+        </span>
         <button class="secondary" type="button" ?disabled=${older >= auditEntries.length}
           @click=${(event: MouseEvent) => showPage(event, older)}>Older</button>
       </div>` : nothing}

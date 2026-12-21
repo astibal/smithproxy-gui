@@ -567,6 +567,7 @@ export const smithproxyAppStyles = css`
     background: var(--app-canvas); padding: 5px 0;
     box-shadow: 0 -22px var(--app-canvas);
   }
+  .audit-cached { color: var(--app-warning); }
   .logs-content .event-filters button { min-height: 30px; padding: 4px 9px; }
   .logs-content .event-row, .logs-content .audit-row { padding-block: 8px; }
   .audit-row { display: grid; grid-template-columns: 150px 82px minmax(180px, 1fr); gap: 14px; align-items: start; padding: 12px 14px; border-bottom: 1px solid var(--app-border); }

@@ -14691,9 +14691,10 @@ test('pages audit history newest first and searches beyond the visible page', as
     outcome: index < 26 ? 'conflict' : 'succeeded', authentication: 'gateway', actor: null,
     target_count: 1, targets: [`policy.[${index}].action`], targets_truncated: false,
   }));
-  await page.route('**/api/v1/audit/recent', route => route.fulfill({json: {
-    source: 'gui-core', actor_available: false, entries,
-  }}));
+  let unavailable = false;
+  await page.route('**/api/v1/audit/recent', route => route.fulfill(unavailable ? {status: 503} : {
+    json: {source: 'gui-core', actor_available: false, entries},
+  }));
   await page.goto('/');
   await page.getByRole('button', {name: 'Logs', exact: true}).click();
   await page.getByRole('button', {name: 'Management audit'}).click();
@@ -14752,9 +14753,17 @@ test('pages audit history newest first and searches beyond the visible page', as
   await older.click();
   await rows.last().locator('summary').click();
   await expect(rows.last().getByText('abc-3')).toBeVisible();
+  unavailable = true;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(range).toContainText('Cached');
+  await expect(range).toBeInViewport();
+  await expect(rows.last().getByText('abc-3')).toBeVisible();
+
+  unavailable = false;
   entries.push({...entries[51], id: 'audit-53', request_id: 'abc-53',
     occurred_at_unix_ms: Date.now(), targets: ['policy.[52].action']});
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(range).not.toContainText('Cached');
   await expect(pages).toContainText('27–51 of 53');
   await expect(rows.last().getByText('abc-3')).toBeVisible();
   await older.click();
