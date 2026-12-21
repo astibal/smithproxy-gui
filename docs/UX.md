@@ -62,6 +62,25 @@ použitelná. Označení `Last rate` znamená poslední známou rychlost.
 - Řazení podle rychlosti a objemu přenosu prochází sestupné, vzestupné
   a původní pořadí. Rozbalený detail sleduje stejné spojení i po změně pořadí.
 
+### Mezi spojením a pravidlem
+
+V seznamu **Policy** otevři pravidlo a zvol **Show observed connections**.
+GUI vyčistí předchozí filtry a nastaví přesný název pravidla. Uvidíš aktivní
+i nedávno uzavřená spojení v dostupném vzorku. Prázdný výsledek proto sám
+o sobě neznamená, že pravidlo nikdy nezachytilo provoz.
+
+Odkaz se zobrazí, pokud je monitoring spojení dostupný a uložený název
+pravidla je jednoznačný. Při přejmenování v konceptu odkaz zmizí. Před
+odchodem z rozpracovaného formuláře změny ulož do konceptu nebo zruš.
+
+Pro opačný směr použij **Monitoring → Sessions → Inspect → Open current policy**.
+Vzorek obsahuje pouze název pravidla. GUI nabídne editor, když může číst
+konfiguraci a najde právě jednu přesnou shodu. Otevíráš současnou konfiguraci,
+která se od vzniku spojení mohla změnit.
+
+Po zavření editoru zůstanou filtry zachované. Klávesnicí pokračuješ na původním
+odkazu. Pokud spojení mezitím ze vzorku zmizelo, fokus se vrátí na tabulku.
+
 ## Drawer chain
 
 První editor se vysune zprava přes přibližně 75–80 % pracovní plochy. Seznam
