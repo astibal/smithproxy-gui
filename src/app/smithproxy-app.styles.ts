@@ -1084,18 +1084,21 @@ export const smithproxyAppStyles = css`
     .object-subnav { margin-left: 5px; padding-left: 2px; }
   }
 
-  /* Keep the account and search together when restart actions fill the first row. */
+  /* Keep the account and search together when configuration actions fill the first row. */
   @media (min-width: 621px) {
-    .main:has(.config-workflow .restart-required) {
+    .main:has(.config-workflow .restart-required, .config-workflow button + button) {
       grid-template-rows: auto minmax(0, 1fr) var(--console-height, 0px);
+
+      & .topbar { flex-wrap: wrap; gap: 6px 8px; padding-block: 8px; }
+      & .topbar h1 { flex: none; }
+      & .topbar p { display: none; }
+      & .header-tools { display: flex; flex: 1 0 auto; align-items: center; gap: 8px; }
+      & .header-tools .search { flex: 1; min-width: 120px; max-width: 300px; margin-left: auto; }
     }
-    .topbar:has(.restart-required) { flex-wrap: wrap; gap: 6px 8px; padding-block: 8px; }
-    .topbar:has(.restart-required) h1 { flex: none; }
-    .topbar:has(.restart-required) p { display: none; }
-    .topbar:has(.restart-required) .header-tools {
-      display: flex; flex: 1 0 auto; align-items: center; gap: 8px;
-    }
-    .topbar:has(.restart-required) .search { flex: 1; min-width: 120px; max-width: 300px; margin-left: auto; }
+  }
+
+  @media (max-width: 359px) {
+    .topbar .config-workflow button { padding-inline: 5px; }
   }
 
   /* A pending restart can coexist with both draft review and startup save. */

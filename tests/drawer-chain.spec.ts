@@ -12954,8 +12954,13 @@ test('keeps standalone sign out alongside draft and startup actions', async ({pa
   const signOut = topbar.getByRole('button', {name: 'Sign out', exact: true});
   await expect(signOut).toHaveAccessibleDescription('Signed in as operations-administrator-west');
   await expect(signOut.locator('small')).toHaveText('operations-administrator-west');
-  for (const width of [390, 360, 621, 768, 1024, 1152, 1280]) {
+  const nav = page.getByRole('navigation', {name: 'Primary navigation'});
+  await nav.getByRole('button', {name: 'Monitoring', exact: true}).click();
+  const heading = topbar.getByRole('heading', {name: 'Monitoring'});
+  await expect(heading).toBeVisible();
+  for (const width of [320, 390, 360, 621, 768, 901, 1024, 1152, 1280]) {
     await page.setViewportSize({width, height: 844});
+    expect(await heading.evaluate(node => node.clientWidth >= node.scrollWidth), String(width)).toBe(true);
     await expect(signOut).toBeInViewport({ratio: 1});
     const overflow = await topbar.evaluate(bar => ({
       x: bar.scrollWidth - bar.clientWidth, y: bar.scrollHeight - bar.clientHeight,
