@@ -7760,8 +7760,13 @@ test('filters observed sessions by exact policy across changing samples', async 
   await expect(rows).toContainText('192.0.2.10');
   await policy.selectOption('Policy 10');
   await expect(rows).toContainText('2001:db8::11');
+  state.dnsPolicy = 'Policy 2';
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(policy.locator('option')).toHaveText(['All policies', 'Policy 1', 'Policy 2', 'Policy 10']);
+  await expect(policy).toHaveValue('Policy 10');
   state.dnsPolicy = 'Long policy '.repeat(10).trim();
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(policy.locator('option')).toContainText(['All policies', 'Long policy', 'Policy 1', 'Policy 10']);
   await expect(rows).toContainText('No sessions match');
   await expect(policy).toHaveValue('Policy 10');
   await page.setViewportSize({width: 320, height: 800});

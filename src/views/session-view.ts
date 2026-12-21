@@ -4,6 +4,8 @@ import {repeat} from 'lit/directives/repeat.js';
 import type {LiveSessionSnapshot} from '../api/system-client';
 import {sessionInsight} from './session-insight';
 
+const policyNames = new Intl.Collator(undefined, {numeric: true});
+
 type SessionMetric = 'rate' | 'transferred';
 export type SessionStateFilter = 'all' | 'active' | 'closed';
 export type SessionSort = {metric: SessionMetric; direction: 'ascending' | 'descending'};
@@ -139,7 +141,7 @@ export function renderConnections(view: ConnectionView) {
           <select aria-label="Filter sessions by exact policy" title=${view.policy || 'All policies'}
             @change=${(event: Event) => view.onPolicy((event.currentTarget as HTMLSelectElement).value)}>
             <option value="" .selected=${!view.policy}>All policies</option>
-            ${[...policies].sort().map(policy => html`
+            ${[...policies].sort(policyNames.compare).map(policy => html`
               <option value=${policy} .selected=${policy === view.policy}>${policy}</option>
             `)}
           </select>
