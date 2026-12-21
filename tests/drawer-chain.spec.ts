@@ -9013,7 +9013,7 @@ test('distinguishes the first traffic sample from zero measured sessions', async
   metrics.state = 'ready';
   metrics.last_success_at_unix_ms = metrics.checked_at_unix_ms = Date.now();
   await page.reload();
-  await expect(summary).toContainText('Ready · Fresh');
+  await expect(summary).toContainText('Fresh data');
   await expect(summary.locator('.metric-value').first()).toHaveText('0');
 });
 
@@ -9098,25 +9098,25 @@ test('marks delayed aggregate collectors and retained values as stale', async ({
   await page.goto('/');
 
   const runtime = page.getByRole('region', {name: 'Runtime metrics summary'});
-  await expect(runtime).toContainText('Ready · Stale');
+  await expect(runtime).toContainText('Stale data');
   await expect(runtime).toContainText('values are not current');
   await expect(runtime).not.toContainText('Current listener metrics');
 
   await page.getByRole('button', {name: 'Monitoring', exact: true}).click();
   await page.getByRole('button', {name: 'TLS cache', exact: true}).click();
-  await expect(page.getByRole('region', {name: 'TLS interception cache'})).toContainText('Ready · Stale');
+  await expect(page.getByRole('region', {name: 'TLS interception cache'})).toContainText('Stale data');
 
   await page.getByRole('button', {name: 'Network', exact: true}).click();
-  await expect(page.getByRole('region', {name: 'Neighborhood activity'})).toContainText('Ready · Stale');
+  await expect(page.getByRole('region', {name: 'Neighborhood activity'})).toContainText('Stale data');
   await expect(page.getByRole('region', {name: 'Listener workload'}).getByText('Last known')).toHaveCount(2);
   await page.getByRole('button', {name: 'Interfaces', exact: true}).click();
-  await expect(page.getByRole('region', {name: 'Network interfaces'})).toContainText('Ready · Stale');
+  await expect(page.getByRole('region', {name: 'Network interfaces'})).toContainText('Stale data');
 
   await page.getByRole('button', {name: 'Monitoring', exact: true}).click();
   await page.getByRole('button', {name: 'Sessions', exact: true}).click();
   const sessionActivity = page.getByRole('region', {name: 'Session activity'});
-  await expect(sessionActivity).toContainText('Ready · Stale');
-  await expect(sessionActivity.getByLabel('Observed connections status')).toContainText('Ready · Stale');
+  await expect(sessionActivity).toContainText('Stale data');
+  await expect(sessionActivity.getByLabel('Observed connections status')).toContainText('Stale data');
   await expect(sessionActivity.locator('.metrics-message')).toHaveCount(2);
   await page.getByRole('button', {name: 'Monitoring', exact: true}).click();
   const collectionDiagnostics = page.getByRole('group', {name: 'Data collection diagnostics'});

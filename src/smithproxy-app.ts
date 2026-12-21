@@ -11745,10 +11745,14 @@ export class SmithproxyApp extends LitElement {
     const tone: StatusTone = !ready
       ? state === 'unavailable' ? 'danger' : 'warning'
       : this.freshnessTone(freshness);
+    // A ready collector can still be serving an old sample.
+    let label = freshness === 'never' ? 'No data' : `${freshnessLabel(freshness)} data`;
+    if (!ready) {
+      label = `${displayState(state)} · ${label}`;
+    }
+
     return {
-      label: ready
-        ? `${displayState(state)} · ${freshnessLabel(freshness)}`
-        : `${displayState(state)} · Last data ${freshnessLabel(freshness).toLocaleLowerCase()}`,
+      label,
       tone,
       current: ready && freshness === 'fresh',
       reportedReady: ready,
