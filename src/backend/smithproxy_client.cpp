@@ -50,10 +50,6 @@ struct SecretString {
     }
 };
 
-std::size_t discard_body(char*, const std::size_t size, const std::size_t count, void*) {
-    return size * count;
-}
-
 struct ResponseBuffer {
     std::size_t limit{256U * 1024U};
     std::string body;
@@ -401,6 +397,16 @@ SmithproxyMonitor::UpstreamSessionResult SmithproxyMonitor::upstream_session(
 SmithproxyStatus SmithproxyMonitor::status() const {
     std::scoped_lock lock(mutex_);
     return status_;
+}
+
+bool SmithproxyMonitor::login_epoch_allowed(const std::string_view access_token) {
+    // Older health responses carry no epoch. Check the protected state before
+    // issuing a browser cookie, even if another user refreshed the cache.
+    const CoreManagementScope scope(access_token);
+    std::scoped_lock lock(authorized_refresh_mutex_);
+    if (!epoch_compatible()) return false;
+    (void)fetch_config_snapshot();
+    return epoch_compatible();
 }
 
 void SmithproxyMonitor::refresh_authorized() {
@@ -990,6 +996,7 @@ std::optional<std::string> SmithproxyMonitor::cli_handoff(
         return std::nullopt;
     }
 
+    if (!epoch_compatible()) return std::nullopt;
     const CoreManagementScope scope(access_token);
     const auto response = administrator_api(
         "POST", "/api/admin/cli-ticket", "{}");
@@ -1023,20 +1030,9 @@ TransactionResponse SmithproxyMonitor::execute_transaction(
     if (!config_ || !config_enabled_) return transaction_failure("unavailable");
     if (!draft.base_revision) return transaction_failure("unavailable");
     const auto current_status = status();
-    // A queued draft can outlive a Core upgrade or downgrade. Never silently
-    // discard a user change when the target no longer supports its field.
-    const auto& schema = current_status.config_snapshot.schema;
-    if (!schema.writable()) return transaction_failure("unavailable");
-    for (const auto& change : draft.changes) {
-        const bool unsupported_url = !schema.ct_log_url() && change.path == "settings.certs_ctlog_url";
-        const bool unsupported_alignment = !schema.align_crypto_params() &&
-            change.path.starts_with("tls_profiles.") && change.path.ends_with(".align_crypto_params");
-        if (unsupported_url || unsupported_alignment) return transaction_failure("rejected");
-    }
-    for (const auto& operation : draft.structural_operations) {
-        const auto* create = std::get_if<DraftCreateOperation>(&operation);
-        if (create && create->collection == "tls_profiles" && !schema.align_crypto_params() &&
-            create->fields.contains("align_crypto_params")) return transaction_failure("rejected");
+    // A queued draft can outlive a Core upgrade.
+    if (!epoch_compatible() || !current_status.config_snapshot.schema.writable()) {
+        return transaction_failure("unavailable");
     }
     const auto& capabilities = current_status.transaction_capabilities;
     const auto envelope = build_transaction_envelope(
@@ -1546,7 +1542,9 @@ SmithproxyStatus SmithproxyMonitor::ping() const {
     if (!headers) return probe_result("error", "Cannot prepare Smithproxy authentication", started_at);
 
     configure_request(curl.get(), *config_, endpoint, headers.get());
-    curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, discard_body);
+    ResponseBuffer health{.limit = 16384U, .body = {}, .exceeded = false};
+    curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, collect_body);
+    curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &health);
 
     const auto result = curl_easy_perform(curl.get());
     if (result != CURLE_OK) {
@@ -1555,6 +1553,13 @@ SmithproxyStatus SmithproxyMonitor::ping() const {
     long status_code{};
     curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &status_code);
     if (status_code == 200L) {
+        // An absent health hint must never clear a mismatch learned from state.
+        const auto document = nlohmann::json::parse(health.body, nullptr, false);
+        if (document.is_object() && document.contains("schema_epoch")) {
+            const auto& epoch = document["schema_epoch"];
+            const bool valid = epoch.is_number_unsigned() && epoch <= std::numeric_limits<unsigned>::max();
+            core_epoch_ = valid ? epoch.get<unsigned>() : 0U;
+        }
         return probe_result(
             "ready",
             "Smithproxy management check succeeded; protected configuration access is reported separately",
@@ -1963,7 +1968,9 @@ ConfigSnapshot SmithproxyMonitor::fetch_config_snapshot() const {
                     long status_code{};
                     curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &status_code);
                     if (result == CURLE_OK && status_code == 200L && !response.exceeded) {
-                        auto parsed = parse_config_state(response.body);
+                        EngineSchema observed;
+                        auto parsed = parse_config_state(response.body, &observed);
+                        if (observed.epoch != EngineSchema::supported_epoch) core_epoch_ = observed.epoch;
                         if (!parsed.snapshot) {
                             snapshot.detail = std::move(parsed.error);
                             return snapshot;

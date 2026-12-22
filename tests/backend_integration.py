@@ -193,6 +193,7 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
     administrator_inventory_status = 200
     revision_requests = 0
     state_requests = 0
+    health_epoch = None
     state_status = 200
     legacy_section_requests = 0
     transaction_capabilities = {
@@ -385,7 +386,10 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
             self.send_response(FakeSmithproxy.response_status)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
-            self.wfile.write(b'{"state":"ready","gui_authentication":true}')
+            health = {"state": "ready", "gui_authentication": True}
+            if FakeSmithproxy.health_epoch is not None:
+                health["schema_epoch"] = FakeSmithproxy.health_epoch
+            self.wfile.write(json.dumps(health).encode())
             return
         if self.path == "/api/admin/administrators":
             FakeSmithproxy.api_key = self.headers.get("X-API-Key")
@@ -2295,7 +2299,7 @@ def main() -> int:
             for version, warning in [
                 (1060, "Upgrade the GUI."), (1055, "Upgrade Smithproxy Core."),
                 (None, "Cannot determine"), ("invalid", "Cannot determine"),
-                (1056, ""), (1058, ""), (1059, ""),
+                (1058, "Upgrade Smithproxy Core."), (1059, ""),
             ]:
                 internal = FakeSmithproxy.config_sections["*_internal_*"]
                 if version is None:
@@ -2306,6 +2310,7 @@ def main() -> int:
                 caps = json.loads(request(
                     optional_port, "/api/v1/capabilities", headers=optional_headers)[2])
                 assert caps["features"]["config_read"]
+                assert caps["core_epoch"] == caps["gui_epoch"] == 1
                 assert caps["features"]["drafts"] == (not warning), caps
                 if warning:
                     assert warning in caps["schema_warning"], caps
@@ -2317,10 +2322,14 @@ def main() -> int:
                         assert result[0] == 409 and b"schema is read-only" in result[2], result
                 else:
                     assert not caps["schema_warning"]
-                    assert caps["ct_log_url"] == (version >= 1058)
-                    assert caps["align_crypto_params"] == (version >= 1059)
             internal["schema"] = "1059"
-
+            internal["schema_epoch"] = "2"
+            time.sleep(1.05)
+            caps = json.loads(request(
+                optional_port, "/api/v1/capabilities", headers=optional_headers)[2])
+            assert caps["core_epoch"] == 2 and not caps["features"]["config_read"], caps
+            assert request(optional_port, "/api/v1/config/snapshot", headers=optional_headers)[0] == 401
+            internal.pop("schema_epoch")
         finally:
             optional_sections.send_signal(signal.SIGTERM)
             optional_sections.wait(timeout=4)
@@ -2330,6 +2339,43 @@ def main() -> int:
         assert optional_sections.returncode == 0
         assert secret not in optional_output
         assert gateway_secret not in optional_output
+
+        # A future health response can block login before any password is sent.
+        # With legacy health the first valid login discovers the epoch from state.
+        write_gui_bootstrap(configured_gui_file, f"http://127.0.0.1:{fake_port}",
+                            certificate.name, runtime_key_file)
+        for health_epoch in [2, None]:
+            FakeSmithproxy.health_epoch = health_epoch
+            internal["schema_epoch"] = 2
+            port = free_port()
+            process = subprocess.Popen(
+                [binary, "--gui-config-file", str(configured_gui_file),
+                 "--port", str(port), "--assets", assets], env=configured_environment,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            try:
+                wait_for_state(port, "ready")
+                headers = {**login_headers, "Host": f"127.0.0.1:{port}",
+                           "Origin": f"http://127.0.0.1:{port}"}
+                headers.pop("X-Smithproxy-GUI-Gateway", None)
+                before = FakeSmithproxy.administrator_login_requests
+                logouts = FakeSmithproxy.administrator_logout_requests
+                for _ in range(2):
+                    status, response_headers, _ = request(
+                        port, "/api/v1/auth/login", "POST", headers,
+                        json.dumps({"administrator": "security-admin",
+                                    "password": "correct horse battery staple"}))
+                    assert status == 409 and "Set-Cookie" not in response_headers, status
+                    caps = json.loads(request(port, "/api/v1/capabilities", headers=headers)[2])
+                    assert caps["core_epoch"] == 2 and caps["gui_epoch"] == 1, caps
+                expected = 1 if health_epoch is None else 0
+                assert FakeSmithproxy.administrator_login_requests == before + expected
+                assert FakeSmithproxy.administrator_logout_requests == logouts + expected
+            finally:
+                internal.pop("schema_epoch")
+                FakeSmithproxy.health_epoch = None
+                process.send_signal(signal.SIGTERM)
+                process.wait(timeout=4)
+            assert process.returncode == 0
     fake.shutdown()
     fake.server_close()
     fake_thread.join(timeout=2)

@@ -137,7 +137,7 @@ type MockState = {
   configSnapshotDelayMs?: number;
   configSnapshotState?: 'ready' | 'unavailable';
   schemaWarning?: string;
-  oldTlsSchema?: boolean;
+  coreEpoch?: number;
   unmappedConfigSections?: string[];
   unmappedConfigPaths?: string[];
   tlsCaPresent?: boolean;
@@ -337,7 +337,8 @@ async function mockSystemApi(
       config_transaction_state: (state.validationReady || state.commitReady) && configuration
         ? 'ready' : configuration ? 'review-required' : 'unavailable',
       schema_warning: state.schemaWarning ?? '',
-      align_crypto_params: !state.oldTlsSchema,
+      core_epoch: state.coreEpoch,
+      gui_epoch: 1,
       features: featureFlags,
     }});
   });
@@ -4232,23 +4233,15 @@ test('schema compatibility keeps configuration visible with a persistent read-on
   await expect(page.getByRole('button', {name: 'New profile'})).toBeDisabled();
 });
 
-test('schema compatibility omits newer TLS options from older Core drafts', async ({page}) => {
-  const state: MockState = {
-    smithproxy: 'ready', validationReady: true, commitReady: true, oldTlsSchema: true,
-    structuralDraftsReady: true, structuralMutationRequests: [],
-  };
-  await mockSystemApi(page, state, true);
+test('schema compatibility blocks login on a newer Core epoch', async ({page}) => {
+  await mockSystemApi(page, {
+    smithproxy: 'ready', gatewayMode: 'standalone', gatewayAuthenticated: false, coreEpoch: 2,
+  });
   await page.goto('/');
-  await page.getByRole('button', {name: 'Objects', exact: true}).click();
-  await selectObjectCategory(page, 'Profiles and routing');
-  await page.getByRole('button', {name: 'New profile'}).click();
-  const editor = page.getByRole('dialog', {name: 'Create profile'});
-  await editor.getByLabel('Profile type').selectOption('tls');
-  await editor.getByLabel('Name').fill('legacy-tls');
-  await expect(editor.getByLabel('Mirror upstream TLS parameters')).toHaveCount(0);
-  await editor.getByRole('button', {name: 'Save to draft'}).click();
-  await expect(editor).not.toBeVisible();
-  expect(state.structuralMutationRequests![0]!.operation.fields).not.toHaveProperty('align_crypto_params');
+  await expect(page.getByRole('alert')).toContainText('GUI upgrade required');
+  await expect(page.getByLabel('Administrator', {exact: true})).toBeDisabled();
+  await expect(page.getByLabel('Password', {exact: true})).toBeDisabled();
+  await expect(page.getByRole('button', {name: 'Sign in'})).toBeDisabled();
 });
 
 test('creates and reopens a complete fail-closed TLS profile', async ({page}) => {

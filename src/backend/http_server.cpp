@@ -764,6 +764,7 @@ public:
             management_scope.emplace(delegated_session->upstream_access_token);
             monitor_.refresh_authorized();
         }
+        if (!monitor_.epoch_compatible()) admin_sessions_->clear();
         Response response;
         if (state.body_too_large) {
             response = {413, "application/json; charset=utf-8", "{\"error\":\"request body too large\"}"};
@@ -2056,8 +2057,8 @@ private:
                     json_string(config_.base_path) + ",\"smithproxy_state\":" + json_string(status.state) +
                     ",\"config_transaction_state\":" + json_string(transaction_state) +
                     ",\"schema_warning\":" + json_string(config_read ? schema.warning() : "") +
-                    ",\"ct_log_url\":" + (config_read && schema.ct_log_url() ? "true" : "false") +
-                    ",\"align_crypto_params\":" + (config_read && schema.align_crypto_params() ? "true" : "false") +
+                    ",\"core_epoch\":" + std::to_string(monitor_.core_epoch()) +
+                    ",\"gui_epoch\":" + std::to_string(EngineSchema::supported_epoch) +
                     ",\"features\":{\"config_read\":" + (config_read ? "true" : "false") +
                     ",\"config_write\":" + (config_write ? "true" : "false") +
                     ",\"optional_group_materialization\":" +
@@ -2132,8 +2133,9 @@ private:
             : std::nullopt;
     }
 
-    static bool management_authenticated(const RequestState& state) {
-        return state.gateway_authenticated || state.authenticated_session.has_value();
+    bool management_authenticated(const RequestState& state) const {
+        return monitor_.epoch_compatible() &&
+            (state.gateway_authenticated || state.authenticated_session.has_value());
     }
 
     bool gateway_transport_allowed(MHD_Connection* connection) const {
@@ -2153,6 +2155,10 @@ private:
         const auto administrator = gateway
             ? std::optional<std::string>{}
             : session_administrator(state);
+        if (!monitor_.epoch_compatible()) {
+            return {200, "application/json; charset=utf-8",
+                    R"({"mode":"standalone","authenticated":false,"administrator":null})"};
+        }
         const bool authenticated = state.gateway_authenticated || administrator.has_value();
         return {200, "application/json; charset=utf-8",
                 "{\"mode\":" + json_string(gateway ? "gateway" : "standalone") +
@@ -2165,6 +2171,7 @@ private:
         if(!same_origin_mutation(connection)) {
             return make_error(403, "same-origin CSRF check failed");
         }
+        if (!monitor_.epoch_compatible()) return make_error(409, "incompatible configuration epoch");
         CredentialDocument request{nlohmann::json::parse(body, nullptr, false)};
         const bool has_administrator = request.value.is_object() &&
             request.value.contains("administrator") &&
@@ -2230,6 +2237,10 @@ private:
             authenticated.administrator && authenticated.access_token;
         if(!accepted) {
             return make_error(403, "invalid administrator credentials");
+        }
+        if (!monitor_.login_epoch_allowed(*authenticated.access_token)) {
+            (void)monitor_.logout_administrator(*authenticated.access_token);
+            return make_error(409, "incompatible configuration epoch");
         }
         auto session = admin_sessions_->issue(
             credentials.administrator,

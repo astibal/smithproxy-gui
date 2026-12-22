@@ -6,17 +6,27 @@ GUI backend čte `*_internal_*.schema` ze stejné odpovědi `/api/config/state`
 jako hodnoty a revizi. Vnitřní sekce se v editoru nezobrazuje. Verze
 `gui.cfg` a revize transakcí mají samostatný význam.
 
-Rozsah určuje `EngineSchema` v `src/backend/config_snapshot.hpp`. Pro schémata
-1056 až 1059 platí běžná oprávnění a dostupnost transakcí. URL pro aktualizaci
-CT logů je dostupná od 1058 a zrcadlení TLS parametrů od 1059. Při rozšíření
-rozsahu ověř i vytvoření a kopírování objektů na spodní hranici.
+Verzi GUI určuje `EngineSchema` v `src/backend/config_snapshot.hpp`. První
+číslo je epocha a druhé je průběžné číslo schématu. Chybějící
+`*_internal_*.schema_epoch` znamená epochu 1. Explicitní nula nebo neplatná
+hodnota přihlášení zablokuje.
 
-Mimo rozsah nebo bez ověřitelného čísla schématu zůstávají konfigurační
-operace jen pro čtení. To platí i pro starší API se samostatnými dotazy na
-sekce. Backend odmítne POST na `/api/v1/config/` včetně změn draftu, uložení,
-publikace GUI a obnovy archivu. Přihlášení, správa administrátorů a konzole
-mají vlastní oprávnění. Po aktualizaci snapshotu se kompatibilita vyhodnotí
-znovu. Rozpracované změny se automaticky neodešlou.
+| Core vůči GUI 1.1059 | Přístup |
+|---|---|
+| 1.1059 | Běžná oprávnění a dostupnost transakcí |
+| Stejná epocha, jiné či neznámé schéma | Konfigurace pouze pro čtení |
+| Jiná epocha | Přihlášení zablokováno, aktualizuj starší komponentu |
+
+V režimu pouze pro čtení backend odmítne POST na `/api/v1/config/` včetně
+draftů, uložení, publikace GUI a obnovy archivu. Přihlášení, správa
+administrátorů a konzole mají vlastní oprávnění.
+
+Volitelná číselná položka `schema_epoch` v `/api/gui/health` umožní včasné
+zablokování formuláře. Pokud chybí, GUI předpokládá epochu 1, dokud z
+chráněného stavu nezjistí jinou. Při prvním přihlášení bez gateway může
+Core ověřit údaje před zjištěním neshody. V takovém případě GUI požádá
+Core o odhlášení a nevydá cookie. Po zjištěné neshodě prázdný údaj v health
+zámek neruší. Pokud opravený Core epochu v health neuvádí, restartuj GUI.
 
 ## Pohledy na konfiguraci
 

@@ -588,22 +588,43 @@ std::string EngineSchema::warning() const {
     if (writable()) return {};
     if (!version) return "Cannot determine the Core configuration schema. Check the Core configuration state.";
 
-    const auto range = " Core schema " + std::to_string(version) + ", GUI supports " +
-                       std::to_string(minimum) + "–" + std::to_string(supported) + ". ";
+    const auto versions = " Core schema " + std::to_string(epoch) + "." + std::to_string(version) +
+        ", GUI supports " + std::to_string(supported_epoch) + "." + std::to_string(supported) + ". ";
     if (version > supported) {
-        return "GUI is older than Smithproxy Core." + range + "Upgrade the GUI.";
+        return "GUI is older than Smithproxy Core." + versions + "Upgrade the GUI.";
     }
-    return "Smithproxy Core is older than the GUI." + range + "Upgrade Smithproxy Core.";
+    return "Smithproxy Core is older than the GUI." + versions + "Upgrade Smithproxy Core.";
 }
 
-ConfigSnapshotParseResult parse_config_state(const std::string_view payload) {
+static unsigned schema_number(const Json& object, const char* key) {
+    const auto field = object.find(key);
+    const auto value = field != object.end() && field->is_number_unsigned()
+        ? field->get<std::uint64_t>() : decimal(object, key).value_or(0);
+    return value <= std::numeric_limits<unsigned>::max() ? static_cast<unsigned>(value) : 0;
+}
+
+ConfigSnapshotParseResult parse_config_state(const std::string_view payload, EngineSchema* observed) {
     const auto document = Json::parse(payload, nullptr, false);
-    if (document.is_discarded() || !document.is_object() ||
-        document.value("state", "") != "ready" ||
+    if (!document.is_object() || !document.contains("config") || !document["config"].is_object()) {
+        return {std::nullopt, "Smithproxy returned an invalid configuration state"};
+    }
+
+    // Read the epoch before interpreting any version-dependent values. An
+    // incompatible document can have an entirely different configuration tree.
+    EngineSchema schema;
+    const auto internal = document["config"].find(internal_config_section);
+    if (internal != document["config"].end() && internal->is_object()) {
+        schema.version = schema_number(*internal, "schema");
+        if (internal->contains("schema_epoch")) schema.epoch = schema_number(*internal, "schema_epoch");
+    }
+    if (observed) *observed = schema;
+    if (schema.epoch != EngineSchema::supported_epoch) {
+        return {std::nullopt, "Incompatible Core configuration epoch"};
+    }
+    if (!document.contains("state") || document["state"] != "ready" ||
         !document.contains("revision") || !document["revision"].is_string() ||
         !document.contains("saved_revision") || !document["saved_revision"].is_string() ||
-        !document.contains("unsaved") || !document["unsaved"].is_boolean() ||
-        !document.contains("config") || !document["config"].is_object()) {
+        !document.contains("unsaved") || !document["unsaved"].is_boolean()) {
         return {std::nullopt, "Smithproxy returned an invalid configuration state"};
     }
 
@@ -710,17 +731,7 @@ ConfigSnapshotParseResult parse_config_state(const std::string_view payload) {
     parsed.snapshot->unsaved = document["unsaved"].get<bool>();
     parsed.snapshot->captures_present = captures_present;
     parsed.snapshot->present_collections = std::move(present_collections);
-    // Read metadata from the same atomic response as the revision and values.
-    // Legacy section reads cannot establish compatibility and stay read-only.
-    const auto internal = config.find(internal_config_section);
-    if (internal != config.end() && internal->is_object()) {
-        const auto field = internal->find("schema");
-        const auto version = field != internal->end() && field->is_number_unsigned()
-            ? field->get<std::uint64_t>() : decimal(*internal, "schema").value_or(0);
-        if (version <= std::numeric_limits<unsigned>::max()) {
-            parsed.snapshot->schema.version = static_cast<unsigned>(version);
-        }
-    }
+    parsed.snapshot->schema = schema;
     parsed.snapshot->unmapped_sections = std::move(unmapped_sections);
     parsed.snapshot->unmapped_paths = std::move(unmapped_paths);
     // Atomic snapshots bind every synthesized entity ID to one canonical

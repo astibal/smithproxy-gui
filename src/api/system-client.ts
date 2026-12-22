@@ -39,8 +39,7 @@ export interface SystemCapabilities {
   smithproxyState: SmithproxyState;
   transactionState: TransactionCapabilityState;
   schemaWarning?: string;
-  supportsCtLogUrl?: boolean;
-  supportsTlsAlignment?: boolean;
+  loginBlock?: string;
   features: {
     configRead: boolean;
     configWrite: boolean;
@@ -689,6 +688,17 @@ function parseCapabilities(value: unknown): SystemCapabilities {
   if (features.smithproxy_events && !features.events) {
     throw new Error('Inconsistent event capabilities.');
   }
+  // Missing epochs on legacy backends mean the original contract.
+  const coreEpoch = value.core_epoch === undefined ? 1 : value.core_epoch;
+  const guiEpoch = value.gui_epoch === undefined ? 1 : value.gui_epoch;
+  let loginBlock = '';
+  if (typeof coreEpoch !== 'number' || typeof guiEpoch !== 'number' ||
+      !Number.isSafeInteger(coreEpoch) || !Number.isSafeInteger(guiEpoch) || coreEpoch < 1 || guiEpoch < 1) {
+    loginBlock = 'Invalid configuration epoch. Check the Core configuration.';
+  } else if (coreEpoch !== guiEpoch) {
+    const action = coreEpoch > guiEpoch ? 'GUI upgrade required' : 'Core upgrade required';
+    loginBlock = `${action}. Core epoch ${coreEpoch}, GUI epoch ${guiEpoch}.`;
+  }
   return {
     service: 'smithproxy-gui',
     apiVersion: value.api_version,
@@ -696,8 +706,7 @@ function parseCapabilities(value: unknown): SystemCapabilities {
     smithproxyState: value.smithproxy_state,
     transactionState,
     schemaWarning: typeof value.schema_warning === 'string' ? value.schema_warning : '',
-    supportsCtLogUrl: value.ct_log_url !== false,
-    supportsTlsAlignment: value.align_crypto_params !== false,
+    loginBlock,
     features: {
       configRead: features.config_read,
       configWrite: features.config_write,

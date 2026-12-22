@@ -3,6 +3,7 @@ import {html, nothing, type TemplateResult} from 'lit';
 export type CapabilityBootstrapState = 'discovering' | 'refreshing' | 'ready' | 'unavailable';
 
 export interface AdministratorLoginViewModel {
+  blocked?: string;
   administratorName: string;
   password: string;
   initialPasswordRequired: boolean;
@@ -41,20 +42,21 @@ export function renderAdministratorLogin(model: AdministratorLoginViewModel): Te
   return html`<main class="auth-shell">
     <form class="auth-card" @submit=${(event: SubmitEvent) => {
       event.preventDefault();
-      model.submit();
+      if (!model.blocked) model.submit();
     }}>
       <div class="brand"><span class="brand-mark">S</span><span>Smithproxy</span></div>
       <h1>Administrator login</h1>
-      <p>Authenticate to manage this Smithproxy instance.</p>
+      ${model.blocked ? html`<p class="error" role="alert">${model.blocked}</p>`
+        : html`<p>Authenticate to manage this Smithproxy instance.</p>`}
       <label>Administrator
-        <input type="text" autocomplete="username" maxlength="64"
+        <input ?disabled=${Boolean(model.blocked)} type="text" autocomplete="username" maxlength="64"
           .value=${model.administratorName}
           @input=${(event: Event) => {
             const input = event.currentTarget;
             if (input instanceof HTMLInputElement) model.updateAdministratorName(input.value);
           }}>
       </label>
-      ${model.initialPasswordRequired ? html`
+      ${!model.blocked && model.initialPasswordRequired ? html`
         <label>New password
           <input type="password" autocomplete="new-password" maxlength="256"
             .value=${model.newPassword}
@@ -73,7 +75,7 @@ export function renderAdministratorLogin(model: AdministratorLoginViewModel): Te
         </label>
       ` : html`
         <label>Password
-          <input type="password" autocomplete="current-password" maxlength="256"
+          <input ?disabled=${Boolean(model.blocked)} type="password" autocomplete="current-password" maxlength="256"
             .value=${model.password}
             @input=${(event: Event) => {
               const input = event.currentTarget;
@@ -81,12 +83,12 @@ export function renderAdministratorLogin(model: AdministratorLoginViewModel): Te
             }}>
         </label>
       `}
-      ${model.notice ? html`<p class="metrics-message success" role="status">
+      ${!model.blocked && model.notice ? html`<p class="metrics-message success" role="status">
         ${model.notice}
       </p>` : nothing}
-      ${model.error ? html`<p class="error" role="alert">${model.error}</p>` : nothing}
+      ${!model.blocked && model.error ? html`<p class="error" role="alert">${model.error}</p>` : nothing}
       <button class="primary" type="submit"
-        ?disabled=${model.busy || !validName || !credentialsReady}>
+        ?disabled=${Boolean(model.blocked) || model.busy || !validName || !credentialsReady}>
         ${submitLabel}
       </button>
     </form>

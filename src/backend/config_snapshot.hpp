@@ -478,13 +478,12 @@ struct ConfigSecurityAssets {
 
 // Engine configuration only. gui.cfg and admin.cfg have separate schemas.
 struct EngineSchema {
-    static constexpr unsigned minimum = 1056; // Ordered interface rules
+    static constexpr unsigned supported_epoch = 1;
     static constexpr unsigned supported = 1059;
-    unsigned version{}; // Zero means no reliable version was supplied.
+    unsigned epoch{1}; // Core releases before epochs belong to epoch one.
+    unsigned version{};
 
-    bool writable() const { return version >= minimum && version <= supported; }
-    bool ct_log_url() const { return version >= 1058; }
-    bool align_crypto_params() const { return version >= 1059; }
+    bool writable() const { return epoch == supported_epoch && version == supported; }
     std::string warning() const;
 };
 
@@ -537,7 +536,7 @@ ConfigSnapshotParseResult parse_config_snapshot(
     std::string_view port_payload,
     std::string_view protocol_payload);
 
-ConfigSnapshotParseResult parse_config_state(std::string_view payload);
+ConfigSnapshotParseResult parse_config_state(std::string_view payload, EngineSchema* observed = nullptr);
 
 struct ConfigProfileParseResult {
     std::optional<std::vector<ConfigProfile>> profiles;

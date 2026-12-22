@@ -123,6 +123,9 @@ public:
     // Refreshes protected monitoring and configuration snapshots using only
     // the bearer installed by the current browser request scope.
     void refresh_authorized();
+    bool login_epoch_allowed(std::string_view access_token);
+    unsigned core_epoch() const { return core_epoch_.load(); }
+    bool epoch_compatible() const { return core_epoch() == EngineSchema::supported_epoch; }
     [[nodiscard]] SmithproxyStatus status() const;
     [[nodiscard]] TransactionResponse validate_transaction(const DraftSnapshot& draft) const;
     [[nodiscard]] TransactionResponse commit_transaction(
@@ -203,6 +206,7 @@ private:
     mutable std::mutex wakeup_mutex_;
     std::condition_variable_any wakeup_;
     std::jthread worker_;
+    mutable std::atomic_uint core_epoch_{1};
     mutable std::mutex authorized_refresh_mutex_;
     std::chrono::steady_clock::time_point authorized_refresh_at_{};
 };
