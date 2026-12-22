@@ -54,7 +54,7 @@ const indexedProvenanceFields: Readonly<Record<string, ReadonlySet<string>>> = {
   routing: new Set(['name', 'dnat_address', 'dnat_port', 'dnat_lb_method', 'rewrite_sni', 'rewrite_sni_to']),
   tls_profiles: new Set([
     'name', 'inspect', 'no_fallback_bypass', 'client_hello_timeout', 'handshake_timeout',
-    'use_pfs', 'left_use_pfs', 'right_use_pfs', 'left_disable_reuse', 'right_disable_reuse',
+    'use_pfs', 'left_use_pfs', 'right_use_pfs', 'left_disable_reuse', 'right_disable_reuse', 'align_crypto_params',
     'allow_untrusted_issuers', 'allow_invalid_certs', 'allow_self_signed', 'ocsp_mode',
     'ocsp_stapling', 'ocsp_stapling_mode', 'ct_enable', 'alpn_block',
     'failed_certcheck_replacement', 'failed_certcheck_override',
@@ -470,6 +470,7 @@ export function parseConfigSnapshot(value: unknown): ConfigSnapshot {
         rightUsePfs: safeBoolean(item.tls.right_use_pfs, 'TLS upstream PFS state'),
         leftDisableReuse: safeBoolean(item.tls.left_disable_reuse, 'TLS downstream reuse state'),
         rightDisableReuse: safeBoolean(item.tls.right_disable_reuse, 'TLS upstream reuse state'),
+        alignCryptoParams: safeBoolean(item.tls.align_crypto_params ?? false, 'TLS parameter alignment'),
         allowUntrustedIssuers: safeBoolean(item.tls.allow_untrusted_issuers, 'TLS untrusted issuer state'),
         allowInvalidCertificates: safeBoolean(item.tls.allow_invalid_certificates, 'TLS invalid certificate state'),
         allowSelfSigned: safeBoolean(item.tls.allow_self_signed, 'TLS self-signed state'),

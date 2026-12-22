@@ -7,7 +7,7 @@ describe('persistent configuration values', () => {
     const snapshot = await new ConfigFixtureClient().loadSnapshot();
     const values = persistentConfigurationValues(snapshot);
 
-    expect(values.size).toBe(318);
+    expect(values.size).toBe(319);
     expect(values.get('settings.certs_ctlog_url')).toBe('');
     expect(values.get('starttls_signatures.[0].on_match_error')).toBe('continue');
     expect(values.get('detection_signatures.[0].on_match_error')).toBe('terminate');
@@ -18,6 +18,7 @@ describe('persistent configuration values', () => {
     expect(values.get('port_objects.[0].start')).toBe(443);
     expect(values.get('proto_objects.[0].id')).toBe(6);
     expect(values.get('routing.[0].dnat_address')).toEqual(['internet']);
+    expect(values.get('tls_profiles.[0].align_crypto_params')).toBe(false);
     expect(values.get('tls_profiles.[0].allow_invalid_certs')).toBe(false);
     expect(values.get('detection_profiles.[0].mode')).toBe(1);
     expect(values.get('content_profiles.[0].content_rules.[1].replace_each_nth')).toBe(3);

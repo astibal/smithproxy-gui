@@ -186,7 +186,7 @@ std::vector<std::string> unmapped_fixed_schema_paths(const Json& config) {
     });
     inspect_collection("tls_profiles", {
         "inspect", "use_pfs", "left_use_pfs", "right_use_pfs", "left_disable_reuse",
-        "right_disable_reuse", "allow_untrusted_issuers", "allow_invalid_certs", "allow_self_signed",
+        "right_disable_reuse", "align_crypto_params", "allow_untrusted_issuers", "allow_invalid_certs", "allow_self_signed",
         "ct_enable", "ocsp_mode", "ocsp_stapling", "ocsp_stapling_mode", "alpn_block",
         "sni_based_cert", "ip_based_cert", "only_custom_certs", "no_fallback_bypass",
         "sni_filter_use_dns_cache", "sni_filter_use_dns_domain_tree", "redirect_warning_ports",
@@ -758,6 +758,7 @@ ConfigProfileParseResult parse_config_profiles(
             const auto right_use_pfs = boolean_scalar(profile, "right_use_pfs", true);
             const auto left_disable_reuse = boolean_scalar(profile, "left_disable_reuse", false);
             const auto right_disable_reuse = boolean_scalar(profile, "right_disable_reuse", false);
+            const auto align_crypto_params = boolean_scalar(profile, "align_crypto_params", false);
             const auto allow_untrusted = boolean_scalar(profile, "allow_untrusted_issuers", false);
             const auto allow_invalid = boolean_scalar(profile, "allow_invalid_certs", false);
             const auto allow_self_signed = boolean_scalar(profile, "allow_self_signed", false);
@@ -788,7 +789,7 @@ ConfigProfileParseResult parse_config_profiles(
             const auto client_action = bounded_string(profile, "client_cert_action", 32U, true);
             const auto alerts = bounded_string(profile, "alerts", 16U, true);
             if (!inspect || !use_pfs || !left_use_pfs || !right_use_pfs || !left_disable_reuse ||
-                !right_disable_reuse || !allow_untrusted || !allow_invalid || !allow_self_signed || !ct ||
+                !right_disable_reuse || !align_crypto_params || !allow_untrusted || !allow_invalid || !allow_self_signed || !ct ||
                 !ocsp_mode || !stapling || !stapling_mode || !alpn || !sni_cert || !ip_cert ||
                 !custom_only || !no_fallback || !dns_cache || !dns_tree || !warning_ports ||
                 !failed_replacement || !failed_override || !override_timeout || *override_timeout == 0U ||
@@ -802,7 +803,7 @@ ConfigProfileParseResult parse_config_profiles(
             }
             tls = ConfigTlsProfile{
                 *inspect, *use_pfs, *left_use_pfs, *right_use_pfs, *left_disable_reuse,
-                *right_disable_reuse, *allow_untrusted, *allow_invalid, *allow_self_signed, *ct,
+                *right_disable_reuse, *align_crypto_params, *allow_untrusted, *allow_invalid, *allow_self_signed, *ct,
                 *ocsp_mode, *stapling, *stapling_mode, *alpn, *sni_cert, *ip_cert, *custom_only,
                 *no_fallback, *dns_cache, *dns_tree, *warning_ports, *failed_replacement,
                 *failed_override, *override_timeout, *override_timeout_type, *key_log,

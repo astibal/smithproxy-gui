@@ -806,6 +806,7 @@ int main() {
         {"detection_profiles.[0].mode", std::int64_t{2}},
         {"alg_dns_profiles.[0].randomize_id", true},
         {"tls_ca.[0].path", std::string("/etc/smithproxy/ca.pem")},
+        {"tls_profiles.[0].align_crypto_params", true},
         {"settings.certs_ctlog_url", std::string("https://ct.example/list")},
         {"starttls_signatures.[0].on_match_error", std::string("terminate")},
         {"detection_signatures.[0].on_match_error", std::string("continue")},
@@ -2148,11 +2149,12 @@ int main() {
         R"({"success":{"routing":{"bad":{"rewrite_sni":"one-sided.example"}}}})",
         "routing", "routing").profiles);
     const auto tls_profiles = parse_config_profiles(
-        R"({"success":{"tls_profiles":{"strict":{"inspect":"true","use_pfs":"true","left_use_pfs":"false","right_use_pfs":"true","left_disable_reuse":"true","right_disable_reuse":"false","allow_invalid_certs":"false","ocsp_mode":"2","ocsp_stapling":"true","ocsp_stapling_mode":"1","sni_based_cert":"true","ip_based_cert":"false","sni_filter_use_dns_cache":"true","sni_filter_use_dns_domain_tree":"false","redirect_warning_ports":[443,"44443"],"failed_certcheck_replacement":"true","failed_certcheck_override":"true","failed_certcheck_override_timeout":"900","failed_certcheck_override_timeout_type":"1","client_hello_timeout":"3000","handshake_timeout":"10000","sni_filter_bypass":["secret.example"],"client_cert_action":"use_configured","alerts":"unusual"}}}})",
+        R"({"success":{"tls_profiles":{"strict":{"inspect":"true","align_crypto_params":"true","use_pfs":"true","left_use_pfs":"false","right_use_pfs":"true","left_disable_reuse":"true","right_disable_reuse":"false","allow_invalid_certs":"false","ocsp_mode":"2","ocsp_stapling":"true","ocsp_stapling_mode":"1","sni_based_cert":"true","ip_based_cert":"false","sni_filter_use_dns_cache":"true","sni_filter_use_dns_domain_tree":"false","redirect_warning_ports":[443,"44443"],"failed_certcheck_replacement":"true","failed_certcheck_override":"true","failed_certcheck_override_timeout":"900","failed_certcheck_override_timeout_type":"1","client_hello_timeout":"3000","handshake_timeout":"10000","sni_filter_bypass":["secret.example"],"client_cert_action":"use_configured","alerts":"unusual"}}}})",
         "tls_profiles", "tls");
     assert(tls_profiles.profiles);
     assert(tls_profiles.profiles->front().tls);
     assert(tls_profiles.profiles->front().tls->inspect);
+    assert(tls_profiles.profiles->front().tls->align_crypto_params);
     assert(!tls_profiles.profiles->front().tls->left_use_pfs);
     assert(tls_profiles.profiles->front().tls->left_disable_reuse);
     assert(tls_profiles.profiles->front().tls->ocsp_mode == 2U);

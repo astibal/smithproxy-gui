@@ -48,6 +48,7 @@ struct ConfigTlsProfile {
     bool right_use_pfs{};
     bool left_disable_reuse{};
     bool right_disable_reuse{};
+    bool align_crypto_params{};
     bool allow_untrusted_issuers{};
     bool allow_invalid_certificates{};
     bool allow_self_signed{};

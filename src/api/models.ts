@@ -80,6 +80,7 @@ export interface TlsProfileDetails {
   rightUsePfs: boolean;
   leftDisableReuse: boolean;
   rightDisableReuse: boolean;
+  alignCryptoParams: boolean;
   allowUntrustedIssuers: boolean;
   allowInvalidCertificates: boolean;
   allowSelfSigned: boolean;

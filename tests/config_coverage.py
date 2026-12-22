@@ -93,7 +93,7 @@ FULL_TYPED_FIELDS = {
     "tls_profiles": {
         "name", "inspect", "no_fallback_bypass", "client_hello_timeout",
         "handshake_timeout", "use_pfs", "left_use_pfs", "right_use_pfs",
-        "left_disable_reuse", "right_disable_reuse", "allow_untrusted_issuers",
+        "left_disable_reuse", "right_disable_reuse", "align_crypto_params", "allow_untrusted_issuers",
         "allow_invalid_certs", "allow_self_signed", "ocsp_mode", "ocsp_stapling",
         "ocsp_stapling_mode", "ct_enable", "alpn_block",
         "failed_certcheck_replacement", "failed_certcheck_override",

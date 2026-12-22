@@ -2506,6 +2506,7 @@ private:
                             ",\"right_use_pfs\":" + (tls.right_use_pfs ? "true" : "false") +
                             ",\"left_disable_reuse\":" + (tls.left_disable_reuse ? "true" : "false") +
                             ",\"right_disable_reuse\":" + (tls.right_disable_reuse ? "true" : "false") +
+                            ",\"align_crypto_params\":" + (tls.align_crypto_params ? "true" : "false") +
                             ",\"allow_untrusted_issuers\":" + (tls.allow_untrusted_issuers ? "true" : "false") +
                             ",\"allow_invalid_certificates\":" + (tls.allow_invalid_certificates ? "true" : "false") +
                             ",\"allow_self_signed\":" + (tls.allow_self_signed ? "true" : "false") +

@@ -11,6 +11,7 @@ export const profileToggles = {
   right_use_pfs: toggle('tls-right-use-pfs', 'Upstream PFS'),
   left_disable_reuse: toggle('tls-left-disable-reuse', 'Downstream session reuse', 'Disabled', 'Allowed'),
   right_disable_reuse: toggle('tls-right-disable-reuse', 'Upstream session reuse', 'Disabled', 'Allowed'),
+  align_crypto_params: toggle('tls-align-crypto-params', 'Mirror upstream TLS parameters'),
   allow_untrusted_issuers: toggle('tls-allow-untrusted', 'Allow untrusted issuers', 'Allowed', 'Rejected'),
   allow_invalid_certs: toggle('tls-allow-invalid', 'Allow invalid certificates', 'Allowed', 'Rejected'),
   allow_self_signed: toggle('tls-allow-self-signed', 'Allow self-signed certificates', 'Allowed', 'Rejected'),

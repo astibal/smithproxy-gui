@@ -4151,6 +4151,7 @@ export class SmithproxyApp extends LitElement {
         right_use_pfs: scalar('right_use_pfs', value.rightUsePfs),
         left_disable_reuse: scalar('left_disable_reuse', value.leftDisableReuse),
         right_disable_reuse: scalar('right_disable_reuse', value.rightDisableReuse),
+        align_crypto_params: scalar('align_crypto_params', value.alignCryptoParams),
         allow_untrusted_issuers: scalar('allow_untrusted_issuers', value.allowUntrustedIssuers),
         allow_invalid_certs: scalar('allow_invalid_certs', value.allowInvalidCertificates),
         allow_self_signed: scalar('allow_self_signed', value.allowSelfSigned),
@@ -6138,6 +6139,7 @@ export class SmithproxyApp extends LitElement {
         ['tls-left-use-pfs', 'left_use_pfs'], ['tls-right-use-pfs', 'right_use_pfs'],
         ['tls-left-disable-reuse', 'left_disable_reuse'],
         ['tls-right-disable-reuse', 'right_disable_reuse'],
+        ['tls-align-crypto-params', 'align_crypto_params'],
         ['tls-allow-untrusted', 'allow_untrusted_issuers'],
         ['tls-allow-invalid', 'allow_invalid_certs'], ['tls-allow-self-signed', 'allow_self_signed'],
         ['tls-ct', 'ct_enable'], ['tls-ocsp-stapling', 'ocsp_stapling'],
@@ -7245,6 +7247,7 @@ export class SmithproxyApp extends LitElement {
           ['right_use_pfs', 'right-use-pfs'],
           ['left_disable_reuse', 'left-disable-reuse'],
           ['right_disable_reuse', 'right-disable-reuse'],
+          ['align_crypto_params', 'align-crypto-params'],
           ['allow_untrusted_issuers', 'allow-untrusted'],
           ['allow_invalid_certs', 'allow-invalid'],
           ['allow_self_signed', 'allow-self-signed'],
@@ -13984,6 +13987,8 @@ export class SmithproxyApp extends LitElement {
             booleanField('left_disable_reuse', false))}
           ${booleanSelect('tls-right-disable-reuse', 'Disable upstream session reuse',
             booleanField('right_disable_reuse', false))}
+          ${booleanSelect('tls-align-crypto-params', 'Mirror upstream TLS parameters',
+            booleanField('align_crypto_params', false))}
             </div>
           </fieldset>
           <fieldset class="editor-group">
@@ -14498,6 +14503,7 @@ export class SmithproxyApp extends LitElement {
               ${booleanSelect('right_use_pfs', tls.rightUsePfs)}
               ${booleanSelect('left_disable_reuse', tls.leftDisableReuse)}
               ${booleanSelect('right_disable_reuse', tls.rightDisableReuse)}
+              ${booleanSelect('align_crypto_params', tls.alignCryptoParams)}
             </div>
           </fieldset>
           <fieldset class="editor-group">

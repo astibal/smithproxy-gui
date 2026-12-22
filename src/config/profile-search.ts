@@ -63,6 +63,7 @@ export function profileMatch(
     toggle('right_use_pfs', item.tls.rightUsePfs),
     toggle('left_disable_reuse', item.tls.leftDisableReuse),
     toggle('right_disable_reuse', item.tls.rightDisableReuse),
+    toggle('align_crypto_params', item.tls.alignCryptoParams),
     toggle('allow_untrusted_issuers', item.tls.allowUntrustedIssuers),
     toggle('allow_invalid_certs', item.tls.allowInvalidCertificates),
     toggle('allow_self_signed', item.tls.allowSelfSigned),

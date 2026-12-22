@@ -112,7 +112,7 @@ const snapshot: ConfigSnapshot = {
       routing: null,
       tls: {
         inspect: true, usePfs: true, leftUsePfs: true, rightUsePfs: true,
-        leftDisableReuse: false, rightDisableReuse: false,
+        leftDisableReuse: false, rightDisableReuse: false, alignCryptoParams: false,
         allowUntrustedIssuers: false, allowInvalidCertificates: false,
         allowSelfSigned: false, certificateTransparency: true, ocspStapling: true,
         ocspMode: 1, ocspStaplingMode: 1, blockAlpn: false,

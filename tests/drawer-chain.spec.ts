@@ -4236,6 +4236,9 @@ test('creates and reopens a complete fail-closed TLS profile', async ({page}) =>
     .toContainText('validation fails');
   await expect(editor.getByRole('group', {name: 'Timing and diagnostics'}))
     .toContainText('Handshake deadlines');
+  const alignment = editor.getByLabel('Mirror upstream TLS parameters');
+  await expect(alignment.locator('option:checked')).toHaveText('Disabled');
+  await alignment.selectOption({label: 'Enabled'});
   await editor.getByLabel('OCSP certificate checks').selectOption('2');
   await setTlsWarningPorts(editor, ['443', '8443']);
   await editor.getByLabel('Override timeout', {exact: true}).fill('900');
@@ -4250,7 +4253,7 @@ test('creates and reopens a complete fail-closed TLS profile', async ({page}) =>
       op: 'create', collection: 'tls_profiles', position: {last: true},
       fields: {
         name: 'branch-tls', inspect: true, use_pfs: true, left_use_pfs: true, right_use_pfs: true,
-        left_disable_reuse: false, right_disable_reuse: false,
+        left_disable_reuse: false, right_disable_reuse: false, align_crypto_params: true,
         allow_untrusted_issuers: false, allow_invalid_certs: false, allow_self_signed: false,
         ct_enable: true, ocsp_mode: 2, ocsp_stapling: true, ocsp_stapling_mode: 1,
         alpn_block: false, sni_based_cert: true, ip_based_cert: true, only_custom_certs: false,
@@ -4266,7 +4269,7 @@ test('creates and reopens a complete fail-closed TLS profile', async ({page}) =>
   });
   expect(state.structuralMutationRequests![0]!.operation.local_id)
     .toMatch(/^create-profile-[0-9a-f-]{36}$/u);
-  expect(Object.keys(state.structuralMutationRequests![0]!.operation.fields as object)).toHaveLength(32);
+  expect(Object.keys(state.structuralMutationRequests![0]!.operation.fields as object)).toHaveLength(33);
 
   await page.getByRole('button', {name: 'Review draft · 1'}).click();
   const table = page.getByRole('table', {name: 'Pending draft changes'});
@@ -4275,6 +4278,7 @@ test('creates and reopens a complete fail-closed TLS profile', async ({page}) =>
     .getByRole('button', {name: 'Edit'}).click();
   editor = page.getByRole('dialog', {name: 'Create profile'});
   await expect(editor.getByLabel('Profile type')).toHaveValue('tls');
+  await expect(editor.getByLabel('Mirror upstream TLS parameters').locator('option:checked')).toHaveText('Enabled');
   await expect(editor.getByLabel('OCSP certificate checks')).toHaveValue('2');
   const warningPorts = editor.getByRole('group', {name: 'Certificate warning ports', exact: true});
   await expect(warningPorts.getByRole('textbox')).toHaveCount(2);
@@ -13001,6 +13005,7 @@ test('uses the editor wording for inverted profile switches in search', async ({
   await mockSystemApi(page, {
     smithproxy: 'ready',
     initialDraftChanges: [
+      {path: 'tls_profiles.[0].align_crypto_params', value: true},
       {path: 'tls_profiles.[0].left_disable_reuse', value: true},
       {path: 'tls_profiles.[0].alpn_block', value: true},
     ],
@@ -13009,6 +13014,7 @@ test('uses the editor wording for inverted profile switches in search', async ({
   await expect(page.getByText('Config: Ready')).toBeVisible();
   const search = page.getByRole('searchbox', {name: 'Search', exact: true});
   for (const [query, label, choice] of [
+    ['align_crypto_params', 'Mirror upstream TLS parameters', 'Enabled'],
     ['left_disable_reuse', 'Downstream session reuse', 'Disabled'],
     ['upstream session reuse', 'Upstream session reuse', 'Allowed'],
     ['ALPN negotiation', 'ALPN negotiation', 'Blocked'],

@@ -208,6 +208,7 @@ Result validate_tls(const std::string_view field, const DraftScalar& value) {
         std::string_view{"inspect"}, std::string_view{"use_pfs"}, std::string_view{"left_use_pfs"},
         std::string_view{"right_use_pfs"}, std::string_view{"left_disable_reuse"},
         std::string_view{"right_disable_reuse"}, std::string_view{"allow_untrusted_issuers"},
+        std::string_view{"align_crypto_params"},
         std::string_view{"allow_invalid_certs"}, std::string_view{"allow_self_signed"},
         std::string_view{"ct_enable"}, std::string_view{"ocsp_stapling"},
         std::string_view{"alpn_block"}, std::string_view{"sni_based_cert"},

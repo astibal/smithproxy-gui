@@ -73,6 +73,7 @@ export function persistentConfigurationValues(snapshot: ConfigSnapshot): Readonl
     set(`${base}.right_use_pfs`, profile.rightUsePfs);
     set(`${base}.left_disable_reuse`, profile.leftDisableReuse);
     set(`${base}.right_disable_reuse`, profile.rightDisableReuse);
+    set(`${base}.align_crypto_params`, profile.alignCryptoParams);
     set(`${base}.allow_untrusted_issuers`, profile.allowUntrustedIssuers);
     set(`${base}.allow_invalid_certs`, profile.allowInvalidCertificates);
     set(`${base}.allow_self_signed`, profile.allowSelfSigned);
