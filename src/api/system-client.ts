@@ -38,6 +38,9 @@ export interface SystemCapabilities {
   basePath: string;
   smithproxyState: SmithproxyState;
   transactionState: TransactionCapabilityState;
+  schemaWarning?: string;
+  supportsCtLogUrl?: boolean;
+  supportsTlsAlignment?: boolean;
   features: {
     configRead: boolean;
     configWrite: boolean;
@@ -692,6 +695,9 @@ function parseCapabilities(value: unknown): SystemCapabilities {
     basePath,
     smithproxyState: value.smithproxy_state,
     transactionState,
+    schemaWarning: typeof value.schema_warning === 'string' ? value.schema_warning : '',
+    supportsCtLogUrl: value.ct_log_url !== false,
+    supportsTlsAlignment: value.align_crypto_params !== false,
     features: {
       configRead: features.config_read,
       configWrite: features.config_write,

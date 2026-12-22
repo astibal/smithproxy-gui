@@ -1023,6 +1023,21 @@ TransactionResponse SmithproxyMonitor::execute_transaction(
     if (!config_ || !config_enabled_) return transaction_failure("unavailable");
     if (!draft.base_revision) return transaction_failure("unavailable");
     const auto current_status = status();
+    // A queued draft can outlive a Core upgrade or downgrade. Never silently
+    // discard a user change when the target no longer supports its field.
+    const auto& schema = current_status.config_snapshot.schema;
+    if (!schema.writable()) return transaction_failure("unavailable");
+    for (const auto& change : draft.changes) {
+        const bool unsupported_url = !schema.ct_log_url() && change.path == "settings.certs_ctlog_url";
+        const bool unsupported_alignment = !schema.align_crypto_params() &&
+            change.path.starts_with("tls_profiles.") && change.path.ends_with(".align_crypto_params");
+        if (unsupported_url || unsupported_alignment) return transaction_failure("rejected");
+    }
+    for (const auto& operation : draft.structural_operations) {
+        const auto* create = std::get_if<DraftCreateOperation>(&operation);
+        if (create && create->collection == "tls_profiles" && !schema.align_crypto_params() &&
+            create->fields.contains("align_crypto_params")) return transaction_failure("rejected");
+    }
     const auto& capabilities = current_status.transaction_capabilities;
     const auto envelope = build_transaction_envelope(
         draft, mode, idempotency_key, capabilities);

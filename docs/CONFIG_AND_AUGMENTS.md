@@ -1,5 +1,23 @@
 # Config, drafty a augments
 
+## Kompatibilita se schématem Core
+
+GUI backend čte `*_internal_*.schema` ze stejné odpovědi `/api/config/state`
+jako hodnoty a revizi. Vnitřní sekce se v editoru nezobrazuje. Verze
+`gui.cfg` a revize transakcí mají samostatný význam.
+
+Rozsah určuje `EngineSchema` v `src/backend/config_snapshot.hpp`. Pro schémata
+1056 až 1059 platí běžná oprávnění a dostupnost transakcí. URL pro aktualizaci
+CT logů je dostupná od 1058 a zrcadlení TLS parametrů od 1059. Při rozšíření
+rozsahu ověř i vytvoření a kopírování objektů na spodní hranici.
+
+Mimo rozsah nebo bez ověřitelného čísla schématu zůstávají konfigurační
+operace jen pro čtení. To platí i pro starší API se samostatnými dotazy na
+sekce. Backend odmítne POST na `/api/v1/config/` včetně změn draftu, uložení,
+publikace GUI a obnovy archivu. Přihlášení, správa administrátorů a konzole
+mají vlastní oprávnění. Po aktualizaci snapshotu se kompatibilita vyhodnotí
+znovu. Rozpracované změny se automaticky neodešlou.
+
 ## Pohledy na konfiguraci
 
 UI musí důsledně rozlišovat:

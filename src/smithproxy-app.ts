@@ -556,6 +556,9 @@ export class SmithproxyApp extends LitElement {
   @state() private contentRuleStructuralDraftsAvailable = false;
   @state() private signatureStructuralDraftsAvailable = false;
   @state() private structuralCollections = new Set<string>();
+  @state() private schemaWarning = '';
+  @state() private supportsCtLogUrl = true;
+  @state() private supportsTlsAlignment = true;
   @state() private draftAvailable = false;
   @state() private draftPreflightAvailable = false;
   @state() private jobsAvailable = false;
@@ -1418,6 +1421,9 @@ export class SmithproxyApp extends LitElement {
       this.apiVersion = capabilities.apiVersion;
       this.transactionCapabilityState = capabilities.transactionState;
       this.optionalGroupMaterializationAvailable = nextOptionalGroupMaterializationAvailable;
+      this.schemaWarning = capabilities.schemaWarning ?? '';
+      this.supportsCtLogUrl = capabilities.supportsCtLogUrl !== false;
+      this.supportsTlsAlignment = capabilities.supportsTlsAlignment !== false;
       this.configReadAvailable = nextConfigReadAvailable;
       this.configWriteAvailable = nextConfigWriteAvailable;
       this.configSaveAvailable = nextConfigSaveAvailable;
@@ -1468,6 +1474,7 @@ export class SmithproxyApp extends LitElement {
         this.draftAvailable || this.draftPreflightAvailable;
       this.apiVersion = 'unavailable';
       this.transactionCapabilityState = 'unavailable';
+      this.schemaWarning = '';
       this.configReadAvailable = false;
       if (configurationWasAvailable) {
         this.configurationAccessEpoch += 1;
@@ -4151,7 +4158,7 @@ export class SmithproxyApp extends LitElement {
         right_use_pfs: scalar('right_use_pfs', value.rightUsePfs),
         left_disable_reuse: scalar('left_disable_reuse', value.leftDisableReuse),
         right_disable_reuse: scalar('right_disable_reuse', value.rightDisableReuse),
-        align_crypto_params: scalar('align_crypto_params', value.alignCryptoParams),
+        ...(this.supportsTlsAlignment ? {align_crypto_params: scalar('align_crypto_params', value.alignCryptoParams)} : {}),
         allow_untrusted_issuers: scalar('allow_untrusted_issuers', value.allowUntrustedIssuers),
         allow_invalid_certs: scalar('allow_invalid_certs', value.allowInvalidCertificates),
         allow_self_signed: scalar('allow_self_signed', value.allowSelfSigned),
@@ -6153,6 +6160,7 @@ export class SmithproxyApp extends LitElement {
       ] as const;
       const booleanValues: Record<string, boolean> = {};
       for (const [id, fieldName] of booleanNames) {
+        if (fieldName === 'align_crypto_params' && !this.supportsTlsAlignment) continue;
         const input = element<HTMLSelectElement>(id);
         if (!input || !['true', 'false'].includes(input.value)) return;
         booleanValues[fieldName] = input.value === 'true';
@@ -7266,6 +7274,7 @@ export class SmithproxyApp extends LitElement {
         ] as const;
         const booleanChanges: DraftChange[] = [];
         for (const [path, id] of booleanFields) {
+          if (path === 'align_crypto_params' && !this.supportsTlsAlignment) continue;
           const select = this.renderRoot.querySelector<HTMLSelectElement>(`#tls-${id}-${entry.id}`);
           if (!select || (select.value !== 'true' && select.value !== 'false')) return undefined;
           booleanChanges.push({path: `tls_profiles.[${index}].${path}`, value: select.value === 'true'});
@@ -7720,6 +7729,7 @@ export class SmithproxyApp extends LitElement {
       ['webhook.bind_interface', 'webhook-bind-interface', 'host'],
     ] as const;
     for (const [path, id, kind] of writeOnlyFields) {
+      if (path === 'certs_ctlog_url' && !this.supportsCtLogUrl) continue;
       const input = this.renderRoot.querySelector<HTMLInputElement>(`#settings-write-${id}-value`);
       if (!input) return undefined;
       const replacement = input.value;
@@ -10128,7 +10138,7 @@ export class SmithproxyApp extends LitElement {
       scalar('certs_path', settings.auxiliary.certificatesPath),
       scalar('certs_ca_key_password', settings.auxiliary.certificatePassword),
       scalar('certs_ctlog', settings.auxiliary.certificateTransparencyLog),
-      scalar('certs_ctlog_url', settings.auxiliary.certificateTransparencyLogUrl),
+      this.supportsCtLogUrl ? scalar('certs_ctlog_url', settings.auxiliary.certificateTransparencyLogUrl) : '',
       scalar('custom_cert_fallback_dir', settings.auxiliary.customCertificateFallbackDirectory),
       scalar('ca_bundle_path', settings.auxiliary.caBundlePath),
       scalar('ca_bundle_file', settings.auxiliary.caBundleFile),
@@ -10328,7 +10338,7 @@ export class SmithproxyApp extends LitElement {
           scalar('certs_path', settings.auxiliary.certificatesPath),
           scalar('certs_ca_key_password', settings.auxiliary.certificatePassword),
           scalar('certs_ctlog', settings.auxiliary.certificateTransparencyLog),
-          scalar('certs_ctlog_url', settings.auxiliary.certificateTransparencyLogUrl),
+          this.supportsCtLogUrl ? scalar('certs_ctlog_url', settings.auxiliary.certificateTransparencyLogUrl) : '',
           scalar('custom_cert_fallback_dir', settings.auxiliary.customCertificateFallbackDirectory),
           scalar('ca_bundle_path', settings.auxiliary.caBundlePath),
           scalar('ca_bundle_file', settings.auxiliary.caBundleFile),
@@ -10614,7 +10624,7 @@ export class SmithproxyApp extends LitElement {
     const profiles = this.snapshot.profiles.flatMap(item => {
       const prefix = profilePrefixes.get(item.id);
       const match = profileMatch(item, query, field =>
-        prefix ? this.pendingDraftValue(prefix + field) : undefined);
+        prefix ? this.pendingDraftValue(prefix + field) : undefined, this.supportsTlsAlignment);
       return match ? [{item, ...match}] : [];
     });
     const authorities = (this.snapshot.securityAssets?.certificateAuthorities ?? []).map((item, index) => {
@@ -10785,7 +10795,7 @@ export class SmithproxyApp extends LitElement {
         : `Creating ${profileCreateLabels[category]} profiles is unavailable in this configuration.`;
     }
     return html`<button class="primary object-create-button" type="button" aria-label="New profile"
-      title=${title} ?disabled=${!available}
+      title=${this.schemaWarning || title} ?disabled=${!available}
       @click=${(event: MouseEvent) => this.openNewProfile(type, event.currentTarget as HTMLElement)}>+</button>`;
   }
 
@@ -13987,8 +13997,8 @@ export class SmithproxyApp extends LitElement {
             booleanField('left_disable_reuse', false))}
           ${booleanSelect('tls-right-disable-reuse', 'Disable upstream session reuse',
             booleanField('right_disable_reuse', false))}
-          ${booleanSelect('tls-align-crypto-params', 'Mirror upstream TLS parameters',
-            booleanField('align_crypto_params', false))}
+          ${this.supportsTlsAlignment ? booleanSelect('tls-align-crypto-params', 'Mirror upstream TLS parameters',
+            booleanField('align_crypto_params', false)) : nothing}
             </div>
           </fieldset>
           <fieldset class="editor-group">
@@ -14503,7 +14513,7 @@ export class SmithproxyApp extends LitElement {
               ${booleanSelect('right_use_pfs', tls.rightUsePfs)}
               ${booleanSelect('left_disable_reuse', tls.leftDisableReuse)}
               ${booleanSelect('right_disable_reuse', tls.rightDisableReuse)}
-              ${booleanSelect('align_crypto_params', tls.alignCryptoParams)}
+              ${this.supportsTlsAlignment ? booleanSelect('align_crypto_params', tls.alignCryptoParams) : nothing}
             </div>
           </fieldset>
           <fieldset class="editor-group">
@@ -15241,7 +15251,7 @@ export class SmithproxyApp extends LitElement {
         ${administratorValueField('certificates-path', 'Certificates path')}
         ${administratorValueField('certificate-password', 'Certificate password', true)}
         ${administratorValueField('certificate-transparency-log', 'Certificate transparency log file')}
-        ${administratorValueField('certificate-transparency-log-url', 'CT log list update URL (optional)')}
+        ${this.supportsCtLogUrl ? administratorValueField('certificate-transparency-log-url', 'CT log list update URL (optional)') : nothing}
         ${administratorValueField(
           'custom-certificate-fallback-directory', 'Custom certificate fallback directory',
         )}
@@ -16727,6 +16737,11 @@ export class SmithproxyApp extends LitElement {
             updateSearch: query => this.updateSearch(query),
             signOut: () => { void this.logoutAdministrator(); },
           })}
+          ${this.configReadAvailable && this.schemaWarning ? html`
+            <aside class="schema-warning" role="status">
+              <strong>Configuration is read-only.</strong> ${this.schemaWarning}
+            </aside>
+          ` : nothing}
           <div class="workspace">
             <div class="content-layer" ?inert=${this.drawers.length > 0}>${this.renderContent()}</div>
             ${this.drawers.map((entry, index) => this.renderDrawer(entry, index))}

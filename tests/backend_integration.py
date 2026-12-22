@@ -210,6 +210,7 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
         },
     }
     config_sections = {
+        "*_internal_*": {"schema": "1059"},
         "policy": [{
             "name": "office policy", "disabled": "0",
             "proto": "tcp", "src": ["office"], "sport": ["any"],
@@ -1663,6 +1664,10 @@ def main() -> int:
                 configured_port, "/api/v1/config/gui", headers=gateway_headers)
             assert status == 200
             assert json.loads(body)["state"] == "absent"
+            # A legacy section read has no version. Wait for a fresh atomic
+            # snapshot before attempting to publish gui.cfg.
+            time.sleep(1.05)
+            wait_for_config(configured_port, gateway_secret, gateway_headers)
             first_gui_config = {
                 "backend": {
                     "bind_address": "127.0.0.1", "port": configured_port,
@@ -2277,6 +2282,45 @@ def main() -> int:
             }
             assert "script_profiles" not in optional_snapshot["present_collections"]
             assert "auth_profiles" not in optional_snapshot["present_collections"]
+
+            schema_headers = {
+                **optional_headers,
+                "Host": f"127.0.0.1:{optional_port}",
+                "Origin": f"http://127.0.0.1:{optional_port}",
+                "Sec-Fetch-Site": "same-origin",
+                "X-Smithproxy-GUI-CSRF": "1",
+                "Content-Type": "application/json",
+            }
+            # Exercise the one-second authorized snapshot cache across Core upgrades.
+            for version, warning in [
+                (1060, "Upgrade the GUI."), (1055, "Upgrade Smithproxy Core."),
+                (None, "Cannot determine"), ("invalid", "Cannot determine"),
+                (1056, ""), (1058, ""), (1059, ""),
+            ]:
+                internal = FakeSmithproxy.config_sections["*_internal_*"]
+                if version is None:
+                    internal.pop("schema")
+                else:
+                    internal["schema"] = version
+                time.sleep(1.05)
+                caps = json.loads(request(
+                    optional_port, "/api/v1/capabilities", headers=optional_headers)[2])
+                assert caps["features"]["config_read"]
+                assert caps["features"]["drafts"] == (not warning), caps
+                if warning:
+                    assert warning in caps["schema_warning"], caps
+                    assert not caps["features"]["config_save"]
+                    assert not caps["features"]["config_write"]
+                    for path in ["draft/changes", "draft/commit", "save", "gui/publish"]:
+                        result = request(optional_port, "/api/v1/config/" + path, "POST",
+                                         headers=schema_headers, body="{}")
+                        assert result[0] == 409 and b"schema is read-only" in result[2], result
+                else:
+                    assert not caps["schema_warning"]
+                    assert caps["ct_log_url"] == (version >= 1058)
+                    assert caps["align_crypto_params"] == (version >= 1059)
+            internal["schema"] = "1059"
+
         finally:
             optional_sections.send_signal(signal.SIGTERM)
             optional_sections.wait(timeout=4)

@@ -476,7 +476,20 @@ struct ConfigSecurityAssets {
     std::vector<ConfigSignature> signatures;
 };
 
+// Engine configuration only. gui.cfg and admin.cfg have separate schemas.
+struct EngineSchema {
+    static constexpr unsigned minimum = 1056; // Ordered interface rules
+    static constexpr unsigned supported = 1059;
+    unsigned version{}; // Zero means no reliable version was supplied.
+
+    bool writable() const { return version >= minimum && version <= supported; }
+    bool ct_log_url() const { return version >= 1058; }
+    bool align_crypto_params() const { return version >= 1059; }
+    std::string warning() const;
+};
+
 struct ConfigSnapshot {
+    EngineSchema schema;
     std::string state{"unconfigured"};
     std::string detail{"Smithproxy configuration is not configured"};
     std::optional<std::string> revision;

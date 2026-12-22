@@ -584,6 +584,18 @@ ConfigSnapshotParseResult parse_config_snapshot(
     return {std::move(result), {}};
 }
 
+std::string EngineSchema::warning() const {
+    if (writable()) return {};
+    if (!version) return "Cannot determine the Core configuration schema. Check the Core configuration state.";
+
+    const auto range = " Core schema " + std::to_string(version) + ", GUI supports " +
+                       std::to_string(minimum) + "–" + std::to_string(supported) + ". ";
+    if (version > supported) {
+        return "GUI is older than Smithproxy Core." + range + "Upgrade the GUI.";
+    }
+    return "Smithproxy Core is older than the GUI." + range + "Upgrade Smithproxy Core.";
+}
+
 ConfigSnapshotParseResult parse_config_state(const std::string_view payload) {
     const auto document = Json::parse(payload, nullptr, false);
     if (document.is_discarded() || !document.is_object() ||
@@ -698,6 +710,17 @@ ConfigSnapshotParseResult parse_config_state(const std::string_view payload) {
     parsed.snapshot->unsaved = document["unsaved"].get<bool>();
     parsed.snapshot->captures_present = captures_present;
     parsed.snapshot->present_collections = std::move(present_collections);
+    // Read metadata from the same atomic response as the revision and values.
+    // Legacy section reads cannot establish compatibility and stay read-only.
+    const auto internal = config.find(internal_config_section);
+    if (internal != config.end() && internal->is_object()) {
+        const auto field = internal->find("schema");
+        const auto version = field != internal->end() && field->is_number_unsigned()
+            ? field->get<std::uint64_t>() : decimal(*internal, "schema").value_or(0);
+        if (version <= std::numeric_limits<unsigned>::max()) {
+            parsed.snapshot->schema.version = static_cast<unsigned>(version);
+        }
+    }
     parsed.snapshot->unmapped_sections = std::move(unmapped_sections);
     parsed.snapshot->unmapped_paths = std::move(unmapped_paths);
     // Atomic snapshots bind every synthesized entity ID to one canonical

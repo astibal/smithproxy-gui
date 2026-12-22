@@ -190,6 +190,14 @@
   @keyframes toast-expiry { from { transform: scaleX(1); } to { transform: scaleX(0); } }
   .search { width: min(300px, 32vw); padding: 8px 10px; border: 1px solid var(--app-border); border-radius: 3px; background: var(--app-input); color: var(--app-text); }
 
+  .main:has(> .schema-warning) { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+  .schema-warning {
+    padding: 8px 16px;
+    color: var(--app-text);
+    background: color-mix(in srgb, var(--app-warning) 12%, var(--app-raised));
+    border-bottom: 1px solid var(--app-warning);
+    overflow-wrap: anywhere;
+  }
   .workspace { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
   .content-layer { height: 100%; }
   .content { height: 100%; overflow: auto; padding: 22px; }

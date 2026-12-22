@@ -909,6 +909,13 @@ private:
             return {403, "application/json; charset=utf-8", "{\"error\":\"same-origin CSRF check failed\"}"};
         }
         if(*relative == "/api/v1/auth/logout") return logout(connection);
+        // The engine schema governs configuration writes, not authentication,
+        // the administrator directory or the independent CLI transport.
+        if (relative->starts_with("/api/v1/config/") &&
+            !monitor_.status().config_snapshot.schema.writable()) {
+            return {409, "application/json; charset=utf-8",
+                    R"({"error":"configuration schema is read-only"})"};
+        }
         if(*relative == "/api/v1/config/gui/publish") {
             return publish_gui_configuration(connection, body);
         }
@@ -1980,7 +1987,9 @@ private:
         const auto transaction_state = config_read
             ? status.transaction_capabilities.state
             : std::string{"unavailable"};
-        const bool config_write = config_read && transaction_state == "ready";
+        const auto& schema = status.config_snapshot.schema;
+        const bool drafts = config_read && schema.writable();
+        const bool config_write = drafts && transaction_state == "ready";
         const bool optional_group_materialization = config_write &&
             status.transaction_capabilities.wire_version == 2U;
         const bool named_renames = config_write &&
@@ -2046,12 +2055,15 @@ private:
                 "{\"service\":\"smithproxy-gui\",\"api_version\":\"v1\",\"base_path\":" +
                     json_string(config_.base_path) + ",\"smithproxy_state\":" + json_string(status.state) +
                     ",\"config_transaction_state\":" + json_string(transaction_state) +
+                    ",\"schema_warning\":" + json_string(config_read ? schema.warning() : "") +
+                    ",\"ct_log_url\":" + (config_read && schema.ct_log_url() ? "true" : "false") +
+                    ",\"align_crypto_params\":" + (config_read && schema.align_crypto_params() ? "true" : "false") +
                     ",\"features\":{\"config_read\":" + (config_read ? "true" : "false") +
                     ",\"config_write\":" + (config_write ? "true" : "false") +
                     ",\"optional_group_materialization\":" +
                     (optional_group_materialization ? "true" : "false") +
                     ",\"config_save\":" +
-                    (config_read && status.transaction_capabilities.explicit_save ? "true" : "false") +
+                    (drafts && status.transaction_capabilities.explicit_save ? "true" : "false") +
                     ",\"structural_drafts\":" + (structural_drafts ? "true" : "false") +
                     ",\"primitive_structural_drafts\":" +
                     (primitive_structural_drafts ? "true" : "false") +
@@ -2065,8 +2077,8 @@ private:
                     ",\"signature_structural_drafts\":" +
                     (signature_structural_drafts ? "true" : "false") +
                     ",\"structural_collections\":" + structural_collections +
-                    ",\"drafts\":" + (config_read ? "true" : "false") +
-                    ",\"draft_preflight\":" + (config_read ? "true" : "false") +
+                    ",\"drafts\":" + (drafts ? "true" : "false") +
+                    ",\"draft_preflight\":" + (drafts ? "true" : "false") +
                     ",\"jobs\":" + (monitoring ? "true" : "false") +
                     ",\"events\":" + (monitoring ? "true" : "false") +
                     ",\"alerts\":" + (monitoring ? "true" : "false") +

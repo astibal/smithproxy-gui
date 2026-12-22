@@ -136,6 +136,8 @@ type MockState = {
   configFailuresRemaining?: number;
   configSnapshotDelayMs?: number;
   configSnapshotState?: 'ready' | 'unavailable';
+  schemaWarning?: string;
+  oldTlsSchema?: boolean;
   unmappedConfigSections?: string[];
   unmappedConfigPaths?: string[];
   tlsCaPresent?: boolean;
@@ -334,6 +336,8 @@ async function mockSystemApi(
       smithproxy_state: state.smithproxy,
       config_transaction_state: (state.validationReady || state.commitReady) && configuration
         ? 'ready' : configuration ? 'review-required' : 'unavailable',
+      schema_warning: state.schemaWarning ?? '',
+      align_crypto_params: !state.oldTlsSchema,
       features: featureFlags,
     }});
   });
@@ -4212,6 +4216,39 @@ test('creates and reopens complete content SSH and script profiles', async ({pag
   await expect(editor).not.toBeVisible();
   expect(state.structuralMutationRequests).toHaveLength(4);
   await expectNoWcagViolations(page);
+});
+
+test('schema compatibility keeps configuration visible with a persistent read-only warning', async ({page}) => {
+  await mockSystemApi(page, {
+    smithproxy: 'ready', schemaWarning: 'GUI is older than Smithproxy Core. Upgrade the GUI.',
+    disabledConfigurationFeatures: ['config_write', 'drafts', 'draft_preflight'],
+  }, true);
+  await page.goto('/');
+  await expect(page.getByText('Config: Ready')).toBeVisible();
+  await expect(page.locator('.schema-warning')).toContainText('Configuration is read-only.');
+  await page.getByRole('button', {name: 'Objects', exact: true}).click();
+  await selectObjectCategory(page, 'Profiles and routing');
+  await expect(page.locator('.schema-warning')).toContainText('Upgrade the GUI.');
+  await expect(page.getByRole('button', {name: 'New profile'})).toBeDisabled();
+});
+
+test('schema compatibility omits newer TLS options from older Core drafts', async ({page}) => {
+  const state: MockState = {
+    smithproxy: 'ready', validationReady: true, commitReady: true, oldTlsSchema: true,
+    structuralDraftsReady: true, structuralMutationRequests: [],
+  };
+  await mockSystemApi(page, state, true);
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Objects', exact: true}).click();
+  await selectObjectCategory(page, 'Profiles and routing');
+  await page.getByRole('button', {name: 'New profile'}).click();
+  const editor = page.getByRole('dialog', {name: 'Create profile'});
+  await editor.getByLabel('Profile type').selectOption('tls');
+  await editor.getByLabel('Name').fill('legacy-tls');
+  await expect(editor.getByLabel('Mirror upstream TLS parameters')).toHaveCount(0);
+  await editor.getByRole('button', {name: 'Save to draft'}).click();
+  await expect(editor).not.toBeVisible();
+  expect(state.structuralMutationRequests![0]!.operation.fields).not.toHaveProperty('align_crypto_params');
 });
 
 test('creates and reopens a complete fail-closed TLS profile', async ({page}) => {
