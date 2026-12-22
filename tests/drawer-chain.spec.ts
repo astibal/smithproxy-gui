@@ -5803,6 +5803,7 @@ test('creates and removes a signature with its first flow step atomically', asyn
   await editor.getByLabel('Group').fill('mail-upgrades');
   await editor.getByLabel('Enables').fill('tls');
   await editor.getByLabel('Engine').fill('builtin');
+  await editor.getByLabel('On regex runtime error').selectOption('terminate');
   await editor.getByLabel('Direction').selectOption('w');
   await editor.getByLabel('Matcher').selectOption('simple');
   await editor.getByLabel('Byte offset').fill('4');
@@ -5819,7 +5820,7 @@ test('creates and removes a signature with its first flow step atomically', asyn
     op: 'create', collection: 'starttls_signatures', position: {last: true},
     fields: {
       cat: 'mail', name: 'imap-starttls', side: 'server', severity: 7,
-      group: 'mail-upgrades', enables: 'tls', engine: 'builtin',
+      group: 'mail-upgrades', enables: 'tls', engine: 'builtin', on_match_error: 'terminate',
     },
   });
   expect(request.operations[1]).toMatchObject({
@@ -12481,6 +12482,7 @@ test('shows and saves the complete typed system and capture configuration', asyn
   await settingsEditor.getByLabel('QUIC inbox packets per worker').fill('8192');
   await settingsEditor.getByLabel('QUIC inbox bytes per worker').fill('33554432');
   await settingsEditor.getByLabel('Neighbor cache entries').fill('9000');
+  await settingsEditor.getByLabel('CT log list update URL').fill('https://ct.example/list');
   await settingsEditor.getByLabel('Certificate transparency log file').fill('/private/ct-log.cnf');
   await settingsEditor.getByLabel('Custom certificate fallback directory')
     .fill('/var/lib/smithproxy/custom-certs-next');
@@ -12639,6 +12641,7 @@ test('shows and saves the complete typed system and capture configuration', asyn
   await expect(changes).toContainText('settings.tuning.quic_inbox_bytes');
   await expect(changes).toContainText('settings.tuning.nbr_cache_size');
   await expect(changes).toContainText('settings.certs_ctlog');
+  await expect(changes).toContainText('settings.certs_ctlog_url');
   await expect(changes).toContainText('settings.ca_bundle_file');
   await expect(changes).toContainText('settings.admin.group');
   await expect(changes).toContainText('settings.certs_ca_key_password');
@@ -12666,10 +12669,12 @@ test('edits nested signature flow metadata with complete expressions', async ({p
   const trustPosture = await selectSecurityCategory(page, 'Detection signatures');
   await trustPosture.getByRole('button', {name: /http\/request Detection signature/i}).click();
   const signatureEditor = page.getByRole('dialog', {name: 'Edit http/request'});
+  await expect(signatureEditor.getByLabel('On regex runtime error')).toHaveValue('continue');
+  await signatureEditor.getByLabel('On regex runtime error').selectOption('terminate');
   await signatureEditor.getByLabel('Group').fill('web');
   await signatureEditor.getByLabel('Severity').fill('5');
   await signatureEditor.getByRole('button', {name: 'Save to draft'}).click();
-  await expect(page.getByText('Draft: 2 changes')).toBeVisible();
+  await expect(page.getByText('Draft: 3 changes')).toBeVisible();
 
   await trustPosture.getByRole('button', {name: /http\/request Detection signature/i}).click();
   const reopenedSignatureEditor = page.getByRole('dialog', {name: 'Edit http/request'});
@@ -12678,13 +12683,14 @@ test('edits nested signature flow metadata with complete expressions', async ({p
   await flowEditor.getByLabel('Byte window').fill('512');
   await flowEditor.getByLabel('Expression', {exact: true}).fill('^PRIVATE[0-9]+$');
   await flowEditor.getByRole('button', {name: 'Save to draft'}).click();
-  await expect(page.getByText('Draft: 4 changes')).toBeVisible();
+  await expect(page.getByText('Draft: 5 changes')).toBeVisible();
   await expect(flowEditor).not.toBeVisible();
   await reopenedSignatureEditor.getByRole('button', {name: 'Cancel'}).click();
 
-  await page.getByRole('button', {name: 'Review draft · 4'}).click();
+  await page.getByRole('button', {name: 'Review draft · 5'}).click();
   const changes = page.getByRole('table', {name: 'Pending draft changes'});
   await expect(changes).toContainText('detection_signatures.[0].group');
+  await expect(changes).toContainText('detection_signatures.[0].on_match_error');
   await expect(changes).toContainText('detection_signatures.[0].severity');
   await expect(changes).toContainText('detection_signatures.[0].flow.[0].signature');
   await expect(changes).toContainText('^PRIVATE[0-9]+$');

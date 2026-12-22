@@ -806,9 +806,15 @@ int main() {
         {"detection_profiles.[0].mode", std::int64_t{2}},
         {"alg_dns_profiles.[0].randomize_id", true},
         {"tls_ca.[0].path", std::string("/etc/smithproxy/ca.pem")},
+        {"settings.certs_ctlog_url", std::string("https://ct.example/list")},
+        {"starttls_signatures.[0].on_match_error", std::string("terminate")},
+        {"detection_signatures.[0].on_match_error", std::string("continue")},
         {"starttls_signatures.[0].severity", std::int64_t{3}},
         {"detection_signatures.[0].flow.[0].signature", std::string("^TLS")},
     }) == DraftMutationResult::Applied);
+    assert(validate_draft_schema({
+        "detection_signatures.[0].on_match_error", std::string("unknown"),
+    }) == DraftSchemaResult::InvalidValue);
     assert(validate_draft_schema({
         "auth_profiles.[0].authenticate", true,
     }) == DraftSchemaResult::Valid);
@@ -2454,7 +2460,7 @@ int main() {
     const auto security_assets = parse_config_security_assets(
         R"({"success":{"tls_ca":{"default":{"path":"/private/ca"}}}})",
         R"({"success":{"starttls_signatures":[{"cat":"mail","name":"smtp/starttls","side":"client","severity":"2","flow":[{"side":"r","type":"regex","signature":"^STARTTLS","bytes_start":"0","bytes_max":"16"},{"side":"w","type":"regex","signature":"^2[0-5]0","bytes_start":"0","bytes_max":"512"}]}]}})",
-        R"({"success":{"detection_signatures":[{"cat":"www","name":"http/request","side":"client","severity":"4","group":"base","enables":"http","engine":"http1","flow":[{"side":"r","type":"regex","signature":"^GET","bytes_start":"0","bytes_max":"200"}]},{"name":"eicar","flow":[{"signature":"EICAR"},{"side":"w","type":"simple","signature":"test"}]}]}})");
+        R"({"success":{"detection_signatures":[{"cat":"www","name":"http/request","side":"client","severity":"4","group":"base","enables":"http","engine":"http1","on_match_error":"terminate","flow":[{"side":"r","type":"regex","signature":"^GET","bytes_start":"0","bytes_max":"200"}]},{"name":"eicar","flow":[{"signature":"EICAR"},{"side":"w","type":"simple","signature":"test"}]}]}})");
     assert(security_assets.security_assets);
     assert(security_assets.security_assets->certificate_authority_count == 1U);
     assert(security_assets.security_assets->certificate_authorities.size() == 1U);
@@ -2464,6 +2470,8 @@ int main() {
     assert(security_assets.security_assets->detection_signature_count == 2U);
     assert(security_assets.security_assets->detection_flow_step_count == 3U);
     assert(security_assets.security_assets->signatures.size() == 3U);
+    assert(security_assets.security_assets->signatures.at(0).on_match_error == "continue");
+    assert(security_assets.security_assets->signatures.at(1).on_match_error == "terminate");
     assert(security_assets.security_assets->signatures.front().name == "smtp/starttls");
     assert(security_assets.security_assets->signatures.front().severity == 2);
     assert(security_assets.security_assets->signatures.front().flow.front().expression_configured);

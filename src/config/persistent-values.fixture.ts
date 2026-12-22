@@ -257,7 +257,7 @@ const snapshot: ConfigSnapshot = {
       certificatesPath: '/etc/smithproxy/certs',
       certificatePasswordConfigured: true, certificatePassword: 'private-ca-password',
       certificateTransparencyLogConfigured: true,
-      certificateTransparencyLog: '/etc/smithproxy/ct.log',
+      certificateTransparencyLog: '/etc/smithproxy/ct.log', certificateTransparencyLogUrl: '',
       customCertificateFallbackDirectoryConfigured: true,
       customCertificateFallbackDirectory: '/var/lib/smithproxy/custom-certs',
       caBundlePathConfigured: true, caBundlePath: '/etc/ssl/certs',
@@ -337,7 +337,7 @@ const snapshot: ConfigSnapshot = {
     signatures: [
       {
         id: 'starttls-signature-0', kind: 'starttls', category: 'mail', name: 'smtp/starttls',
-        side: 'client', severity: 0, group: '', enables: '', engine: '',
+        side: 'client', severity: 0, group: '', enables: '', engine: '', onMatchError: 'continue',
         flow: [
           {id: 'starttls-signature-0-flow-0', side: 'r', type: 'regex', expressionConfigured: true,
            expression: '^STARTTLS', bytesStart: 0, bytesMax: 16},
@@ -347,7 +347,7 @@ const snapshot: ConfigSnapshot = {
       },
       {
         id: 'detection-signature-0', kind: 'detection', category: 'www', name: 'http/request',
-        side: 'client', severity: 4, group: 'base', enables: 'http', engine: 'http1',
+        side: 'client', severity: 4, group: 'base', enables: 'http', engine: 'http1', onMatchError: 'terminate',
         flow: [{
           id: 'detection-signature-0-flow-0', side: 'r', type: 'regex', expressionConfigured: true,
           expression: '^GET ', bytesStart: 0, bytesMax: 200,

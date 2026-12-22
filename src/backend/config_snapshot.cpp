@@ -72,7 +72,7 @@ std::vector<std::string> unmapped_fixed_schema_paths(const Json& config) {
         "ssl_crl_status_ttl", "default_write_payload", "write_payload_dir", "write_pcap_single_quota",
         "log_level", "log_file", "log_console", "sslkeylog_file", "syslog_server", "syslog_port",
         "syslog_facility", "syslog_level", "syslog_family", "udp_quick_ports", "certs_path",
-        "certs_ca_key_password", "certs_ctlog", "custom_cert_fallback_dir", "ca_bundle_path",
+        "certs_ca_key_password", "certs_ctlog", "certs_ctlog_url", "custom_cert_fallback_dir", "ca_bundle_path",
         "ca_bundle_file", "messages_dir", "write_payload_file_prefix", "write_payload_file_suffix",
         "tpool_log", "ssl_autodetect", "ssl_autodetect_harder", "ssl_use_ktls", "nameservers",
         "interfaces", "cli", "web_rating", "admin", "tuning", "socks", "http_connect",
@@ -209,10 +209,10 @@ std::vector<std::string> unmapped_fixed_schema_paths(const Json& config) {
     inspect_collection("auth_profiles", {"authenticate", "resolve", "identities"});
     inspect_collection("tls_ca", {"path"});
     inspect_collection("starttls_signatures", {
-        "cat", "name", "side", "severity", "group", "enables", "engine", "flow",
+        "cat", "name", "side", "severity", "group", "enables", "engine", "on_match_error", "flow",
     });
     inspect_collection("detection_signatures", {
-        "cat", "name", "side", "severity", "group", "enables", "engine", "flow",
+        "cat", "name", "side", "severity", "group", "enables", "engine", "on_match_error", "flow",
     });
 
     const auto inspect_named_nested_collection = [&](const char* section, const char* nested,
@@ -1092,6 +1092,8 @@ ConfigSettingsParseResult parse_config_settings(const std::string_view payload) 
         *value, "certs_ca_key_password", maximum_value_length, true);
     const auto certificate_transparency_log = bounded_string(
         *value, "certs_ctlog", maximum_value_length, true);
+    const auto certificate_transparency_log_url = bounded_string(
+        *value, "certs_ctlog_url", maximum_value_length, true);
     const auto custom_certificate_fallback_directory = bounded_string(
         *value, "custom_cert_fallback_dir", maximum_value_length, true);
     const auto ca_bundle_path = bounded_string(*value, "ca_bundle_path", maximum_value_length, true);
@@ -1242,6 +1244,7 @@ ConfigSettingsParseResult parse_config_settings(const std::string_view payload) 
         !ssl_key_log_file || !syslog_server || !syslog_port || !syslog_facility ||
         !syslog_level || !syslog_family || (*syslog_family != 4U && *syslog_family != 6U) ||
         !udp_quick_ports || !certificates_path || !certificate_password || !certificate_transparency_log ||
+        !certificate_transparency_log_url ||
         !custom_certificate_fallback_directory ||
         !ca_bundle_path || !ca_bundle_file ||
         !messages_directory || !payload_file_prefix || !payload_file_suffix || !cli_ssh_enabled ||
@@ -1337,6 +1340,7 @@ ConfigSettingsParseResult parse_config_settings(const std::string_view payload) 
                 std::move(present_groups),
                 *payload_directory, *log_file, *ssl_key_log_file, *syslog_server,
                 *certificates_path, *certificate_password, *certificate_transparency_log,
+                *certificate_transparency_log_url,
                 *custom_certificate_fallback_directory, *ca_bundle_path,
                 *ca_bundle_file, *messages_directory, *payload_file_prefix,
                 *payload_file_suffix, *cli_ssh_address, *cli_ssh_bind_interface,
@@ -1686,6 +1690,13 @@ ConfigSecurityAssetsParseResult parse_config_security_assets(
             const auto group = bounded_string(signature, "group", maximum_name_length, true);
             const auto enables = bounded_string(signature, "enables", maximum_name_length, true);
             const auto engine = bounded_string(signature, "engine", maximum_name_length, true);
+            // Older configurations predate the match error policy.
+            const auto match_error = signature.contains("on_match_error")
+                ? bounded_string(signature, "on_match_error", 16U)
+                : std::optional<std::string>{"continue"};
+            if (!match_error || (*match_error != "continue" && *match_error != "terminate")) {
+                return std::nullopt;
+            }
             const auto flow = signature.find("flow");
             const auto valid_optional_name = [](const std::optional<std::string>& field) {
                 return field && (field->empty() || valid_name(*field));
@@ -1725,7 +1736,7 @@ ConfigSecurityAssetsParseResult parse_config_security_assets(
             signatures.push_back(ConfigSignature{
                 stable_id((kind + "-signature").c_str(), signature_index++), kind,
                 *category, *name, side->empty() ? "client" : *side,
-                *severity, *group, *enables, *engine, std::move(parsed_flow),
+                *severity, *group, *enables, *engine, *match_error, std::move(parsed_flow),
             });
             total += flow->size();
         }

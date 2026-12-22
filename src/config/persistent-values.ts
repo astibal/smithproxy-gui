@@ -199,6 +199,7 @@ export function persistentConfigurationValues(snapshot: ConfigSnapshot): Readonl
       ['udp_quick_ports', settings.auxiliary.udpQuickPorts],
       ['certs_path', settings.auxiliary.certificatesPath],
       ['certs_ca_key_password', settings.auxiliary.certificatePassword],
+      ['certs_ctlog_url', settings.auxiliary.certificateTransparencyLogUrl],
       ['certs_ctlog', settings.auxiliary.certificateTransparencyLog],
       ['custom_cert_fallback_dir', settings.auxiliary.customCertificateFallbackDirectory],
       ['ca_bundle_path', settings.auxiliary.caBundlePath], ['ca_bundle_file', settings.auxiliary.caBundleFile],
@@ -332,6 +333,7 @@ export function persistentConfigurationValues(snapshot: ConfigSnapshot): Readonl
         set(`${base}.group`, item.group);
         set(`${base}.enables`, item.enables);
         set(`${base}.engine`, item.engine);
+        set(`${base}.on_match_error`, item.onMatchError);
         item.flow.forEach((flow, flowIndex) => {
           const flowBase = `${base}.flow.[${flowIndex}]`;
           set(`${flowBase}.side`, flow.side);

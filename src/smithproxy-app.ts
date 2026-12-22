@@ -4530,6 +4530,7 @@ export class SmithproxyApp extends LitElement {
       side: scalar('side', signature.side), severity: scalar('severity', signature.severity),
       group: scalar('group', signature.group), enables: scalar('enables', signature.enables),
       engine: scalar('engine', signature.engine),
+      on_match_error: scalar('on_match_error', signature.onMatchError),
     };
     const flowFields: DraftCreateOperation['fields'] = {
       side: flowScalar('side', firstFlow.side), type: flowScalar('type', firstFlow.type),
@@ -5723,6 +5724,8 @@ export class SmithproxyApp extends LitElement {
     const group = input('group');
     const enables = input('enables');
     const engine = input('engine');
+    const onMatchError = this.renderRoot.querySelector<HTMLSelectElement>(`#signature-create-on-match-error-${entry.id}`);
+    if (!onMatchError || !['continue', 'terminate'].includes(onMatchError.value)) return;
     const side = this.renderRoot.querySelector<HTMLSelectElement>(`#signature-create-flow-side-${entry.id}`);
     const type = this.renderRoot.querySelector<HTMLSelectElement>(`#signature-create-flow-type-${entry.id}`);
     const start = input('flow-start');
@@ -5782,6 +5785,7 @@ export class SmithproxyApp extends LitElement {
         fields: {
           cat: metadata[0], name: metadata[1], side: connectionSide.value,
           severity: severityValue, group: metadata[2], enables: metadata[3], engine: metadata[4],
+          on_match_error: onMatchError.value,
         },
       }, {
         op: 'create', localId: flowLocalId, collection: `${kind}_signatures.flow`,
@@ -6839,6 +6843,8 @@ export class SmithproxyApp extends LitElement {
       const group = input('group');
       const enables = input('enables');
       const engine = input('engine');
+      const onMatchError = this.renderRoot.querySelector<HTMLSelectElement>(`#signature-on-match-error-${entry.id}`);
+      if (!onMatchError || !['continue', 'terminate'].includes(onMatchError.value)) return;
       if (index < 0 || !category || !name || !side || !severity || !group || !enables || !engine ||
           !['client', 'server'].includes(side.value)) return undefined;
       const severityValue = severity.valueAsNumber;
@@ -6861,6 +6867,7 @@ export class SmithproxyApp extends LitElement {
         {path: `${base}.group`, value: values[2]},
         {path: `${base}.enables`, value: values[3]},
         {path: `${base}.engine`, value: values[4]},
+        {path: `${base}.on_match_error`, value: onMatchError.value},
       ];
     }
     if (entry.kind === 'signature-flow') {
@@ -7694,6 +7701,7 @@ export class SmithproxyApp extends LitElement {
       ['certs_path', 'certificates-path', 'path'],
       ['certs_ca_key_password', 'certificate-password', 'secret'],
       ['certs_ctlog', 'certificate-transparency-log', 'file'],
+      ['certs_ctlog_url', 'certificate-transparency-log-url', 'url'],
       ['custom_cert_fallback_dir', 'custom-certificate-fallback-directory', 'path'],
       ['ca_bundle_path', 'ca-bundle-path', 'path'], ['ca_bundle_file', 'ca-bundle-file', 'file'],
       ['admin.group', 'admin-group', 'text'], ['messages_dir', 'messages-directory', 'path'],
@@ -10117,6 +10125,7 @@ export class SmithproxyApp extends LitElement {
       scalar('certs_path', settings.auxiliary.certificatesPath),
       scalar('certs_ca_key_password', settings.auxiliary.certificatePassword),
       scalar('certs_ctlog', settings.auxiliary.certificateTransparencyLog),
+      scalar('certs_ctlog_url', settings.auxiliary.certificateTransparencyLogUrl),
       scalar('custom_cert_fallback_dir', settings.auxiliary.customCertificateFallbackDirectory),
       scalar('ca_bundle_path', settings.auxiliary.caBundlePath),
       scalar('ca_bundle_file', settings.auxiliary.caBundleFile),
@@ -10316,6 +10325,7 @@ export class SmithproxyApp extends LitElement {
           scalar('certs_path', settings.auxiliary.certificatesPath),
           scalar('certs_ca_key_password', settings.auxiliary.certificatePassword),
           scalar('certs_ctlog', settings.auxiliary.certificateTransparencyLog),
+          scalar('certs_ctlog_url', settings.auxiliary.certificateTransparencyLogUrl),
           scalar('custom_cert_fallback_dir', settings.auxiliary.customCertificateFallbackDirectory),
           scalar('ca_bundle_path', settings.auxiliary.caBundlePath),
           scalar('ca_bundle_file', settings.auxiliary.caBundleFile),
@@ -10506,7 +10516,7 @@ export class SmithproxyApp extends LitElement {
         kind = 'Signature';
         detail = `${signatureKind} · ${pending}`;
         values = safeValues(operation, [
-          'cat', 'name', 'side', 'severity', 'group', 'enables', 'engine',
+          'cat', 'name', 'side', 'severity', 'group', 'enables', 'engine', 'on_match_error',
         ], ['signature', signatureKind, pending]);
       } else if (operation.collection === 'content_profiles.content_rules') {
         const parent = this.snapshot?.profiles.find(item => item.id === operation.parentId);
@@ -14967,6 +14977,7 @@ export class SmithproxyApp extends LitElement {
       ['cli-ssh-bind-interface', 'settings.cli.ssh.bind_interface'],
       ['certificate-password', 'settings.certs_ca_key_password'],
       ['certificate-transparency-log', 'settings.certs_ctlog'],
+      ['certificate-transparency-log-url', 'settings.certs_ctlog_url'],
       ['custom-certificate-fallback-directory', 'settings.custom_cert_fallback_dir'],
       ['ca-bundle-path', 'settings.ca_bundle_path'], ['ca-bundle-file', 'settings.ca_bundle_file'],
       ['admin-group', 'settings.admin.group'], ['messages-directory', 'settings.messages_dir'],
@@ -14986,6 +14997,7 @@ export class SmithproxyApp extends LitElement {
       ['certificates-path', settings.auxiliary.certificatesPath],
       ['certificate-password', settings.auxiliary.certificatePassword],
       ['certificate-transparency-log', settings.auxiliary.certificateTransparencyLog],
+      ['certificate-transparency-log-url', settings.auxiliary.certificateTransparencyLogUrl],
       ['custom-certificate-fallback-directory', settings.auxiliary.customCertificateFallbackDirectory],
       ['ca-bundle-path', settings.auxiliary.caBundlePath], ['ca-bundle-file', settings.auxiliary.caBundleFile],
       ['admin-group', settings.auxiliary.adminGroup],
@@ -15223,6 +15235,7 @@ export class SmithproxyApp extends LitElement {
         ${administratorValueField('certificates-path', 'Certificates path')}
         ${administratorValueField('certificate-password', 'Certificate password', true)}
         ${administratorValueField('certificate-transparency-log', 'Certificate transparency log file')}
+        ${administratorValueField('certificate-transparency-log-url', 'CT log list update URL (optional)')}
         ${administratorValueField(
           'custom-certificate-fallback-directory', 'Custom certificate fallback directory',
         )}
@@ -15715,6 +15728,12 @@ export class SmithproxyApp extends LitElement {
         <label for="signature-engine-${entry.id}">Engine</label>
         <input id="signature-engine-${entry.id}" maxlength="128" .value=${scalar('engine', signature.engine)}
           .readOnly=${locked('engine')} />
+        <label for="signature-on-match-error-${entry.id}">On regex runtime error</label>
+        <select id="signature-on-match-error-${entry.id}" .value=${scalar('on_match_error', signature.onMatchError)}
+          ?disabled=${locked('on_match_error')}>
+          <option value="continue">Continue traffic</option>
+          <option value="terminate">Terminate session</option>
+        </select>
       </div>
       <div class="section">
         <h3>Ordered flow</h3>
@@ -15883,6 +15902,12 @@ export class SmithproxyApp extends LitElement {
         <label for="signature-create-engine-${entry.id}">Engine</label>
         <input id="signature-create-engine-${entry.id}" maxlength="128" .value=${text('engine')}
           .readOnly=${readOnly} />
+        <label for="signature-create-on-match-error-${entry.id}">On regex runtime error</label>
+        <select id="signature-create-on-match-error-${entry.id}" .value=${text('on_match_error') || 'continue'}
+          ?disabled=${readOnly}>
+          <option value="continue">Continue traffic</option>
+          <option value="terminate">Terminate session</option>
+        </select>
       </div>
       <div class="section">
         <h3>Required first flow step</h3>

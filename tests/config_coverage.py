@@ -58,7 +58,7 @@ FULL_TYPED_FIELDS = {
         "write_pcap_single_quota", "log_level", "log_file", "log_console",
         "sslkeylog_file", "syslog_server", "syslog_port", "syslog_facility",
         "syslog_level", "syslog_family", "ssl_autodetect", "udp_quick_ports",
-        "certs_path", "certs_ca_key_password", "certs_ctlog", "ca_bundle_path",
+        "certs_path", "certs_ca_key_password", "certs_ctlog", "certs_ctlog_url", "ca_bundle_path",
         "ca_bundle_file", "custom_cert_fallback_dir", "admin", "tuning",
         "interfaces.description", "interfaces.match_type", "interfaces.match",
         "interfaces.role", "messages_dir",
@@ -117,11 +117,11 @@ FULL_TYPED_FIELDS = {
     },
     "tls_ca": {"name", "path_configured", "path"},
     "starttls_signatures": {
-        "cat", "name", "side", "severity", "group", "enables", "engine",
+        "cat", "name", "side", "severity", "group", "enables", "engine", "on_match_error",
         "flow", "type", "signature", "bytes_start", "bytes_max",
     },
     "detection_signatures": {
-        "cat", "name", "side", "severity", "group", "enables", "engine",
+        "cat", "name", "side", "severity", "group", "enables", "engine", "on_match_error",
         "flow", "type", "signature", "bytes_start", "bytes_max",
     },
     "auth_profiles": {"name", "authenticate", "resolve", "identity_count", "identities"},

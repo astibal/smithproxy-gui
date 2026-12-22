@@ -27,7 +27,7 @@
         "write_payload_dir", "write_pcap_single_quota", "log_level", "log_file",
         "log_console", "sslkeylog_file", "syslog_server", "syslog_port",
         "syslog_facility", "syslog_level", "syslog_family", "ssl_autodetect",
-        "udp_quick_ports", "certs_path", "certs_ca_key_password", "certs_ctlog",
+        "udp_quick_ports", "certs_path", "certs_ca_key_password", "certs_ctlog", "certs_ctlog_url",
         "ca_bundle_path", "ca_bundle_file", "custom_cert_fallback_dir", "admin", "tuning",
         "interfaces.description", "interfaces.match_type", "interfaces.match", "interfaces.role",
         "messages_dir", "write_payload_file_prefix", "write_payload_file_suffix",
@@ -236,7 +236,7 @@
       "read": "full",
       "edit": "typed",
       "sensitivity": "rule-bearing",
-      "tracked_fields": ["cat", "name", "side", "severity", "group", "enables", "engine", "flow", "type", "signature", "bytes_start", "bytes_max"],
+      "tracked_fields": ["cat", "name", "side", "severity", "group", "enables", "engine", "on_match_error", "flow", "type", "signature", "bytes_start", "bytes_max"],
       "notes": "All signature metadata, matcher expressions, and ordered flow controls are administrator-visible and typed. Parents and flow steps support structural creation, editing, ordering, and deletion; complete draft expressions reopen without re-entry and preserve unchanged byte sequences."
     },
     {
@@ -245,7 +245,7 @@
       "read": "full",
       "edit": "typed",
       "sensitivity": "rule-bearing",
-      "tracked_fields": ["cat", "name", "side", "severity", "group", "enables", "engine", "flow", "type", "signature", "bytes_start", "bytes_max"],
+      "tracked_fields": ["cat", "name", "side", "severity", "group", "enables", "engine", "on_match_error", "flow", "type", "signature", "bytes_start", "bytes_max"],
       "notes": "All signature metadata, matcher expressions, and ordered flow controls are administrator-visible and typed. Parents and flow steps support structural creation, editing, ordering, and deletion; complete draft expressions reopen without re-entry and preserve unchanged byte sequences."
     },
     {

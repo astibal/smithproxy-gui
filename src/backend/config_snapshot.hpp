@@ -368,6 +368,7 @@ struct ConfigSystemSettings {
     std::string certificates_path;
     std::string certificate_password;
     std::string certificate_transparency_log;
+    std::string certificate_transparency_log_url;
     std::string custom_certificate_fallback_directory;
     std::string ca_bundle_path;
     std::string ca_bundle_file;
@@ -459,6 +460,7 @@ struct ConfigSignature {
     std::string group;
     std::string enables;
     std::string engine;
+    std::string on_match_error;
     std::vector<ConfigSignatureFlowStep> flow;
 };
 

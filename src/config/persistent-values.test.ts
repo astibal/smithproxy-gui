@@ -7,7 +7,10 @@ describe('persistent configuration values', () => {
     const snapshot = await new ConfigFixtureClient().loadSnapshot();
     const values = persistentConfigurationValues(snapshot);
 
-    expect(values.size).toBe(315);
+    expect(values.size).toBe(318);
+    expect(values.get('settings.certs_ctlog_url')).toBe('');
+    expect(values.get('starttls_signatures.[0].on_match_error')).toBe('continue');
+    expect(values.get('detection_signatures.[0].on_match_error')).toBe('terminate');
     expect(values.get('policy.[0].src')).toEqual(['office-net']);
     expect(values.get('address_objects.[0].value')).toBe('10.20.0.0/16');
     expect(values.get('content_profiles.[0].write_limit_client')).toBe(0);

@@ -275,6 +275,7 @@ Result validate_signature(const std::string_view field, const DraftScalar& value
         if (*nested == "signature") return valid(opaque_text(value, 65536U));
         return Result::UnknownPath;
     }
+    if (field == "on_match_error") return valid(enumerated(value, {"continue", "terminate"}));
     if (field == "severity") return valid(bounded_integer(value, -2147483648LL, 2147483647LL));
     if (field == "side") return valid(enumerated(value, {"client", "server"}));
     constexpr std::array metadata{
@@ -468,6 +469,7 @@ Result validate_settings(const std::string_view field, const DraftScalar& value)
         std::string_view{"write_payload_dir"}, std::string_view{"log_file"},
         std::string_view{"sslkeylog_file"}, std::string_view{"certs_path"},
         std::string_view{"certs_ca_key_password"}, std::string_view{"certs_ctlog"},
+        std::string_view{"certs_ctlog_url"},
         std::string_view{"custom_cert_fallback_dir"},
         std::string_view{"ca_bundle_path"}, std::string_view{"ca_bundle_file"},
         std::string_view{"admin.group"}, std::string_view{"messages_dir"},

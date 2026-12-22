@@ -265,6 +265,7 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
             "udp_quick_ports": ["0"], "certs_path": "/private/certs",
             "certs_ca_key_password": "private-ca-password",
             "certs_ctlog": "/private/ct-log-list.cnf",
+            "certs_ctlog_url": "https://ct.example/list",
             "ca_bundle_path": "/private/ca-bundle", "ca_bundle_file": "/private/ca-bundle.pem",
             "messages_dir": "/private/messages", "admin": {"group": "private-admins"},
             "write_payload_file_prefix": "private-prefix",
@@ -328,10 +329,11 @@ class FakeSmithproxy(http.server.BaseHTTPRequestHandler):
             "default": {"path": "/private/ca/default"},
         },
         "starttls_signatures": [
-            {"name": "smtp/starttls", "severity": "2", "flow": [{"signature": "secret-starttls-regex"}]},
+            {"name": "smtp/starttls", "severity": "2", "on_match_error": "continue",
+             "flow": [{"signature": "secret-starttls-regex"}]},
         ],
         "detection_signatures": [
-            {"name": "http/request", "severity": "4", "flow": [
+            {"name": "http/request", "severity": "4", "on_match_error": "terminate", "flow": [
                 {"signature": "secret-detection-regex"},
                 {"signature": "another-secret-regex"},
             ]},
@@ -1390,6 +1392,7 @@ def main() -> int:
                 "certificate_password": "private-ca-password",
                 "certificate_transparency_log_configured": True,
                 "certificate_transparency_log": "/private/ct-log-list.cnf",
+                "certificate_transparency_log_url": "https://ct.example/list",
                 "custom_certificate_fallback_directory_configured": False,
                 "custom_certificate_fallback_directory": "",
                 "ca_bundle_path_configured": True,
@@ -1544,7 +1547,7 @@ def main() -> int:
                     {
                         "id": "starttls-signature-0", "kind": "starttls", "category": "",
                         "name": "smtp/starttls", "side": "client", "severity": 2, "group": "",
-                        "enables": "", "engine": "", "flow": [{
+                        "enables": "", "engine": "", "on_match_error": "continue", "flow": [{
                             "id": "starttls-signature-0-flow-0", "side": "r", "type": "regex",
                             "expression_configured": True, "expression": "secret-starttls-regex",
                             "bytes_start": 0, "bytes_max": 0,
@@ -1553,7 +1556,7 @@ def main() -> int:
                     {
                         "id": "detection-signature-0", "kind": "detection", "category": "",
                         "name": "http/request", "side": "client", "severity": 4, "group": "",
-                        "enables": "", "engine": "", "flow": [
+                        "enables": "", "engine": "", "on_match_error": "terminate", "flow": [
                             {
                                 "id": "detection-signature-0-flow-0", "side": "r", "type": "regex",
                                 "expression_configured": True, "expression": "secret-detection-regex",

@@ -77,8 +77,8 @@ const indexedProvenanceFields: Readonly<Record<string, ReadonlySet<string>>> = {
   detection_profiles: new Set(['name', 'mode', 'engines_enabled', 'kb_enabled']),
   alg_dns_profiles: new Set(['name', 'match_request_id', 'randomize_id', 'cached_responses']),
   tls_ca: new Set(['name']),
-  starttls_signatures: new Set(['cat', 'name', 'side', 'severity', 'group', 'enables', 'engine']),
-  detection_signatures: new Set(['cat', 'name', 'side', 'severity', 'group', 'enables', 'engine']),
+  starttls_signatures: new Set(['cat', 'name', 'side', 'severity', 'group', 'enables', 'engine', 'on_match_error']),
+  detection_signatures: new Set(['cat', 'name', 'side', 'severity', 'group', 'enables', 'engine', 'on_match_error']),
 };
 
 const settingsProvenanceFields = new Set([
@@ -848,6 +848,9 @@ export function parseConfigSnapshot(value: unknown): ConfigSnapshot {
           value.settings.auxiliary.certificate_transparency_log_configured,
           'certificate transparency log state',
         ),
+        certificateTransparencyLogUrl: optionalString(
+          value.settings.auxiliary.certificate_transparency_log_url ?? '', 'CT log list URL', 4096,
+        ),
         certificateTransparencyLog: optionalString(
           value.settings.auxiliary.certificate_transparency_log, 'certificate transparency log', 4096,
         ),
@@ -1266,6 +1269,10 @@ export function parseConfigSnapshot(value: unknown): ConfigSnapshot {
         const id = safeString(item.id, 'signature ID', 128);
         const kind = safeString(item.kind, 'signature kind', 16);
         const side = safeString(item.side, 'signature side', 16);
+        const onMatchError = item.on_match_error === undefined ? 'continue' : item.on_match_error;
+        if (onMatchError !== 'continue' && onMatchError !== 'terminate') {
+          throw new Error('Invalid signature match error action.');
+        }
         if (signatureIds.has(id) || !['starttls', 'detection'].includes(kind) ||
             !['client', 'server'].includes(side)) {
           throw new Error('Invalid signature identity.');
@@ -1303,6 +1310,7 @@ export function parseConfigSnapshot(value: unknown): ConfigSnapshot {
           severity: rangedInteger(item.severity, 'signature severity', -2147483648, 2147483647),
           group: optionalString(item.group, 'signature group'),
           enables: optionalString(item.enables, 'signature enable target'),
+          onMatchError: onMatchError as 'continue' | 'terminate',
           engine: optionalString(item.engine, 'signature engine'),
           flow,
         };

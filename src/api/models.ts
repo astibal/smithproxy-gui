@@ -244,6 +244,7 @@ export interface SystemSettings {
     certificatePassword: string;
     certificateTransparencyLogConfigured: boolean;
     certificateTransparencyLog: string;
+    certificateTransparencyLogUrl: string;
     customCertificateFallbackDirectoryConfigured: boolean;
     customCertificateFallbackDirectory: string;
     caBundlePathConfigured: boolean;
@@ -447,6 +448,7 @@ export interface SignatureDefinition {
   group: string;
   enables: string;
   engine: string;
+  onMatchError: 'continue' | 'terminate';
   flow: ReadonlyArray<SignatureFlowStep>;
 }
 

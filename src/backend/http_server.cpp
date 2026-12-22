@@ -582,7 +582,7 @@ bool sensitive_draft_path(const std::string_view path) {
     constexpr std::array sensitive_paths{
         "settings.webhook.url", "settings.syslog_server", "settings.write_payload_dir",
         "settings.log_file", "settings.sslkeylog_file", "settings.certs_path",
-        "settings.certs_ca_key_password", "settings.certs_ctlog",
+        "settings.certs_ca_key_password", "settings.certs_ctlog", "settings.certs_ctlog_url",
         "settings.custom_cert_fallback_dir", "settings.ca_bundle_path",
         "settings.ca_bundle_file", "settings.admin.group", "settings.messages_dir",
         "settings.write_payload_file_prefix", "settings.write_payload_file_suffix",
@@ -2730,6 +2730,8 @@ private:
                        (value.certificate_transparency_log_configured ? "true" : "false") +
                        ",\"certificate_transparency_log\":" +
                        json_string(value.certificate_transparency_log) +
+                       ",\"certificate_transparency_log_url\":" +
+                       json_string(value.certificate_transparency_log_url) +
                        ",\"custom_certificate_fallback_directory_configured\":" +
                        (value.custom_certificate_fallback_directory_configured ? "true" : "false") +
                        ",\"custom_certificate_fallback_directory\":" +
@@ -2974,6 +2976,7 @@ private:
                               ",\"group\":" + json_string(signature.group) +
                               ",\"enables\":" + json_string(signature.enables) +
                               ",\"engine\":" + json_string(signature.engine) +
+                              ",\"on_match_error\":" + json_string(signature.on_match_error) +
                               ",\"flow\":" + flow + "}";
             }
             signatures += ']';
