@@ -1283,3 +1283,34 @@
     .policy-row-main { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 72px; }
     .policy-row-main > :nth-child(3) { display: none; }
   }
+
+  .session-breakdown {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 248px), 1fr));
+    gap: 18px 26px;
+    margin-top: 16px;
+  }
+  .session-breakdown h4 { margin: 0 0 6px; color: var(--app-muted); font-weight: 500; }
+  .session-breakdown button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    position: relative;
+    min-height: 36px;
+    width: 100%;
+    padding: 6px 4px;
+    border: 0;
+    background: transparent;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+  }
+  .session-breakdown button:hover, .session-breakdown button:focus-visible { background: var(--app-raised); }
+  .session-breakdown button span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .session-breakdown button strong { margin-left: auto; }
+  .session-rank button { border-bottom: 2px solid var(--app-border); }
+  .session-rank i { position: absolute; bottom: -2px; left: 0; height: 2px; background: var(--app-brand); }
+  .session-rank + .session-rank i { background: var(--app-success); }
+  .session-mix { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 16px; }
+  .session-mix i { flex: none; width: 9px; height: 9px; border-radius: 50%; }
+  .session-ring, .session-ring strong { display: grid; place-items: center; aspect-ratio: 1; border-radius: 50%; }
+  .session-ring strong { width: 76%; background: var(--app-surface); font-size: 22px; }

@@ -147,6 +147,7 @@ import {renderPlacementOptions} from './views/draft-placement';
 import {renderApplicationHeader, renderStatusBar} from './views/application-chrome';
 import type {EditableGuiConfiguration} from './state/gui-draft';
 import type {GuiConfigurationViewModel} from './views/gui-configuration-view';
+import {renderSessionBreakdown} from './views/session-breakdown';
 import {renderTrafficHistory, SamplePosition} from './views/traffic-history';
 import {initialArchiveList, renderCoverageList} from './views/archive-list';
 import {operationCounts, renderBackgroundOperations} from './views/background-operations';
@@ -12138,14 +12139,14 @@ export class SmithproxyApp extends LitElement {
     else void this.openOperationalHealthDetails(target);
   }
 
-  private openSessionList(policy = '') {
+  private openSessionList(policy = '', query = '', transport = '') {
     // The dashboard counts active sessions. A policy also includes recent closures.
     this.sessionStateFilter = policy ? 'all' : 'active';
-    this.sessionTransport = '';
+    this.sessionTransport = transport;
     this.sessionPolicy = policy;
-    this.sessionListQuery = '';
+    this.sessionListQuery = query;
     this.inspectedSessionId = undefined;
-    void this.openOperationalHealthDetails(policy ? 'observed-connections' : 'sessions');
+    void this.openOperationalHealthDetails(policy || query || transport ? 'observed-connections' : 'sessions');
   }
 
   private renderRuntimeSummary(interactive = false) {
@@ -12253,12 +12254,19 @@ export class SmithproxyApp extends LitElement {
   }
 
   private renderDashboard() {
+    const live = this.liveSessions;
+    const current = this.sessionActivityAvailable &&
+      this.collectorPresentation(live.state, live.lastSuccessAtUnixMs, sampleIntervalMs.sessions).current;
     return html`
       <div class="content dashboard" tabindex="0">
         ${this.renderActiveAlerts()}
         ${this.renderRuntimeSummary(true)}
         ${this.renderOperationalHealth()}
         ${this.renderRuntimeHistory()}
+        ${current ? renderSessionBreakdown(live.entries, (category, key) => {
+          if (category === 'protocol') this.openSessionList('', '', key);
+          else this.openSessionList('', `${category}:${key}`);
+        }) : nothing}
       </div>
     `;
   }

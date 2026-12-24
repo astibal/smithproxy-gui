@@ -10,7 +10,9 @@ export function sessionInsight(entry: Session, query: string): string {
   if (!summary.length) return entry.loredStatus || '—';
 
   if (query) {
-    const matches = (value: string) => value.toLocaleLowerCase().includes(query);
+    const matches = (value: string) => query.startsWith('label:')
+      ? value.toLocaleLowerCase() === query.slice(6)
+      : value.toLocaleLowerCase().includes(query);
     if (!summary.some(matches)) {
       const match = labels.find(matches);
       if (match) summary[1] = match;

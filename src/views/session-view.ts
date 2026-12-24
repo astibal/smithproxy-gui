@@ -126,6 +126,12 @@ export function renderConnections(view: ConnectionView) {
     const stateMatches = view.state === 'all' ||
       (view.state === 'active') === entry.active;
     if (!stateMatches || query.length === 0) return stateMatches;
+    // Dashboard filters must not match a destination or a longer address.
+    if (view.query.startsWith('source:')) return entry.sourceAddress === view.query.slice(7);
+    if (view.query.startsWith('label:')) {
+      const label = view.query.slice(6);
+      return entry.siftClassifications.includes(label) || entry.loredClassifications.includes(label);
+    }
     return view.searchMatches([
       sessionEndpointLabel(entry.sourceAddress, entry.sourcePort),
       sessionEndpointLabel(entry.destinationAddress, entry.destinationPort),

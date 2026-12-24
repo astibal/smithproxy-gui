@@ -127,6 +127,7 @@ type MockState = {
   now?: number;
   collectorLastSuccessAgeMs?: number;
   emptySessions?: boolean;
+  sessionMix?: boolean;
   emptySecurityAssets?: boolean;
   staleActivity?: boolean;
   dnsBytes?: number;
@@ -454,6 +455,18 @@ async function mockSystemApi(
          speed_up: 512, speed_down: 256, bytes_up: 2048, bytes_down: 1024, active: true,
          first_seen_at_unix_ms: sampledAt - 30_000, last_seen_at_unix_ms: sampledAt,
          closed_at_unix_ms: null},
+        ...(state.sessionMix ? [
+          ['192.0.2.10', 'tls', 'HTTPS'],
+          ['192.0.2.100', 'tcp', 'SSH'],
+          ['2001:db8::2', 'udp', 'DNS'],
+        ].map(([address, protocol, label], index) => ({
+          id: `mix-${index}`, source_address: address, source_port: String(42000 + index),
+          destination_address: '192.0.2.10', destination_port: ['443', '22', '53'][index],
+          protocol, policy: 'Policy 1', sift_classifications: [label], lored_classifications: [label],
+          lored_status: 'classified', speed_up: 60, speed_down: 120, bytes_up: 120, bytes_down: 240,
+          active: true, first_seen_at_unix_ms: sampledAt - 5000, last_seen_at_unix_ms: sampledAt,
+          closed_at_unix_ms: null,
+        })) : []),
         {id: 'session-2', source_address: '2001:db8::11', source_port: '49820',
          destination_address: '2001:db8::53', destination_port: '53', protocol: 'udp', policy: state.dnsPolicy ?? 'DNS',
          sift_classifications: ['DNS'], lored_classifications: [], lored_status: 'classified',
@@ -7688,7 +7701,7 @@ test('keeps the healthy dashboard focused on live runtime information', async ({
   await expect(page.getByRole('region', {name: 'Runtime history'})).toBeVisible();
   expect(await page.locator('.content.dashboard > section').evaluateAll(sections =>
     sections.map(section => section.getAttribute('aria-label')),
-  )).toEqual(['Runtime metrics summary', 'Runtime history']);
+  )).toEqual(['Runtime metrics summary', 'Runtime history', 'Observed active connections']);
   await expect(page.getByRole('region', {name: 'Active operational alerts'})).toHaveCount(0);
   await expect(page.getByRole('region', {name: 'Operational health matrix'})).toHaveCount(0);
   await expect(page.getByRole('region', {name: 'Configuration workspace'})).toHaveCount(0);
@@ -7712,6 +7725,23 @@ test('keeps the first traffic chart in reach below the mobile dashboard counters
   }
   await metrics.filter({hasText: 'Active sessions'}).click();
   await expect(page.getByRole('table', {name: 'Observed proxy sessions'})).toBeVisible();
+});
+
+test('opens exact active connection groups from the dashboard on a phone', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 800});
+  await mockSystemApi(page, {smithproxy: 'ready', sessionMix: true}, true);
+  await page.goto('/');
+  const panel = page.getByRole('region', {name: 'Observed active connections'});
+  const table = page.getByRole('table', {name: 'Observed proxy sessions'});
+  for (const [name, count] of [['192.0.2.10', 2], ['HTTPS', 2], ['DNS', 1], ['tls', 2]] as const) {
+    const row = panel.getByRole('button', {name: `${name} ${count}`, exact: true});
+    await expect(row).toBeVisible();
+    expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await row.click();
+    await expect(table.locator('tbody tr')).toHaveCount(count);
+    await expect(page.getByRole('combobox', {name: 'Filter sessions by state'})).toHaveValue('active');
+    await page.getByRole('button', {name: 'Dashboard', exact: true}).click();
+  }
 });
 
 test('opens active sessions without stale filters from the dashboard', async ({page}) => {
@@ -13442,7 +13472,7 @@ test.describe('Saslik visual regression', () => {
       await page.setViewportSize({width: 1440, height: 900});
       await page.emulateMedia({reducedMotion: 'reduce'});
       await page.addInitScript(() => { Date.now = () => 1_800_000_000_000; });
-      await mockSystemApi(page, {smithproxy: 'ready', now: 1_800_000_000_000}, true, false);
+      await mockSystemApi(page, {smithproxy: 'ready', sessionMix: true, now: 1_800_000_000_000}, true, false);
       await page.goto('/');
       await expect(page.getByText('Config: Ready')).toBeVisible();
       await applySaslikVisualTheme(page, theme);
