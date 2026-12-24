@@ -104,20 +104,26 @@
     display: grid;
     min-height: 100dvh;
     place-items: center;
-    padding: 24px;
+    padding: clamp(12px, 4vw, 24px);
     background: var(--app-canvas);
   }
 
   .auth-card {
     display: grid;
-    width: min(520px, 100%);
-    gap: 18px;
-    padding: 28px;
+    grid-template-columns: minmax(0, 1fr);
+    width: min(420px, 100%);
+    gap: 16px;
+    padding: clamp(16px, 5vw, 32px);
     border: 1px solid var(--app-border);
     border-radius: 5px;
     background: var(--app-surface);
   }
 
+  .auth-card .brand { margin: 0; }
+  .auth-card h1 { font-size: 1.4rem; }
+  .auth-card .primary { min-height: 44px; }
+  .auth-card input[aria-invalid=true] { border-color: var(--app-danger); }
+  #password-feedback:empty { display: none; }
   .auth-card h1,
   .auth-card p {
     margin: 0;
@@ -130,6 +136,8 @@
   }
 
   .auth-card input {
+    font-size: 16px;
+    min-width: 0;
     width: 100%;
     min-height: 42px;
     padding: 8px 10px;
@@ -150,6 +158,7 @@
   }
 
   .auth-card .error {
+    overflow-wrap: anywhere;
     color: var(--app-danger);
   }
 
@@ -1081,8 +1090,8 @@
 
   @media (max-width: 900px) {
     .shell { grid-template-columns: 144px minmax(0, 1fr); }
-    .brand span:last-child { display: none; }
-    .brand { justify-content: center; margin-inline: 0; }
+    .sidebar .brand span:last-child { display: none; }
+    .sidebar .brand { justify-content: center; margin-inline: 0; }
 
     .drawer { left: calc(8% + var(--drawer-depth, 0) * 18px); }
     .row { grid-template-columns: minmax(110px, 1fr) minmax(110px, 1fr) 80px; }
@@ -1174,7 +1183,7 @@
       grid-template-rows: 96px minmax(0, 1fr) auto;
     }
     .sidebar { display: flex; align-items: start; padding: 5px 8px; border-right: 0; border-bottom: 1px solid var(--app-border); }
-    .brand { margin: 6px 6px 0 0; }
+    .sidebar .brand { margin: 6px 6px 0 0; }
     nav { display: flex; flex-wrap: wrap; flex: 1; min-width: 0; gap: 2px; }
     .nav-item { display: contents; }
     .nav-item > button { display: grid; place-items: center; grid-template-columns: 1fr; flex: 1; min-width: 0; height: 42px; padding: 0; }

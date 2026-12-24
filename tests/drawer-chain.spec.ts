@@ -4238,6 +4238,9 @@ test('schema compatibility blocks login on a newer Core epoch', async ({page}) =
     smithproxy: 'ready', gatewayMode: 'standalone', gatewayAuthenticated: false, coreEpoch: 2,
   });
   await page.goto('/');
+  await page.setViewportSize({width: 320, height: 640});
+  await expect(page.locator('.brand span').last()).toHaveText('Smithproxy');
+  await expect(page.locator('.brand span').last()).toBeVisible();
   await expect(page.getByRole('alert')).toContainText('GUI upgrade required');
   await expect(page.getByLabel('Administrator', {exact: true})).toBeDisabled();
   await expect(page.getByLabel('Password', {exact: true})).toBeDisabled();
@@ -11021,10 +11024,15 @@ test('sets and confirms the required initial password before login', async ({pag
   await page.getByRole('button', {name: 'Sign in'}).click();
   await expect(page.getByText('Set an initial password before signing in.')).toBeVisible();
 
+  await expect(page.getByLabel('New password', {exact: true})).toBeFocused();
   const submit = page.getByRole('button', {name: 'Set password and sign in'});
   await page.getByLabel('New password', {exact: true}).fill('first-password');
   await expect(submit).toBeDisabled();
+  await page.getByLabel('Confirm new password').fill('wrong');
+  await expect(page.locator('#password-feedback')).toContainText('Passwords do not match.');
+  await expect(submit).toBeDisabled();
   await page.getByLabel('Confirm new password').fill('first-password');
+  await expect(page.getByText('Passwords do not match.')).toHaveCount(0);
   await expect(submit).toBeEnabled();
   await submit.click();
 

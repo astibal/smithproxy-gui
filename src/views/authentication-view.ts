@@ -35,6 +35,8 @@ export function renderAdministratorLogin(model: AdministratorLoginViewModel): Te
   const validNewPassword = model.newPassword.length > 0 && model.newPassword.length <= 256;
   const confirmedNewPassword = validNewPassword && model.newPassword === model.passwordConfirmation;
   const credentialsReady = model.initialPasswordRequired ? confirmedNewPassword : validPassword;
+  const mismatch = model.passwordConfirmation.length > 0 && !confirmedNewPassword;
+  const disabled = Boolean(model.blocked) || model.busy || !validName || !credentialsReady;
   const submitLabel = model.busy
     ? 'Signing in…'
     : model.initialPasswordRequired ? 'Set password and sign in' : 'Sign in';
@@ -42,14 +44,13 @@ export function renderAdministratorLogin(model: AdministratorLoginViewModel): Te
   return html`<main class="auth-shell">
     <form class="auth-card" @submit=${(event: SubmitEvent) => {
       event.preventDefault();
-      if (!model.blocked) model.submit();
+      if (!disabled) model.submit();
     }}>
       <div class="brand"><span class="brand-mark">S</span><span>Smithproxy</span></div>
       <h1>Administrator login</h1>
-      ${model.blocked ? html`<p class="error" role="alert">${model.blocked}</p>`
-        : html`<p>Authenticate to manage this Smithproxy instance.</p>`}
+      ${model.blocked ? html`<p class="error" role="alert">${model.blocked}</p>` : nothing}
       <label>Administrator
-        <input ?disabled=${Boolean(model.blocked)} type="text" autocomplete="username" maxlength="64"
+        <input ?disabled=${Boolean(model.blocked)} type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64"
           .value=${model.administratorName}
           @input=${(event: Event) => {
             const input = event.currentTarget;
@@ -67,12 +68,14 @@ export function renderAdministratorLogin(model: AdministratorLoginViewModel): Te
         </label>
         <label>Confirm new password
           <input type="password" autocomplete="new-password" maxlength="256"
+            aria-invalid=${mismatch} aria-describedby="password-feedback"
             .value=${model.passwordConfirmation}
             @input=${(event: Event) => {
               const input = event.currentTarget;
               if (input instanceof HTMLInputElement) model.updatePasswordConfirmation(input.value);
             }}>
         </label>
+        <p id="password-feedback" role="status" class="error">${mismatch ? 'Passwords do not match.' : ''}</p>
       ` : html`
         <label>Password
           <input ?disabled=${Boolean(model.blocked)} type="password" autocomplete="current-password" maxlength="256"
@@ -88,7 +91,7 @@ export function renderAdministratorLogin(model: AdministratorLoginViewModel): Te
       </p>` : nothing}
       ${!model.blocked && model.error ? html`<p class="error" role="alert">${model.error}</p>` : nothing}
       <button class="primary" type="submit"
-        ?disabled=${Boolean(model.blocked) || model.busy || !validName || !credentialsReady}>
+        ?disabled=${disabled}>
         ${submitLabel}
       </button>
     </form>

@@ -2481,6 +2481,8 @@ export class SmithproxyApp extends LitElement {
       if (result.status === 'password-change-required') {
         this.loginInitialPasswordRequired = true;
         this.loginNotice = 'Set an initial password before signing in.';
+        await this.updateComplete;
+        this.renderRoot.querySelector<HTMLInputElement>('input[autocomplete="new-password"]')?.focus();
         return;
       }
       this.loginInitialPasswordRequired = false;
