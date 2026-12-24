@@ -127,6 +127,7 @@ public:
     unsigned core_epoch() const { return core_epoch_.load(); }
     bool epoch_compatible() const { return core_epoch() == EngineSchema::supported_epoch; }
     [[nodiscard]] SmithproxyStatus status() const;
+    [[nodiscard]] SmithproxyStatus reporting_snapshot() const;
     [[nodiscard]] TransactionResponse validate_transaction(const DraftSnapshot& draft) const;
     [[nodiscard]] TransactionResponse commit_transaction(
         const DraftSnapshot& draft, std::string_view idempotency_key) const;

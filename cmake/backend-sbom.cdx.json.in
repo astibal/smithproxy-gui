@@ -11,6 +11,7 @@
     }
   },
   "components": [
+    @SQLITE_SBOM@
     {
       "type": "library",
       "bom-ref": "lmhpp:@SMITHPROXY_GUI_LMHPP_REVISION@",

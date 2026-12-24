@@ -12,10 +12,10 @@ def require(condition: bool, message: str) -> None:
 
 
 def main() -> None:
-    require(len(sys.argv) == 10, "expected SBOM path, seven versions, and source path")
+    require(len(sys.argv) == 11, "expected SBOM path, eight versions, and source path")
     sbom_path = Path(sys.argv[1])
     project_version, lmhpp_revision, curl_version, microhttpd_version, libconfig_version, json_version, openssl_version = sys.argv[2:9]
-    source_path = sys.argv[9]
+    sqlite_version, source_path = sys.argv[9:]
 
     raw = sbom_path.read_text(encoding="utf-8")
     payload = json.loads(raw)
@@ -41,6 +41,8 @@ def main() -> None:
         "nlohmann-json": (json_version, "MIT", "pkg:generic/nlohmann-json"),
         "openssl": (openssl_version, "Apache-2.0", "pkg:generic/openssl"),
     }
+    if sqlite_version:
+        expected["sqlite"] = (sqlite_version, "Public Domain", "pkg:generic/sqlite")
     components = payload.get("components")
     require(isinstance(components, list), "components must be an array")
     require(len(components) == len(expected), "backend dependency inventory changed unexpectedly")
@@ -56,7 +58,7 @@ def main() -> None:
         require(component.get("purl") == f"{purl_base}@{version}",
                 f"{name} package URL is inaccurate")
         licenses = component.get("licenses")
-        require(licenses == [{"license": {"id": license_id}}],
+        require(licenses == [{"license": {("name" if name == "sqlite" else "id"): license_id}}],
                 f"{name} license does not match policy")
 
     require(source_path not in raw, "SBOM leaks the source checkout path")

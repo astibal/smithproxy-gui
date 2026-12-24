@@ -9,7 +9,7 @@
 namespace smithproxy::gui {
 namespace {
 
-constexpr std::size_t maximum_events = 60U;
+constexpr std::size_t maximum_events = 256U;
 
 bool terminal_job_state(const std::string_view state) {
     return state == "succeeded" || state == "failed" || state == "cancelled";
@@ -55,6 +55,36 @@ OperationalEventRecord job_event(const JobRecord& job) {
 }
 
 } // namespace
+
+// Rebuild display strings from our fixed vocabulary. Never present arbitrary
+// database text as an operational event. Live events can arrive during restore.
+void OperationalEventStore::restore(const std::vector<OperationalEventRecord>& records) {
+    std::vector<OperationalEventRecord> prior;
+    for (const auto& saved : records) {
+        OperationalEventRecord event;
+        if (saved.code.starts_with("control-plane.")) {
+            event = probe_event({saved.code.substr(14), saved.occurred_at, {}, 0});
+        } else if (saved.code.starts_with("config-refresh.")) {
+            JobRecord job;
+            job.state = saved.code.substr(15);
+            if (!terminal_job_state(job.state)) continue;
+            job.updated_at = saved.occurred_at;
+            event = job_event(job);
+        } else continue;
+        if (event.code != saved.code) continue;
+        event.source_revision = saved.source_revision;
+        event.id = "event-" + std::to_string(saved.source_revision);
+        prior.push_back(std::move(event));
+    }
+    std::scoped_lock lock(mutex_);
+    const auto first = records_.empty() ? next_sequence_ + 1 : records_.front().source_revision;
+    const auto cutoff = records_.empty() ? std::chrono::system_clock::now() : records_.front().occurred_at;
+    std::erase_if(prior, [&](const auto& event) {
+        return event.source_revision >= first || event.occurred_at > cutoff;
+    });
+    const auto count = std::min(maximum_events - records_.size(), prior.size());
+    records_.insert(records_.begin(), prior.end() - static_cast<std::ptrdiff_t>(count), prior.end());
+}
 
 void OperationalEventStore::observe(
     const SmithproxyStatus& status, const std::vector<JobRecord>& jobs) {

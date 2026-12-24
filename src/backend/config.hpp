@@ -90,6 +90,7 @@ struct AppConfig {
     std::uint16_t port{18082};
     std::string base_path{"/"};
     std::filesystem::path asset_root;
+    std::filesystem::path history_dir;
     std::optional<SmithproxyConfig> smithproxy;
     std::optional<SmithproxyCliConfig> smithproxy_cli;
     std::shared_ptr<RuntimeCredentialPair> gateway_credential;

@@ -439,6 +439,8 @@ ParseResult parse_config(const int argc, char** argv, const std::filesystem::pat
         if ((argument == "--gui-config-file" || argument == "--config") &&
             i + 1 < argc) {
             ++i;
+        } else if (argument == "--history-dir" && i + 1 < argc) {
+            config.history_dir = argv[++i];
         } else if (argument == "--bind" && i + 1 < argc) {
             config.bind_address = argv[++i];
         } else if (argument == "--port" && i + 1 < argc) {
@@ -947,6 +949,7 @@ bool gui_bootstrap_restart_required(
 
 std::string usage() {
     return "Usage: smithproxy-gui [options]\n"
+           "  --history-dir DIR private reporting directory (absolute path, off disables)\n"
            "  --bind ADDRESS    listen address (127.0.0.1)\n"
            "  --port N          listen port (18082)\n"
            "  --base-path PATH  public URL prefix (/)\n"

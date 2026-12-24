@@ -24,6 +24,10 @@ struct OperationalEventRecord {
 
 class OperationalEventStore {
 public:
+    explicit OperationalEventStore(std::uint64_t initial_sequence = 0)
+        : initial_sequence_(initial_sequence), next_sequence_(initial_sequence) {}
+    [[nodiscard]] std::uint64_t initial_sequence() const { return initial_sequence_; }
+    void restore(const std::vector<OperationalEventRecord>& records);
     void observe(const SmithproxyStatus& status, const std::vector<JobRecord>& jobs);
     [[nodiscard]] std::vector<OperationalEventRecord> snapshot() const;
 
@@ -32,6 +36,7 @@ private:
 
     mutable std::mutex mutex_;
     std::vector<OperationalEventRecord> records_;
+    const std::uint64_t initial_sequence_;
     std::uint64_t next_sequence_{};
     std::uint64_t last_probe_sequence_{};
     std::string last_probe_state_;

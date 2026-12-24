@@ -161,7 +161,7 @@ def main():
         environment.pop(name, None)
     environment["SMITHPROXY_CLI_SOCKET"] = broker_socket
     process = subprocess.Popen(
-        [executable, "--gui-config-file", gui_config_file,
+        [executable, "--history-dir", "off", "--gui-config-file", gui_config_file,
          "--port", str(gui_port), "--assets", assets],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=environment)
     try:

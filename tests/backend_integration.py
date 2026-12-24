@@ -1070,7 +1070,7 @@ def main() -> int:
             "HTTP_PROXY": "http://127.0.0.1:1",
         })
         configured = subprocess.Popen(
-            [binary, "--gui-config-file", str(configured_gui_file),
+            [binary, "--history-dir", "off", "--gui-config-file", str(configured_gui_file),
              "--port", str(configured_port), "--assets", assets],
             env=configured_environment,
             stdout=subprocess.PIPE,
@@ -1214,7 +1214,7 @@ def main() -> int:
             assert events["events"][-1]["message"] == "Smithproxy management connection is available"
             assert events["events"][-1]["category"] == "control-plane"
             assert events["events"][-1]["code"] == "control-plane.ready"
-            assert len(events["events"]) <= 60
+            assert len(events["events"]) <= 256
             latest_event_id = events["events"][-1]["id"]
             status, headers, body = request(
                 configured_port, "/api/v1/events", headers=gateway_headers)
@@ -2238,7 +2238,7 @@ def main() -> int:
         FakeSmithproxy.state_status = 503
         diagnostic_port = free_port()
         diagnostic = subprocess.Popen(
-            [binary, "--gui-config-file", str(configured_gui_file),
+            [binary, "--history-dir", "off", "--gui-config-file", str(configured_gui_file),
              "--port", str(diagnostic_port), "--assets", assets],
             env=configured_environment,
             stdout=subprocess.PIPE,
@@ -2269,7 +2269,7 @@ def main() -> int:
         auth_profiles = FakeSmithproxy.config_sections.pop("auth_profiles")
         optional_port = free_port()
         optional_sections = subprocess.Popen(
-            [binary, "--gui-config-file", str(configured_gui_file),
+            [binary, "--history-dir", "off", "--gui-config-file", str(configured_gui_file),
              "--port", str(optional_port), "--assets", assets],
             env=configured_environment,
             stdout=subprocess.PIPE,
@@ -2349,7 +2349,7 @@ def main() -> int:
             internal["schema_epoch"] = 2
             port = free_port()
             process = subprocess.Popen(
-                [binary, "--gui-config-file", str(configured_gui_file),
+                [binary, "--history-dir", "off", "--gui-config-file", str(configured_gui_file),
                  "--port", str(port), "--assets", assets], env=configured_environment,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             try:

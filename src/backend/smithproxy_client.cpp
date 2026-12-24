@@ -394,6 +394,17 @@ SmithproxyMonitor::UpstreamSessionResult SmithproxyMonitor::upstream_session(
     return {UpstreamSession{.access_token = *access_token}, {}};
 }
 
+// Poll only the bounded probe log and the newest aggregate, never copy
+// configuration, addresses or live session details for reporting.
+SmithproxyStatus SmithproxyMonitor::reporting_snapshot() const {
+    SmithproxyStatus snapshot;
+    std::scoped_lock lock(mutex_);
+    snapshot.history = status_.history;
+    const auto& history = status_.runtime_metrics.history;
+    if (!history.empty()) snapshot.runtime_metrics.history.push_back(history.back());
+    return snapshot;
+}
+
 SmithproxyStatus SmithproxyMonitor::status() const {
     std::scoped_lock lock(mutex_);
     return status_;

@@ -8,6 +8,20 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+find_package(SQLite3 3.31 QUIET)
+if(SQLite3_FOUND)
+    set(SQLITE_SBOM "{
+      \"type\": \"library\",
+      \"bom-ref\": \"sqlite:${SQLite3_VERSION}\",
+      \"name\": \"sqlite\",
+      \"version\": \"${SQLite3_VERSION}\",
+      \"licenses\": [{ \"license\": { \"name\": \"Public Domain\" } }],
+      \"purl\": \"pkg:generic/sqlite@${SQLite3_VERSION}\"
+    },")
+else()
+    set(SQLite3_VERSION "")
+endif()
+
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(MICROHTTPD REQUIRED IMPORTED_TARGET libmicrohttpd)
 pkg_check_modules(CURL REQUIRED IMPORTED_TARGET "libcurl>=7.85")
@@ -114,6 +128,7 @@ add_library(smithproxy_gui_core
     src/backend/operational_event_store.cpp
     src/backend/path.cpp
     src/backend/revision.cpp
+    src/backend/reporting_history.cpp
     src/backend/runtime_metrics.cpp
     src/backend/secret.cpp
     src/backend/smithproxy_client.cpp
@@ -129,6 +144,10 @@ target_link_libraries(smithproxy_gui_core PUBLIC
     nlohmann_json::nlohmann_json
     OpenSSL::Crypto
 )
+if(SQLite3_FOUND)
+    target_link_libraries(smithproxy_gui_core PRIVATE SQLite::SQLite3)
+    target_compile_definitions(smithproxy_gui_core PRIVATE GUI_HAVE_SQLITE)
+endif()
 target_compile_options(smithproxy_gui_core PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
 
 add_executable(smithproxy-gui
@@ -170,6 +189,12 @@ if(BUILD_TESTING)
     else()
         set(SMITHPROXY_GUI_TEST_ASSET_DIR "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/frontend")
     endif()
+    if(SQLite3_FOUND)
+        add_test(NAME integration.reporting-history
+            COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/reporting_history.py"
+                    "$<TARGET_FILE:smithproxy-gui>" "${SMITHPROXY_GUI_TEST_ASSET_DIR}")
+        set_tests_properties(integration.reporting-history PROPERTIES TIMEOUT 60)
+    endif()
     add_test(NAME integration.gui-api
         COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend_integration.py"
                 "$<TARGET_FILE:smithproxy-gui>" "${SMITHPROXY_GUI_TEST_ASSET_DIR}"
@@ -209,6 +234,7 @@ if(BUILD_TESTING)
                 "${LIBCONFIG_VERSION}"
                 "${nlohmann_json_VERSION}"
                 "${OPENSSL_VERSION}"
+                "${SQLite3_VERSION}"
                 "${CMAKE_CURRENT_SOURCE_DIR}")
     add_test(NAME api_surface_tests
         COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tests/api_surface.py"

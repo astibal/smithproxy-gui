@@ -13,6 +13,7 @@
 #include "operational_alerts.hpp"
 #include "operational_event_store.hpp"
 #include "path.hpp"
+#include "reporting_history.hpp"
 #include "revision.hpp"
 #include "secret.hpp"
 
@@ -699,6 +700,13 @@ std::optional<std::string> archive_resource_query(const char* path) {
     return "/api/config/archive/resource?path=" + encoded;
 }
 
+// Reserve a fresh event ID range before asynchronous history restore.
+// Subsequent IDs use the store sequence, independent of clock adjustments.
+std::uint64_t event_sequence_start() {
+    using namespace std::chrono;
+    return static_cast<std::uint64_t>(duration_cast<microseconds>(system_clock::now().time_since_epoch()).count());
+}
+
 class GuiController final : public lmh::Controller {
 public:
     GuiController(
@@ -708,7 +716,8 @@ public:
         : config_(config), monitor_(monitor), started_at_(std::chrono::steady_clock::now()),
           request_id_prefix_(request_id_prefix()), draft_("workspace-draft"),
           commit_coordinator_(draft_), jobs_(),
-          admin_sessions_(std::move(admin_sessions)) {}
+          operational_events_(event_sequence_start()),
+          admin_sessions_(std::move(admin_sessions)), reporting_(config, monitor, jobs_, operational_events_) {}
 
     bool validPath(const char*, const char*) override { return true; }
     lmh::ConnectionState* create_state() override {
@@ -3232,6 +3241,10 @@ private:
 
     Response metrics_summary() const {
         const auto metrics = monitor_.status().runtime_metrics;
+        nlohmann::json day = nlohmann::json::array();
+        for (const auto& point : reporting_.day()) {
+            day.push_back({point.timestamp_ms, point.sessions, point.up, point.down, point.continuous});
+        }
         std::string history = "[";
         for (std::size_t index = 0; index < metrics.history.size(); ++index) {
             if (index != 0U) history += ',';
@@ -3265,7 +3278,7 @@ private:
                     ",\"sessions_active\":" + std::to_string(metrics.sessions_active) +
                     ",\"bytes_up\":" + std::to_string(metrics.bytes_up) +
                     ",\"bytes_down\":" + std::to_string(metrics.bytes_down) +
-                    "},\"listeners\":" + listeners + ",\"history\":" + history + "}"};
+                    "},\"listeners\":" + listeners + ",\"history\":" + history + ",\"day\":" + day.dump() + "}"};
     }
 
     Response tls_cache_summary() const {
@@ -3531,6 +3544,7 @@ private:
     OperationalEventStore operational_events_;
     AuditStore audit_;
     std::shared_ptr<AdminSessionStore> admin_sessions_;
+    ReportingHistory reporting_;
 };
 
 } // namespace

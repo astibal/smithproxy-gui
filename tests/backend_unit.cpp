@@ -623,7 +623,7 @@ int main() {
     assert(event_records.back().message == "Smithproxy management connection reported an error");
 
     SmithproxyStatus rotating_status;
-    for (std::uint64_t sequence = 1U; sequence <= 70U; ++sequence) {
+    for (std::uint64_t sequence = 1U; sequence <= 266U; ++sequence) {
         rotating_status.history.push_back({
             .state = sequence % 2U == 0U ? "ready" : "error",
             .checked_at = event_time + std::chrono::seconds{sequence},
@@ -634,9 +634,9 @@ int main() {
     OperationalEventStore rotating_events;
     rotating_events.observe(rotating_status, {});
     const auto rotated = rotating_events.snapshot();
-    assert(rotated.size() == 60U);
+    assert(rotated.size() == 256U);
     assert(rotated.front().id == "event-11");
-    assert(rotated.back().id == "event-70");
+    assert(rotated.back().id == "event-266");
 
     auto failed_alerts = derive_job_alerts(expiring_jobs.snapshot());
     assert(failed_alerts.size() == 1U);
