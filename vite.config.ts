@@ -1,7 +1,35 @@
+import {parseSync, Visitor} from 'vite';
 import {defineConfig} from 'vitest/config';
 
 export default defineConfig({
   base: './',
+  plugins: [{
+    name: 'compact-lit-indentation',
+    enforce: 'pre',
+    apply: 'build',
+    transform(code, id) {
+      if (!id.endsWith('.ts') || id.includes('/node_modules/') || !code.includes('html`')) return;
+      // Preserve line breaks, attributes and embedded JS. Only remove indentation
+      // from static markup. Skip whitespace-sensitive templates altogether.
+      const {program} = parseSync(id, code);
+      const parts: Array<{start: number; end: number}> = [];
+      new Visitor({
+        TaggedTemplateExpression({tag, quasi}) {
+          if (tag.type !== 'Identifier' || tag.name !== 'html') return;
+          if (quasi.quasis.some(part => /<(?:pre|textarea|code)\b/i.test(part.value.raw))) return;
+          parts.push(...quasi.quasis);
+        },
+      }).visit(program);
+      let result = '';
+      let offset = 0;
+      for (const part of parts.sort((a, b) => a.start - b.start)) {
+        const start = part.start;
+        result += code.slice(offset, start) + code.slice(start, part.end).replace(/\n +/g, '\n');
+        offset = part.end;
+      }
+      return result + code.slice(offset);
+    },
+  }],
   build: {
     sourcemap: false,
     target: 'es2022',
