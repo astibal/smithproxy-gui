@@ -7876,6 +7876,12 @@ test('keeps all sixty traffic samples readable and distinguishes gaps from zero'
   await expect(table.getByRole('columnheader').first()).toContainText('12/20/2026');
   await expect(rows.first().getByRole('rowheader')).toHaveText('12:00:00');
   await expect(rows.first().getByRole('cell')).toHaveText(['19', '300,000,000']);
+  const direction = historyView.getByLabel('Throughput direction');
+  await direction.selectOption('Upload');
+  await expect(rows.first().getByRole('cell')).toHaveText(['19', '200,000,000']);
+  await direction.selectOption('Download');
+  await expect(rows.first().getByRole('cell')).toHaveText(['19', '100,000,000']);
+  await historyView.getByRole('button', {name: 'Charts'}).focus();
   await expect(rows.nth(36)).toContainText('Unavailable');
   await expect(rows.nth(35).getByRole('cell')).toHaveText(['4', '—']);
   await expect(rows.last().getByRole('cell')).toHaveText(['0', '—']);
@@ -7883,6 +7889,7 @@ test('keeps all sixty traffic samples readable and distinguishes gaps from zero'
   await expect.poll(() => scroll.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
   await expect(historyView.getByRole('button', {name: 'Charts'})).toBeFocused();
   await page.keyboard.press('Space');
+  await expect(historyView.getByRole('img', {name: /Download throughput trend/})).toBeVisible();
   await expect(chart).toBeVisible();
 });
 

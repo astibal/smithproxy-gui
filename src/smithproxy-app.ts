@@ -148,7 +148,7 @@ import {renderApplicationHeader, renderStatusBar} from './views/application-chro
 import type {EditableGuiConfiguration} from './state/gui-draft';
 import type {GuiConfigurationViewModel} from './views/gui-configuration-view';
 import {renderSessionBreakdown} from './views/session-breakdown';
-import {renderTrafficHistory, SamplePosition} from './views/traffic-history';
+import {renderTrafficHistory, SamplePosition, type Direction} from './views/traffic-history';
 import {initialArchiveList, renderCoverageList} from './views/archive-list';
 import {operationCounts, renderBackgroundOperations} from './views/background-operations';
 import {renderRunningConfiguration} from './views/running-configuration';
@@ -478,6 +478,7 @@ export class SmithproxyApp extends LitElement {
   @state() private loginError: string | undefined;
   @state() private loginNotice: string | undefined;
   @state() private loginBusy = false;
+  @state() private trafficDirection: Direction = 'Aggregate';
   @state() private showTrafficSamples = false;
   @state() private runtimeMetrics: RuntimeMetricsSnapshot = initialRuntimeMetrics;
   @state() private sessionActivity: SessionActivitySnapshot = initialSessionActivity;
@@ -4912,7 +4913,10 @@ export class SmithproxyApp extends LitElement {
 
     const viewingTraffic = this.activeSection === 'Dashboard' ||
       (this.activeSection === 'Monitoring' && this.monitoringView === 'traffic');
-    if (!viewingTraffic || !this.metricsAvailable) this.showTrafficSamples = false;
+    if (!viewingTraffic || !this.metricsAvailable) {
+      this.showTrafficSamples = false;
+      this.trafficDirection = 'Aggregate';
+    }
     if (!this.showTrafficSamples) {
       this.samplePosition = undefined;
     } else if (changed.has('runtimeMetrics')) {
@@ -12232,7 +12236,8 @@ export class SmithproxyApp extends LitElement {
   private renderRuntimeHistory() {
     if (!this.metricsAvailable || this.runtimeMetrics.lastSuccessAtUnixMs === null) return nothing;
     return renderTrafficHistory(this.runtimeMetrics.history, this.showTrafficSamples,
-      () => { this.showTrafficSamples = !this.showTrafficSamples; }, this.formatBytes, this.timeLabel);
+      () => { this.showTrafficSamples = !this.showTrafficSamples; }, this.formatBytes, this.timeLabel,
+      this.trafficDirection, value => { this.trafficDirection = value; });
   }
 
   private renderTlsCache() {

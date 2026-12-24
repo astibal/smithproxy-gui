@@ -2,12 +2,14 @@ import {html, nothing} from 'lit';
 import type {RuntimeMetricsSample} from '../api/system-client';
 import {displayState} from '../state/system-status';
 
+export type Direction = 'Aggregate' | 'Upload' | 'Download';
 type Samples = readonly RuntimeMetricsSample[];
 type Rates = readonly (number | null)[];
 type Format = (value: number) => string;
 
 export function renderTrafficHistory(
   history: Samples, showSamples: boolean, toggle: () => void, formatBytes: Format, timeLabel: Format,
+  direction: Direction, changeDirection: (value: Direction) => void,
 ) {
   const ready = history.filter(sample => sample.state === 'ready');
   if (ready.length < 2) return nothing;
@@ -19,6 +21,8 @@ export function renderTrafficHistory(
     const down = sample.bytesDown - previous.bytesDown;
     // A reset in one direction can be hidden by traffic in the other.
     if (elapsed <= 0 || up < 0 || down < 0) return null;
+    if (direction === 'Upload') return up / elapsed;
+    if (direction === 'Download') return down / elapsed;
     return (up + down) / elapsed;
   });
   const missing = history.length - ready.length;
@@ -29,13 +33,18 @@ export function renderTrafficHistory(
         ${missing ? html`<span class="runtime-state warning">
           ${missing} missing ${missing === 1 ? 'sample' : 'samples'}
         </span>` : nothing}
+        <select class="history-switch" aria-label="Throughput direction"
+          @change=${(event: Event) => changeDirection((event.currentTarget as HTMLSelectElement).value as Direction)}>
+          ${(['Aggregate', 'Upload', 'Download'] as const).map(value => html`
+            <option value=${value} .selected=${value === direction}>${value === 'Aggregate' ? 'Total' : value}</option>`)}
+        </select>
         <button type="button" class="history-switch" @click=${toggle}>
           ${showSamples ? 'Charts' : 'Samples'}
         </button>
       </div>
       ${showSamples
-        ? renderSamples(history, rates, timeLabel)
-        : renderCharts(history, rates, ready, formatBytes, timeLabel)}
+        ? renderSamples(history, rates, timeLabel, direction)
+        : renderCharts(history, rates, ready, formatBytes, timeLabel, direction)}
     </section>
   `;
 }
@@ -84,7 +93,7 @@ export class SamplePosition {
   }
 }
 
-function renderSamples(history: Samples, rates: Rates, timeLabel: Format) {
+function renderSamples(history: Samples, rates: Rates, timeLabel: Format, direction: Direction) {
   // History is chronological. Keep the date per row only across a local midnight.
   const first = new Date(history[0]!.checkedAtUnixMs);
   const last = new Date(history.at(-1)!.checkedAtUnixMs);
@@ -94,7 +103,7 @@ function renderSamples(history: Samples, rates: Rates, timeLabel: Format) {
       <table aria-label="Traffic samples, newest first">
         <thead><tr>
           <th>Time${sameDay ? html` <small>${first.toLocaleDateString()}</small>` : nothing}</th>
-          <th>Active sessions</th><th>Throughput (B/s)</th>
+          <th>Active sessions</th><th>${direction === 'Aggregate' ? 'Throughput' : direction} (B/s)</th>
         </tr></thead>
         <tbody>
           ${history.map((sample, index) => {
@@ -118,7 +127,7 @@ function renderSamples(history: Samples, rates: Rates, timeLabel: Format) {
   `;
 }
 
-function renderCharts(history: Samples, rates: Rates, ready: Samples, formatBytes: Format, timeLabel: Format) {
+function renderCharts(history: Samples, rates: Rates, ready: Samples, formatBytes: Format, timeLabel: Format, direction: Direction) {
   const validRates = rates.filter((rate): rate is number => rate !== null);
   const throughputPeak = Math.max(0, ...validRates);
   const sessionPeak = Math.max(...ready.map(sample => sample.sessionsActive));
@@ -156,8 +165,8 @@ function renderCharts(history: Samples, rates: Rates, ready: Samples, formatByte
         </div>${axis}
       </div>
       ${validRates.length ? html`<div class="trend-chart" role="img"
-        aria-label="Aggregate throughput trend. Peak ${formatBytes(throughputPeak)} per second. ${range}">
-        <header><strong>Processed throughput</strong>
+        aria-label="${direction} throughput trend. Peak ${formatBytes(throughputPeak)} per second. ${range}">
+        <header><strong>${direction === 'Aggregate' ? 'Processed throughput' : direction}</strong>
           ${latestRate != null ? html`<span>Last interval · ${formatBytes(latestRate)}/s</span>` : nothing}
         </header>
         <div class="trend-plot"><div class="trend-axis-y" aria-hidden="true"><span>${formatBytes(throughputPeak)}/s</span><span>0</span></div>

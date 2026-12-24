@@ -390,6 +390,7 @@
     color: var(--app-text);
     cursor: pointer;
   }
+  .history-switch + .history-switch { margin-left: 0; }
   .history-switch:hover { border-color: var(--app-brand); }
   .sample-scroll { max-height: 260px; overflow: auto; margin-top: 16px; }
   .sample-scroll table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
