@@ -242,7 +242,7 @@
   .policy-bulk-actions .validation { flex-basis: 100%; }
   .policy-view-options { display: flex; gap: 8px; align-items: end; }
   .policy-view-options label { display: grid; gap: 3px; color: var(--app-muted); font-size: 11px; }
-  .policy-view-options select { min-height: 34px; padding: 5px 8px; border: 1px solid var(--app-border); background: var(--app-input); color: var(--app-text); }
+  .search-view .section-head select, .policy-view-options select { min-height: 34px; padding: 5px 8px; border: 1px solid var(--app-border); background: var(--app-input); color: var(--app-text); }
   .policy-bulk-primary, .policy-bulk-fields { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
   .policy-bulk-primary { flex-basis: 100%; }
   .policy-bulk-primary:has(+ .policy-bulk-fields) { padding-bottom: 8px; border-bottom: 1px solid var(--app-border); }

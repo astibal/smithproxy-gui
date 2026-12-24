@@ -598,6 +598,7 @@ export class SmithproxyApp extends LitElement {
   @state() private configSaving = false;
   @state() private configSaveError: string | undefined;
   @state() private searchQuery = '';
+  @state() private searchKind = '';
   @state() private authIdentityEditors = new Map<string, AuthIdentityEditorState>();
   @state() private fqdnEvaluations = new Map<string, FqdnEvaluation>();
   @state() private archiveInventory: ArchiveInventory | undefined;
@@ -9946,6 +9947,7 @@ export class SmithproxyApp extends LitElement {
       if (!query) return;
       this.searchReturnSection = this.activeSection;
     }
+    this.searchKind = '';
     this.searchQuery = query;
     this.activeSection = query ? 'Search' : this.searchReturnSection;
   }
@@ -10706,19 +10708,74 @@ export class SmithproxyApp extends LitElement {
     const captures = this.snapshot.captures;
     const captureResult = captures && this.captureSearchResult(captures, query);
     const pendingCreates = this.pendingCreateSearchEntries(query);
-    const count = policies.length + addresses.length + ports.length + protocols.length + profiles.length +
-      authorities.length + signatures.length + contentRules.length + pendingCreates.length +
-      systemGroups.length + Number(unclassifiedSystemMatch) + Number(Boolean(captureResult));
     const row = (
       kind: string, name: string, detail: string, open: (origin: HTMLElement) => void,
       badge: TemplateResult | typeof nothing = nothing,
-    ) => html`
+    ) => ({kind, template: html`
       <button class="row object-row" type="button"
         @click=${(event: MouseEvent) => open(event.currentTarget as HTMLElement)}>
         <strong>${name}</strong><span class="action">${kind}</span>
         <span class="object-value">${badge === nothing ? nothing : html`${badge} `}${detail}</span>
         <span>Open</span>
-      </button>`;
+      </button>`});
+    const rows = [
+      ...policies.map(result => row(
+        'Policy', result.name, result.detail,
+        origin => this.openPolicy(result.item, origin), this.renderPendingBadge('policy', result.item.id),
+      )),
+      ...addresses.map(result => row(
+        'Address', result.name,
+        `${result.type === 'fqdn' ? '@ FQDN' : '▦ CIDR'} · ${result.value}`,
+        origin => this.openAddress(result.item.id, origin), this.renderPendingBadge('address', result.item.id),
+      )),
+      ...ports.map(result => row(
+        'Port', result.name, result.start === result.end ? String(result.start) : `${result.start}–${result.end}`,
+        origin => this.openPort(result.item.id, origin), this.renderPendingBadge('port', result.item.id),
+      )),
+      ...protocols.map(result => row(
+        'Protocol', result.name, String(result.number),
+        origin => this.openProtocol(result.item.id, origin), this.renderPendingBadge('protocol', result.item.id),
+      )),
+      ...profiles.map(result => row(
+        'Profile', result.name, result.detail,
+        origin => this.openProfileMatch(result.item.id, origin, result.label),
+        this.renderPendingBadge('profile', result.item.id),
+      )),
+      ...contentRules.map(result => row(
+        'Content rule', result.name, result.detail,
+        origin => this.openContentRule(result.item.id, origin), this.renderPendingBadge('content-rule', result.item.id),
+      )),
+      ...authorities.map(result => row(
+        'Certificate authority', result.name, result.detail,
+        origin => this.openAuthority(result.item.id, origin), this.renderPendingBadge('authority', result.item.id),
+      )),
+      ...signatures.map(result => row(
+        'Signature', result.name, result.detail,
+        origin => this.openSignature(result.item.id, origin), this.renderPendingBadge('signature', result.item.id),
+      )),
+      ...pendingCreates.map(result => row(result.kind, result.name, result.detail,
+        origin => this.openDraftStructuralOperation(result.operation.localId, origin))),
+      ...systemGroups.map(result => row(
+        'System setting', result.name, result.detail,
+        origin => this.openSystemDrawer('settings', origin, result.group, result.path),
+        result.pending ? html`<span class="pending-badge">Pending</span>` : nothing,
+      )),
+      ...(unclassifiedSystemMatch ? [row(
+        'System setting', 'Other system settings', 'Typed runtime configuration',
+        origin => this.openSystemDrawer('settings', origin),
+      )] : []),
+      ...(captureResult ? [row(
+        'Captures', 'Capture settings', captureResult.path
+          ? `...captureResult.label} · ...captureResult.path}` : captureResult.label,
+        origin => this.openSystemDrawer('captures', origin, undefined, captureResult.path),
+        captureResult.pending ? html`<span class="pending-badge">Pending</span>` : nothing,
+      )] : []),
+    ];
+    const kinds = new Map<string, number>();
+    for (const {kind} of rows) kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
+    const selected = kinds.has(this.searchKind) ? this.searchKind : '';
+    const visible = selected ? rows.filter(row => row.kind === selected) : rows;
+    const count = visible.length;
     return html`
       <div class="content search-view" tabindex="0">
         ${count === 0 ? html`
@@ -10729,61 +10786,18 @@ export class SmithproxyApp extends LitElement {
         ` : html`
           <div class="section-head">
             <h2>Search results</h2>
+            ${kinds.size > 1 ? html`
+              <select aria-label="Filter results by kind"
+                @change=${(event: Event) => { this.searchKind = (event.target as HTMLSelectElement).value; }}>
+                <option value="" .selected=${!selected}>All kinds (${rows.length})</option>
+                ${[...kinds].map(([kind, size]) => html`
+                  <option value=${kind} .selected=${kind === selected}>${kind} (${size})</option>`)}
+              </select>` : nothing}
             <span class="list-filter-summary" role="status">${count} ${count === 1 ? 'match' : 'matches'}</span>
           </div>
           <div class="table search-results" role="group" aria-label="Search results">
             <div class="row object-row heading" aria-hidden="true"><span>Name</span><span>Kind</span><span>Match context</span><span></span></div>
-            ${policies.map(result => row(
-              'Policy', result.name, result.detail,
-              origin => this.openPolicy(result.item, origin), this.renderPendingBadge('policy', result.item.id),
-            ))}
-            ${addresses.map(result => row(
-              'Address', result.name,
-              `${result.type === 'fqdn' ? '@ FQDN' : '▦ CIDR'} · ${result.value}`,
-              origin => this.openAddress(result.item.id, origin), this.renderPendingBadge('address', result.item.id),
-            ))}
-            ${ports.map(result => row(
-              'Port', result.name, result.start === result.end ? String(result.start) : `${result.start}–${result.end}`,
-              origin => this.openPort(result.item.id, origin), this.renderPendingBadge('port', result.item.id),
-            ))}
-            ${protocols.map(result => row(
-              'Protocol', result.name, String(result.number),
-              origin => this.openProtocol(result.item.id, origin), this.renderPendingBadge('protocol', result.item.id),
-            ))}
-            ${profiles.map(result => row(
-              'Profile', result.name, result.detail,
-              origin => this.openProfileMatch(result.item.id, origin, result.label),
-              this.renderPendingBadge('profile', result.item.id),
-            ))}
-            ${contentRules.map(result => row(
-              'Content rule', result.name, result.detail,
-              origin => this.openContentRule(result.item.id, origin), this.renderPendingBadge('content-rule', result.item.id),
-            ))}
-            ${authorities.map(result => row(
-              'Certificate authority', result.name, result.detail,
-              origin => this.openAuthority(result.item.id, origin), this.renderPendingBadge('authority', result.item.id),
-            ))}
-            ${signatures.map(result => row(
-              'Signature', result.name, result.detail,
-              origin => this.openSignature(result.item.id, origin), this.renderPendingBadge('signature', result.item.id),
-            ))}
-            ${pendingCreates.map(result => row(result.kind, result.name, result.detail,
-              origin => this.openDraftStructuralOperation(result.operation.localId, origin)))}
-            ${systemGroups.map(result => row(
-              'System setting', result.name, result.detail,
-              origin => this.openSystemDrawer('settings', origin, result.group, result.path),
-              result.pending ? html`<span class="pending-badge">Pending</span>` : nothing,
-            ))}
-            ${unclassifiedSystemMatch ? row(
-              'System setting', 'Other system settings', 'Typed runtime configuration',
-              origin => this.openSystemDrawer('settings', origin),
-            ) : nothing}
-            ${captureResult ? row(
-              'Captures', 'Capture settings', captureResult.path
-                ? `${captureResult.label} · ${captureResult.path}` : captureResult.label,
-              origin => this.openSystemDrawer('captures', origin, undefined, captureResult.path),
-              captureResult.pending ? html`<span class="pending-badge">Pending</span>` : nothing,
-            ) : nothing}
+            ${visible.map(row => row.template)}
           </div>`}
       </div>`;
   }

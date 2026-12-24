@@ -13182,6 +13182,12 @@ test('searches the complete readable configuration without unsafe markup', async
   await expect(page.locator('.search-view').getByRole('status').filter({hasText: /^2 matches$/})).toBeVisible();
   await expect(results.getByText('Policy', {exact: true})).toBeVisible();
   await expect(results.getByText('Profile', {exact: true})).toBeVisible();
+  const kind = page.getByRole('combobox', {name: 'Filter results by kind'});
+  await kind.selectOption('Profile');
+  await expect(results.getByRole('button')).toHaveCount(1);
+  await expect(results.getByText('Profile', {exact: true})).toBeVisible();
+  await kind.selectOption('Policy');
+  await expect(results.getByText('Policy', {exact: true})).toBeVisible();
 
   await search.fill('pending-http-engine');
   const signatureResult = results.getByRole('button').filter({hasText: 'Signature'});
