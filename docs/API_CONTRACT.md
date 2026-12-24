@@ -448,10 +448,16 @@ Smithproxy; worker names, raw diagnostic payloads, TLS internals, and upstream
 authentication material never cross the browser boundary. At most 512 active
 and retained rows are serialized, with active rows ordered first.
 
-`/metrics/summary` includes at most 60 ordered runtime samples. Each sample
+`/metrics/summary` includes at most 60 ordered runtime samples in `history`. Each sample
 contains only state, timestamp, active-session count, and cumulative upstream
 and downstream byte counters. The frontend derives short-window throughput from
 counter deltas and treats counter resets or unavailable samples as chart gaps.
+
+The optional `day` array contains up to 288 occupied five-minute slots from
+the last 24 hours, oldest first. Rows are `[unix_ms, sessions_active, bytes_up,
+bytes_down, continuous]`. The last flag is true only for consecutive slots
+from one GUI process. Counter resets still invalidate rates. Missing slots are
+gaps. Invalid or absent day data leaves the live series usable.
 
 `/tls/cache/summary` exposes cache occupancy, capacity, and sample freshness. It
 must not expose certificate subjects, SAN values, domain names, or cache keys.
@@ -496,7 +502,7 @@ chunked responses without a declared length. The same shared reader enforces
 cancels the response stream before parsing. Health and collector diagnostic
 details contain 1–256 characters and reject ASCII controls.
 
-`/events/recent` currently exposes at most 60 structured GUI-core control-plane
+`/events/recent` exposes at most 256 structured GUI-core control-plane
 and backend-job state transitions. Messages are generated from a fixed vocabulary and validated
 for length and control characters in the browser client. The capability response
 distinguishes these events from the unavailable Smithproxy event ring. Smithproxy
@@ -527,11 +533,10 @@ audit remains part of the production API design.
 `/events` používá autentizované same-origin SSE. První odpověď nese událost
 `snapshot`; další požadavky posílají `Last-Event-ID` a dostanou pouze novější
 události typu `operational`. Event ID i `source_revision` přiděluje jednotný
-monotónní ring GUI core, takže nejsou závislé na systémovém čase ani na pořadí
-jednotlivých collectorů. Ring slučuje změny control-plane stavu a terminální
+ring GUI. Začátek řady určuje čas startu v mikrosekundách, další ID přiděluje
+monotónní čítač. Obnovené záznamy si zachovávají původní ID. Ring slučuje změny control-plane stavu a terminální
 stavy redigovaných backend úloh; nevkládá job ID, revize ani konfigurační hodnoty
-do zprávy. Pokud ID již není v omezeném šedesátipoložkovém okně nebo core mezitím
-restartoval, server pošle událost `reset` s autoritativním snapshotem. Prázdná
+do zprávy. Pokud ID již není v okně 256 událostí, server pošle událost `reset` s autoritativním snapshotem. Prázdná
 kontinuita vrací SSE keepalive. Klient každý payload znovu validuje stejnými
 limity jako REST snapshot a při nevalidním payloadu stream uzavře.
 

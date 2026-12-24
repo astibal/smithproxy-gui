@@ -37,6 +37,33 @@ documentation:
 - [Testing strategy](docs/TESTING.md)
 - [Change and review process](docs/CHANGE_PROCESS.md)
 
+## Optional reporting history
+
+Install SQLite development headers (SQLite 3.31+, e.g. `libsqlite3-dev`) before
+configuring CMake. Check `backend-sbom.cdx.json` for `sqlite` in the resulting
+build. Without this dependency the GUI builds with live monitoring only.
+A SQLite-enabled binary needs the matching runtime library.
+
+The GUI retains one aggregate per five-minute slot for up to 24 hours and the
+last 256 operational transitions. Select **Last 24 hours** once two archived
+observations are available. Rates use consecutive samples from the same run.
+The cache stores timestamps, counters, run and event IDs and fixed event codes.
+It does not store individual connections, credentials, audit records or free text.
+
+The default location is `/var/lib/smithproxy-gui` for root or
+`.smithproxy-gui` in the service user's home. Use `--history-dir /absolute/path`
+on persistent local storage, or `--history-dir off`. The process creates the
+final directory (0700) and database (0600). Use a separate private directory
+per lab or installation, especially if several instances share the same URL
+and paths. The cache filename depends on the Core URL, CA path, GUI config
+path, base path and port. Changing these starts a separate history.
+
+The reporting worker checks for new events every two seconds and flushes on
+normal shutdown. A crash can lose recent changes. Database errors do not gate
+requests. The worker retries transient failures after 30 seconds. A missing
+cache is created automatically and a corrupt cache is discarded and rebuilt.
+The live view and login stay available under the usual authentication rules.
+
 ## Development
 
 Every push and pull request runs the frontend unit suite and the complete

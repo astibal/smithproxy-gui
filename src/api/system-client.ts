@@ -258,9 +258,11 @@ export interface RuntimeMetricsSnapshot {
   totals: Omit<ListenerMetrics, 'name'>;
   listeners: ReadonlyArray<ListenerMetrics>;
   history: ReadonlyArray<RuntimeMetricsSample>;
+  day?: ReadonlyArray<RuntimeMetricsSample>;
 }
 
 export interface RuntimeMetricsSample {
+  breakBefore?: boolean;
   state: RuntimeMetricsState;
   checkedAtUnixMs: number;
   sessionsActive: number;
@@ -831,6 +833,34 @@ function parseMetricsCounters(value: unknown): Omit<ListenerMetrics, 'name'> {
   };
 }
 
+// A reporting failure must not discard live metrics. Each compact row holds
+// time, active sessions, upload, download and continuity with the prior slot.
+function parseDay(value: unknown): RuntimeMetricsSample[] {
+  if (!Array.isArray(value) || value.length > 288) return [];
+  const samples: RuntimeMetricsSample[] = [];
+  const interval = 300_000;
+  let previous: number | undefined;
+  for (const row of value) {
+    if (!Array.isArray(row) || row.length !== 5) return [];
+    const [time, sessions, up, down, continuous] = row;
+    if (!isPlausibleTimestamp(time) || !isNonNegativeInteger(sessions) ||
+        !isNonNegativeInteger(up) || !isNonNegativeInteger(down) || typeof continuous !== 'boolean') return [];
+    const slot = Math.floor(time / interval);
+    if (previous !== undefined) {
+      const gap = slot - previous;
+      if (gap <= 0 || samples.length + gap > 288) return [];
+      for (let i = previous + 1; i < slot; i++) {
+        samples.push({state: 'unavailable', checkedAtUnixMs: i * interval,
+          sessionsActive: 0, bytesUp: 0, bytesDown: 0});
+      }
+    }
+    samples.push({state: 'ready', checkedAtUnixMs: time, sessionsActive: sessions,
+      bytesUp: up, bytesDown: down, breakBefore: !continuous});
+    previous = slot;
+  }
+  return samples;
+}
+
 function parseRuntimeMetrics(value: unknown): RuntimeMetricsSnapshot {
   if (!isObject(value) || !isRuntimeMetricsState(value.state) || !isDiagnosticText(value.detail) ||
       !isNullableNonNegativeInteger(value.checked_at_unix_ms) ||
@@ -881,6 +911,7 @@ function parseRuntimeMetrics(value: unknown): RuntimeMetricsSnapshot {
     totals: parseMetricsCounters(value.totals),
     listeners,
     history,
+    day: parseDay(value.day),
   };
 }
 
@@ -1193,7 +1224,7 @@ function parseInterfaces(value: unknown): InterfaceSnapshot {
 function parseEvents(value: unknown): EventSnapshot {
   if (!isObject(value) || value.source !== 'gui-core' ||
       typeof value.smithproxy_events_available !== 'boolean' || !Array.isArray(value.events) ||
-      value.events.length > 60) {
+      value.events.length > 256) {
     throw new Error('Invalid operational event response.');
   }
   const ids = new Set<string>();
@@ -2249,7 +2280,7 @@ export class SystemClient {
       handlers.invalid(reason instanceof Error ? reason : new Error('Invalid operational event stream.'));
     };
     const parseData = (event: MessageEvent<string>): unknown => {
-      if (typeof event.data !== 'string' || event.data.length > 32 * 1024) {
+      if (typeof event.data !== 'string' || event.data.length > 128 * 1024) {
         throw new Error('Invalid operational event stream payload.');
       }
       return JSON.parse(event.data) as unknown;

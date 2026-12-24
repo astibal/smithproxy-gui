@@ -479,6 +479,7 @@ export class SmithproxyApp extends LitElement {
   @state() private loginNotice: string | undefined;
   @state() private loginBusy = false;
   @state() private trafficDirection: Direction = 'Aggregate';
+  @state() private showTrafficDay = false;
   @state() private showTrafficSamples = false;
   @state() private runtimeMetrics: RuntimeMetricsSnapshot = initialRuntimeMetrics;
   @state() private sessionActivity: SessionActivitySnapshot = initialSessionActivity;
@@ -851,7 +852,7 @@ export class SmithproxyApp extends LitElement {
         const withoutDuplicate = this.operationalEvents.events.filter(item => item.id !== event.id);
         this.operationalEvents = {
           ...this.operationalEvents,
-          events: [...withoutDuplicate, event].slice(-60),
+          events: [...withoutDuplicate, event].slice(-256),
         };
         this.eventsError = undefined;
         this.eventStreamError = undefined;
@@ -4916,6 +4917,7 @@ export class SmithproxyApp extends LitElement {
     if (!viewingTraffic || !this.metricsAvailable) {
       this.showTrafficSamples = false;
       this.trafficDirection = 'Aggregate';
+      this.showTrafficDay = false;
     }
     if (!this.showTrafficSamples) {
       this.samplePosition = undefined;
@@ -12234,10 +12236,24 @@ export class SmithproxyApp extends LitElement {
   }
 
   private renderRuntimeHistory() {
-    if (!this.metricsAvailable || this.runtimeMetrics.lastSuccessAtUnixMs === null) return nothing;
-    return renderTrafficHistory(this.runtimeMetrics.history, this.showTrafficSamples,
+    if (!this.metricsAvailable) return nothing;
+    const {day = [], history} = this.runtimeMetrics;
+    const hasDay = day.length >= 2;
+    const hasLive = history.filter(point => point.state === 'ready').length >= 2;
+    const daily = hasDay && (this.showTrafficDay || !hasLive);
+    const period = hasDay && hasLive ? html`
+      <select class="history-switch" aria-label="Traffic history period"
+        @change=${(event: Event) => {
+          this.showTrafficDay = (event.currentTarget as HTMLSelectElement).value === 'day';
+          this.samplePosition = undefined;
+          this.renderRoot.querySelector('.sample-scroll')?.scrollTo(0, 0);
+        }}>
+        <option value="live" .selected=${!daily}>Recent</option>
+        <option value="day" .selected=${daily}>Last 24 hours</option>
+      </select>` : nothing;
+    return renderTrafficHistory(daily ? day : history, this.showTrafficSamples,
       () => { this.showTrafficSamples = !this.showTrafficSamples; }, this.formatBytes, this.timeLabel,
-      this.trafficDirection, value => { this.trafficDirection = value; });
+      this.trafficDirection, value => { this.trafficDirection = value; }, daily, period);
   }
 
   private renderTlsCache() {

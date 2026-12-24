@@ -128,6 +128,7 @@ type MockState = {
   collectorLastSuccessAgeMs?: number;
   emptySessions?: boolean;
   sessionMix?: boolean;
+  dailyTraffic?: boolean;
   emptySecurityAssets?: boolean;
   staleActivity?: boolean;
   dnsBytes?: number;
@@ -409,6 +410,12 @@ async function mockSystemApi(
       checked_at_unix_ms: sampledAt,
       last_success_at_unix_ms: collectorLastSuccess(sampledAt),
       totals: {workers: 3, sessions_total: 19, sessions_active: 4, bytes_up: 1536, bytes_down: 2304},
+      day: state.dailyTraffic ? [
+        [sampledAt - 1200000, 7, 100, 100, false],
+        [sampledAt - 900000, 10, 400, 400, true],
+        [sampledAt - 300000, 12, 700, 700, false],
+        [sampledAt, 15, 1000, 1000, false],
+      ] : undefined,
       history: [
         {state: 'ready', checked_at_unix_ms: sampledAt - 10000, sessions_active: 2,
          bytes_up: 1000, bytes_down: 1400},
@@ -7832,6 +7839,27 @@ test('opens real operational views from dashboard runtime metrics', async ({page
   await expect(workload.getByRole('row').filter({hasText: 'tcp'}).getByText('2', {exact: true})).toBeVisible();
   await page.getByRole('button', {name: 'Listeners', exact: true}).click();
   await expect(page.getByRole('table', {name: 'Configured ingress modes'})).toBeVisible();
+});
+
+test('keeps daily traffic separate from live rates across gaps and restarts', async ({page}) => {
+  await page.setViewportSize({width: 360, height: 800});
+  await mockSystemApi(page, {smithproxy: 'ready', dailyTraffic: true}, true);
+  await page.goto('/');
+  const panel = page.getByRole('region', {name: 'Runtime history'});
+  const period = panel.getByLabel('Traffic history period');
+  await period.selectOption('day');
+  await expect(panel.getByText('1 missing sample')).toBeVisible();
+  await expect(panel.locator('.trend-bar.traffic')).toHaveCount(5);
+  await expect(panel.locator('.trend-bar.traffic').last()).toHaveAttribute('title', /No rate/);
+  await panel.getByRole('button', {name: 'Samples'}).click();
+  const rows = panel.locator('tbody tr');
+  await expect(rows.first().getByRole('cell')).toHaveText(['15', '—']);
+  await expect(rows.nth(2)).toContainText('Unavailable');
+  await expect(rows.nth(3).getByRole('cell')).toHaveText(['10', '2']);
+  await expect.poll(() => panel.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await period.selectOption('live');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.first().getByRole('cell').first()).toHaveText('4');
 });
 
 test('keeps all sixty traffic samples readable and distinguishes gaps from zero', async ({page}) => {

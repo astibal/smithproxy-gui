@@ -28,6 +28,20 @@ konfigurace i runtime data nadále procházejí verzovaným API Smithproxy.
 - [Testovací strategie](docs/TESTING.md)
 - [Proces změn a review](docs/CHANGE_PROCESS.md)
 
+## Historie provozu a událostí
+
+S SQLite 3.31+ (před spuštěním CMake nainstaluj `libsqlite3-dev`) uchová GUI
+až 24 hodin provozu po pěti minutách a posledních 256 provozních událostí.
+Po dvou uložených vzorcích se u grafu objeví volba **Last 24 hours**.
+Po restartu se rychlost začne počítat až z dvojice navazujících měření.
+
+Výchozí adresář je `/var/lib/smithproxy-gui` pro roota a `~/.smithproxy-gui`
+pro běžný účet. Pro jednotlivé laby použij oddělené trvalé adresáře
+`--history-dir /absolutní/cesta` s právy 0700. Volba `--history-dir off`
+ukládání vypne. GUI vytvoří chybějící databázi, poškozenou zahodí a při
+zamčení nebo nedostupnosti úložiště zkusí zápis později. Přihlášení ani
+živá správa na databázi nezávisí. Podrobnosti jsou v [README](README.md#optional-reporting-history).
+
 ## Vývoj
 
 Požadován je Node.js 22.12 nebo novější a pnpm 11.25.

@@ -498,6 +498,21 @@ describe('SystemClient', () => {
     await expect(client.status()).rejects.toThrow('Inconsistent Smithproxy status counters');
   });
 
+  it('ignores malformed optional day history without losing live metrics', async () => {
+    const row = [300000, 2, 42, 84, true];
+    const load = (day: unknown) => new SystemClient('/api/v1', '/', async () => jsonResponse({
+      state: 'ready', detail: 'Current', checked_at_unix_ms: 300000, last_success_at_unix_ms: 300000,
+      totals: {workers: 1, sessions_total: 2, sessions_active: 2, bytes_up: 42, bytes_down: 84},
+      listeners: [], history: [], day,
+    })).metricsSummary();
+    for (const invalid of [[row, row], [row, [900000000, 1, 1, 1, false]], [null], [[1, -1, 1, 2, false]]]) {
+      expect(await load(invalid)).toMatchObject({totals: {sessionsActive: 2}, day: []});
+    }
+    expect((await load([row, [900000, 3, 43, 85, false]])).day).toMatchObject([
+      {sessionsActive: 2}, {state: 'unavailable'}, {sessionsActive: 3, breakBefore: true},
+    ]);
+  });
+
   it('loads and validates aggregated runtime metrics', async () => {
     const fetcher = vi.fn(async () => jsonResponse({
       state: 'ready', detail: 'Current', checked_at_unix_ms: 100, last_success_at_unix_ms: 100,

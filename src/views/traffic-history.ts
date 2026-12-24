@@ -1,4 +1,4 @@
-import {html, nothing} from 'lit';
+import {html, nothing, type TemplateResult} from 'lit';
 import type {RuntimeMetricsSample} from '../api/system-client';
 import {displayState} from '../state/system-status';
 
@@ -10,12 +10,13 @@ type Format = (value: number) => string;
 export function renderTrafficHistory(
   history: Samples, showSamples: boolean, toggle: () => void, formatBytes: Format, timeLabel: Format,
   direction: Direction, changeDirection: (value: Direction) => void,
+  daily: boolean, period: TemplateResult | typeof nothing,
 ) {
   const ready = history.filter(sample => sample.state === 'ready');
   if (ready.length < 2) return nothing;
   const rates = history.map((sample, index) => {
     const previous = index > 0 ? history[index - 1] : undefined;
-    if (!previous || sample.state !== 'ready' || previous.state !== 'ready') return null;
+    if (!previous || sample.breakBefore || sample.state !== 'ready' || previous.state !== 'ready') return null;
     const elapsed = (sample.checkedAtUnixMs - previous.checkedAtUnixMs) / 1000;
     const up = sample.bytesUp - previous.bytesUp;
     const down = sample.bytesDown - previous.bytesDown;
@@ -29,7 +30,8 @@ export function renderTrafficHistory(
   return html`
     <section class="monitor-panel" aria-label="Runtime history">
       <div class="runtime-heading history-heading">
-        <h3>Recent traffic</h3>
+        <h3>${daily ? 'Traffic · 5-minute samples' : 'Recent traffic'}</h3>
+        ${period}
         ${missing ? html`<span class="runtime-state warning">
           ${missing} missing ${missing === 1 ? 'sample' : 'samples'}
         </span>` : nothing}
