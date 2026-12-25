@@ -116,7 +116,7 @@ const debugProvenanceFields = new Set([
 ]);
 
 const networkingProvenanceFields = new Set([
-  'table', 'control_socket', 'placement', 'interfaces', 'tenant_index', 'tenant_ranges',
+  'table', 'enabled', 'placement', 'interfaces',
   'tcp_all', 'udp_all', 'ipv6_udp', 'tcp_ports', 'tls_ports', 'udp_ports', 'dtls_ports',
   'drop_udp_ports', 'redirect_tcp_port', 'redirect_tls_port', 'redirect_dns_port',
   'redirect_exempt_uids', 'redirect_exempt_lan', 'manage_routing', 'manage_sysctls',
@@ -145,8 +145,8 @@ function parseConfigSave(value: unknown): ConfigSaveResult {
 function provenancePathAllowed(path: string): boolean {
   if (path.startsWith('settings.')) return settingsProvenanceFields.has(path.slice(9));
   if (path.startsWith('captures.')) return captureProvenanceFields.has(path.slice(9));
-  if (path.startsWith('networking.')) {
-    const field = path.slice('networking.'.length);
+  if (path.startsWith('network.')) {
+    const field = path.slice('network.'.length);
     if (networkingProvenanceFields.has(field)) return true;
     const nested = /^bypass\.\[(0|[1-9][0-9]{0,3})\]\.(source|destination|port)$/u.exec(field);
     return nested !== null && Number(nested[1]) < MAX_OBJECTS;
@@ -307,7 +307,7 @@ function stringArray(value: unknown, label: string): string[] {
 }
 
 function integerArray(value: unknown, label: string, maximum: number): number[] {
-  const result = boundedArray(value, label, MAX_REFERENCES)
+  const result = boundedArray(value, label, 1024)
     .map(item => safeInteger(item, label, maximum));
   if (new Set(result).size !== result.length) throw new Error(`Invalid ${label}.`);
   return result;
@@ -1056,7 +1056,6 @@ export function parseConfigSnapshot(value: unknown): ConfigSnapshot {
   if (value.networking != null) {
     if (!isObject(value.networking)) throw new Error('Invalid networking configuration.');
     const interfaces = stringArray(value.networking.interfaces, 'Networkd interface selector');
-    const tenantRanges = stringArray(value.networking.tenant_ranges, 'Networkd tenant range');
     const tcpPorts = integerArray(value.networking.tcp_ports, 'Networkd TCP port', 65535);
     const tlsPorts = integerArray(value.networking.tls_ports, 'Networkd TLS port', 65535);
     const udpPorts = integerArray(value.networking.udp_ports, 'Networkd UDP port', 65535);
@@ -1068,7 +1067,7 @@ export function parseConfigSnapshot(value: unknown): ConfigSnapshot {
     const isTopologySelector = (item: string) => item === '*' || item === '-' || item === '+';
     const selectors = interfaces.filter(isTopologySelector);
     const validInterfaceNames = interfaces.every(item => isTopologySelector(item) ||
-      /^[A-Za-z0-9_.:-]{1,15}$/u.test(item));
+      /^[A-Za-z0-9_.:-]{1,15}\+?$/u.test(item));
     const table = safeString(value.networking.table, 'Networkd table', 40);
     if (!/^[A-Za-z0-9_]+$/u.test(table) || !validInterfaceNames ||
         (selectors.length !== 0 &&
@@ -1077,7 +1076,7 @@ export function parseConfigSnapshot(value: unknown): ConfigSnapshot {
       throw new Error('Invalid Networkd selectors or port lists.');
     }
     const bypassIds = new Set<string>();
-    const bypass = boundedArray(value.networking.bypass, 'Networkd bypass rules', MAX_REFERENCES)
+    const bypass = boundedArray(value.networking.bypass, 'Networkd bypass rules', 1024)
       .map(item => {
         if (!isObject(item)) throw new Error('Invalid Networkd bypass rule.');
         const id = safeString(item.id, 'Networkd bypass ID', 128);
@@ -1098,13 +1097,9 @@ export function parseConfigSnapshot(value: unknown): ConfigSnapshot {
     }
     networking = {
       table,
-      controlSocket: optionalString(
-        value.networking.control_socket, 'Networkd control socket', 4096,
-      ),
+      enabled: safeBoolean(value.networking.enabled, 'NetworkD activation'),
       placement: allowedString(value.networking.placement, 'Networkd placement', ['before', 'after']) as 'before' | 'after',
       interfaces,
-      tenantIndex: safeInteger(value.networking.tenant_index, 'Networkd tenant index', 65534),
-      tenantRanges,
       tcpAll: safeBoolean(value.networking.tcp_all, 'Networkd TCP catch-all state'),
       udpAll: safeBoolean(value.networking.udp_all, 'Networkd UDP catch-all state'),
       ipv6Udp: safeBoolean(value.networking.ipv6_udp, 'Networkd IPv6 UDP state'),

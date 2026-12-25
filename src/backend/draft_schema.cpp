@@ -160,9 +160,10 @@ bool opaque_string_list(const DraftScalar& value, const std::size_t maximum_leng
     return true;
 }
 
-bool integer_list(const DraftScalar& value, const std::int64_t minimum, const std::int64_t maximum) {
+bool integer_list(const DraftScalar& value, const std::int64_t minimum, const std::int64_t maximum,
+                  std::size_t limit = 256U) {
     const auto* items = integers(value);
-    if (items == nullptr || items->size() > 256U) return false;
+    if (items == nullptr || items->size() > limit) return false;
     for (std::size_t index = 0; index < items->size(); ++index) {
         if ((*items)[index] < minimum || (*items)[index] > maximum ||
             std::find(items->begin(), items->begin() + static_cast<std::ptrdiff_t>(index),
@@ -494,44 +495,34 @@ Result validate_networking(const std::string_view field, const DraftScalar& valu
         return Result::UnknownPath;
     }
     constexpr std::array booleans{
-        std::string_view{"tcp_all"}, std::string_view{"udp_all"},
+        std::string_view{"enabled"}, std::string_view{"tcp_all"}, std::string_view{"udp_all"},
         std::string_view{"ipv6_udp"}, std::string_view{"redirect_exempt_lan"},
         std::string_view{"manage_routing"}, std::string_view{"manage_sysctls"},
         std::string_view{"forwarding"}, std::string_view{"nonlocal_bind"},
         std::string_view{"tcp_low_latency"},
     };
     if (one_of(field, booleans)) return valid(boolean(value));
-    if (field == "table") {
-        const auto* item = text(value);
-        return valid(item != nullptr && !item->empty() && item->size() <= 40U &&
-            std::all_of(item->begin(), item->end(), [](const unsigned char character) {
-                return std::isalnum(character) || character == '_';
-            }));
-    }
-    if (field == "control_socket") {
-        const auto* item = text(value);
-        const bool absent_override = item != nullptr && item->empty();
-        const bool absolute_override = item != nullptr && !item->empty() && item->front() == '/' &&
-            printable(*item, 4096U);
-        return valid(absent_override || absolute_override);
-    }
-    if (field == "tenant_index") return valid(bounded_integer(value, 0, 65534));
-    if (field == "tenant_ranges") return valid(string_list(value, 128U));
     if (field == "placement") return valid(enumerated(value, {"before", "after"}));
     if (field == "interfaces") {
-        if (!string_list(value, 15U)) return Result::InvalidValue;
+        if (!string_list(value, 16U)) return Result::InvalidValue;
         const auto& items = *strings(value);
         const auto selectors = std::count_if(items.begin(), items.end(), [](const auto& item) {
             return item == "*" || item == "-" || item == "+";
         });
-        return valid(selectors == 0 || (selectors == 1 && items.size() == 1U));
+        if (selectors) return valid(items.size() == 1U);
+        return valid(std::all_of(items.begin(), items.end(), [](std::string_view name) {
+            if (name.ends_with('+')) name.remove_suffix(1);
+            return !name.empty() && name.size() <= 15 &&
+                name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.:-") ==
+                    std::string_view::npos;
+        }));
     }
     if (field == "tcp_ports" || field == "tls_ports" || field == "udp_ports" ||
         field == "dtls_ports" || field == "drop_udp_ports") {
-        return valid(integer_list(value, 1, 65535));
+        return valid(integer_list(value, 1, 65535, 1024U));
     }
     if (field == "redirect_exempt_uids") {
-        return valid(integer_list(value, 0, 2147483647));
+        return valid(integer_list(value, 0, 2147483647, 1024U));
     }
     struct IntegerRule { std::string_view path; std::int64_t minimum; std::int64_t maximum; };
     constexpr std::array integer_rules{
@@ -613,8 +604,8 @@ Result validate_debug(const std::string_view field, const DraftScalar& value) {
 } // namespace
 
 DraftSchemaResult validate_draft_schema(const DraftChange& change) {
-    if (change.path.starts_with("networking.")) {
-        return validate_networking(std::string_view(change.path).substr(11U), change.value);
+    if (change.path.starts_with("network.")) {
+        return validate_networking(std::string_view(change.path).substr(8U), change.value);
     }
     if (change.path.starts_with("settings.")) {
         return validate_settings(std::string_view(change.path).substr(9U), change.value);

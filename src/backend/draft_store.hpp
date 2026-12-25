@@ -122,7 +122,7 @@ public:
 
 private:
     static bool valid_path(const std::string& path);
-    static bool valid_value(const DraftScalar& value);
+    static bool valid_value(const DraftChange& change);
 
     mutable std::mutex mutex_;
     DraftSnapshot draft_;

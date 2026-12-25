@@ -42,7 +42,7 @@ constexpr std::array collection_schemas{
     CollectionSchema{"detection_signatures", "detection_signatures.[0]", "name"},
     CollectionSchema{"detection_signatures.flow", "detection_signatures.[0].flow.[0]", "signature"},
     CollectionSchema{"settings.interfaces", "settings.interfaces.[0]", "role"},
-    CollectionSchema{"networking.bypass", "networking.bypass.[0]", "source"},
+    CollectionSchema{"network.bypass", "network.bypass.[0]", "source"},
 };
 
 const CollectionSchema* collection_schema(const std::string_view id) {
@@ -137,7 +137,7 @@ bool has_required_create_fields(
     const CollectionSchema& schema,
     const std::map<std::string, DraftScalar, std::less<>>& fields) {
     if (!fields.contains(schema.required_field)) return false;
-    if (schema.id != "networking.bypass") return true;
+    if (schema.id != "network.bypass") return true;
     return fields.contains("destination") && fields.contains("port");
 }
 

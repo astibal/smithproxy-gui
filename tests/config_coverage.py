@@ -6,7 +6,7 @@ import sys
 
 
 EXPECTED_SECTIONS = {
-    "settings", "networking", "gui", "administrators",
+    "settings", "network", "gui", "administrators",
     "debug",
     "address_objects",
     "port_objects",
@@ -29,7 +29,7 @@ READ_STATUSES = {"full", "partial", "metadata", "unsupported"}
 EDIT_STATUSES = {"typed", "partial", "none"}
 ORIGINS = {"reference_config", "api_extension", "networkd_config", "gui_config"}
 API_EXTENSION_SECTIONS = {"captures", "script_profiles", "auth_profiles", "administrators"}
-NETWORKD_CONFIG_SECTIONS = {"networking"}
+NETWORKD_CONFIG_SECTIONS = {"network"}
 GUI_CONFIG_SECTIONS = {"gui"}
 SENSITIVITIES = {
     "configuration", "operational", "secret-bearing", "path-bearing",
@@ -37,7 +37,7 @@ SENSITIVITIES = {
 }
 
 NETWORKING_FIELDS = {
-        "table", "control_socket", "placement", "interfaces", "tenant_index", "tenant_ranges",
+        "enabled", "table", "placement", "interfaces",
         "tcp_all", "udp_all", "ipv6_udp", "tcp_ports", "tls_ports", "udp_ports",
         "dtls_ports", "drop_udp_ports", "redirect_tcp_port", "redirect_tls_port",
         "redirect_dns_port", "redirect_exempt_uids", "redirect_exempt_lan", "bypass",
@@ -138,7 +138,7 @@ FULL_TYPED_FIELDS = {
         "gateway.credential_rotation_seconds", "gateway.credential_overlap_seconds",
     },
     "administrators": {"name", "enabled", "password_write_only"},
-    "networking": NETWORKING_FIELDS,
+    "network": NETWORKING_FIELDS,
 }
 
 FULL_READ_FIELDS = {}
@@ -221,7 +221,7 @@ def main() -> None:
                 missing = sorted(expected_fields - actual_fields)
                 extra = sorted(actual_fields - expected_fields)
                 fail(f"{name}: audited field inventory drifted; missing={missing}, extra={extra}")
-        if name == "networking":
+        if name == "network":
             constraints = section.get("constraints")
             expected_constraints = {"bypass.port": {"minimum": 1, "maximum": 65535}}
             if constraints != expected_constraints:

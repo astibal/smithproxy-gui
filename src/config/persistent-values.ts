@@ -263,10 +263,10 @@ export function persistentConfigurationValues(snapshot: ConfigSnapshot): Readonl
   const networking = snapshot.networking;
   if (networking) {
     const fields: ReadonlyArray<readonly [string, ConfigValue]> = [
-      ['table', networking.table], ['control_socket', networking.controlSocket],
+      ['table', networking.table], ['enabled', networking.enabled],
       ['placement', networking.placement],
-      ['interfaces', networking.interfaces], ['tenant_index', networking.tenantIndex],
-      ['tenant_ranges', networking.tenantRanges], ['tcp_all', networking.tcpAll],
+      ['interfaces', networking.interfaces],
+      ['tcp_all', networking.tcpAll],
       ['udp_all', networking.udpAll], ['ipv6_udp', networking.ipv6Udp],
       ['tcp_ports', networking.tcpPorts], ['tls_ports', networking.tlsPorts],
       ['udp_ports', networking.udpPorts], ['dtls_ports', networking.dtlsPorts],
@@ -283,9 +283,9 @@ export function persistentConfigurationValues(snapshot: ConfigSnapshot): Readonl
       ['mark', networking.mark], ['mask', networking.mask],
       ['blackhole_max_ttl_ms', networking.blackholeMaxTtlMs],
     ];
-    fields.forEach(([path, value]) => set(`networking.${path}`, value));
+    fields.forEach(([path, value]) => set(`network.${path}`, value));
     networking.bypass.forEach((rule, index) => {
-      const base = `networking.bypass.[${index}]`;
+      const base = `network.bypass.[${index}]`;
       set(`${base}.source`, rule.source);
       set(`${base}.destination`, rule.destination);
       set(`${base}.port`, rule.port);

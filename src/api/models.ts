@@ -346,11 +346,9 @@ export interface NetworkingBypassRule {
 
 export interface NetworkingSettings {
   table: string;
-  controlSocket: string;
+  enabled: boolean;
   placement: 'before' | 'after';
   interfaces: ReadonlyArray<string>;
-  tenantIndex: number;
-  tenantRanges: ReadonlyArray<string>;
   tcpAll: boolean;
   udpAll: boolean;
   ipv6Udp: boolean;

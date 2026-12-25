@@ -1151,9 +1151,8 @@ async function mockSystemApi(
         },
       },
       networking: {
-        table: 'smithproxy_networkd', control_socket: '/run/networkd/control.sock',
+        table: 'smithproxy_networkd', enabled: false,
         placement: 'before', interfaces: ['-'],
-        tenant_index: 3, tenant_ranges: ['10.0.0.0/8'],
         tcp_all: true, udp_all: false, ipv6_udp: true,
         tcp_ports: state.emptyNetworkingPortLists ? [] : [80],
         tls_ports: state.emptyNetworkingPortLists ? [] : [443],
@@ -2528,12 +2527,12 @@ test('returns from draft review to Networkd fields after a preceding bypass dele
   await mockSystemApi(page, {
     smithproxy: 'ready', secondBypassRule: true,
     initialDraftChanges: [
-      {path: 'networking.bypass.[1].port', value: 8080},
-      {path: 'networking.routing_table', value: 101},
-      {path: 'networking.tls_ports', value: [8443]},
+      {path: 'network.bypass.[1].port', value: 8080},
+      {path: 'network.routing_table', value: 101},
+      {path: 'network.tls_ports', value: [8443]},
     ],
     initialStructuralOperations: [
-      {op: 'delete', local_id: 'remove-first', collection: 'networking.bypass', entity_id: 'network-bypass-0'},
+      {op: 'delete', local_id: 'remove-first', collection: 'network.bypass', entity_id: 'network-bypass-0'},
     ],
   }, true);
   await page.goto('/');
@@ -2544,7 +2543,7 @@ test('returns from draft review to Networkd fields after a preceding bypass dele
     ['routing_table', 'Routing table', '101'],
     ['tls_ports', 'TLS ports value 1', '8443'],
   ] as const) {
-    const edit = page.getByRole('button', {name: `Edit networking.${path}`, exact: true});
+    const edit = page.getByRole('button', {name: `Edit network.${path}`, exact: true});
     await edit.click();
     const control = editor.getByLabel(label, {exact: true});
     await expect(control).toHaveValue(value);
@@ -2561,7 +2560,7 @@ test('returns from draft review to Networkd fields after a preceding bypass dele
     }));
     await expect(control).not.toBeInViewport();
     await page.setViewportSize({width: 1280, height: 800});
-    await expect(editor.getByLabel('Table name', {exact: true})).toBeInViewport();
+    await expect(editor.getByLabel('Enable NetworkD', {exact: true})).toBeInViewport();
     await page.setViewportSize({width: 390, height: 680});
     await page.keyboard.press('Escape');
     await expect(edit).toBeFocused();
@@ -12073,7 +12072,8 @@ for (const [condition, options, expected] of [
   ['delayed sample', {collectorLastSuccessAgeMs: 200_000}, 'Interface data delayed'],
   ['invalid snapshot', {interfaceSnapshotValid: false}, 'Invalid interface snapshot'],
   ['sync error', {interfaceSynchronizationErrors: 1}, 'Interface synchronization errors'],
-  ['unmatched name', {initialDraftChanges: [{path: 'networking.interfaces', value: ['missing0']}]}, 'No current interface matches'],
+  ['interface prefix', {initialDraftChanges: [{path: 'network.interfaces', value: ['wan+']}]}, 'wan0'],
+  ['unmatched name', {initialDraftChanges: [{path: 'network.interfaces', value: ['missing0']}]}, 'No current interface matches'],
 ] satisfies Array<[string, Partial<MockState>, string]>) {
   test(`distinguishes Networkd topology results for ${condition}`, async ({page}) => {
     await mockSystemApi(page, {smithproxy: 'ready', ...options}, true);
@@ -12103,33 +12103,17 @@ test('edits the complete Networkd configuration through one controlled draft', a
   await expect(summary).toContainText('smithproxy_networkd');
   await expect(summary.getByRole('row', {name: /Plain TCP ports/u})).toContainText('All');
   await expect(summary.getByRole('row', {name: /^TLS ports/u})).toContainText('443');
-  await expect(summary.getByRole('row', {name: /Tenant ranges/u})).toContainText('10.0.0.0/8');
+  await expect(summary.getByRole('row', {name: /NetworkD configuration/u})).toContainText('Disabled');
   await expect(summary.getByRole('table', {name: 'Effective interception bypass rules'}))
     .toContainText('10.0.0.0/8');
   await expect(summary.getByRole('row', {name: /Current interface match/u})).toContainText('lan0');
   await expect(summary.getByRole('row', {name: /Current interface match/u})).not.toContainText('wan0');
   await summary.getByRole('button', {name: 'Edit interception'}).click();
   const editor = page.getByRole('dialog', {name: 'Edit Network interception'});
-  await expect(editor.locator('.scope-note').filter({hasText: 'controlled Networkd restart'})).toBeVisible();
-  await editor.getByLabel('Table name').fill('edge-networkd');
-  await editor.getByRole('button', {name: 'Save to draft'}).click();
-  await expect(editor.getByText(/letters, numbers, or underscores/u)).toBeVisible();
-  await expect.poll(() => state.draftMutationBatches).toHaveLength(0);
-  await editor.getByLabel('Table name').fill('edge_networkd');
-  await editor.getByLabel('Control socket override').fill('relative.sock');
-  await editor.getByRole('button', {name: 'Save to draft'}).click();
-  await expect(editor.getByText(/must be empty or an absolute path/u)).toBeVisible();
-  await expect.poll(() => state.draftMutationBatches).toHaveLength(0);
-  await editor.getByLabel('Control socket override').fill('/run/smithproxy-networkd/edge.sock');
-  await editor.getByLabel('Tenant index').fill('7');
-  const tenantRanges = editor.getByRole('group', {name: 'Tenant ranges'});
-  await tenantRanges.getByRole('textbox').first().fill('not-a-network');
-  await editor.getByRole('button', {name: 'Save to draft'}).click();
-  await expect(editor.getByText(/must be an IPv4 or IPv6 network in CIDR notation/u)).toBeVisible();
-  await expect.poll(() => state.draftMutationBatches).toHaveLength(0);
-  await tenantRanges.getByRole('textbox').first().fill('10.7.0.0/16');
-  await tenantRanges.getByRole('button', {name: 'Add tenant range'}).click();
-  await tenantRanges.getByRole('textbox').nth(1).fill('2001:db8:7::/48');
+  await expect(editor.getByLabel('Table name')).toHaveCount(0);
+  await expect(editor.getByText('Tenant index')).toHaveCount(0);
+  await expect(editor.getByText('Control socket override')).toHaveCount(0);
+  await editor.getByLabel('Enable NetworkD').selectOption('true');
   await editor.getByRole('button', {name: 'Default routes (+)', exact: true}).click();
   const interfaces = editor.getByRole('group', {name: 'Interface selectors'});
   await expect(interfaces.getByRole('textbox')).toHaveValue('+');
@@ -12166,15 +12150,12 @@ test('edits the complete Networkd configuration through one controlled draft', a
 
   await expect.poll(() => state.draftMutationBatches).toHaveLength(1);
   expect(state.draftMutationBatches![0]).toEqual(expect.arrayContaining([
-    {path: 'networking.table', value: 'edge_networkd'},
-    {path: 'networking.control_socket', value: '/run/smithproxy-networkd/edge.sock'},
-    {path: 'networking.tenant_index', value: 7},
-    {path: 'networking.tenant_ranges', value: ['10.7.0.0/16', '2001:db8:7::/48']},
-    {path: 'networking.placement', value: 'after'},
-    {path: 'networking.interfaces', value: ['lan0', 'wan0']},
-    {path: 'networking.tcp_ports', value: [80, 8080]},
-    {path: 'networking.routing_table', value: 1000},
-    {path: 'networking.bypass.[0].port', value: 8443},
+    {path: 'network.enabled', value: true},
+    {path: 'network.placement', value: 'after'},
+    {path: 'network.interfaces', value: ['lan0', 'wan0']},
+    {path: 'network.tcp_ports', value: [80, 8080]},
+    {path: 'network.routing_table', value: 1000},
+    {path: 'network.bypass.[0].port', value: 8443},
   ]));
   await expect(summary.getByRole('row', {name: /Firewall table/u})).toContainText(
     'after existing rules',
@@ -12183,14 +12164,11 @@ test('edits the complete Networkd configuration through one controlled draft', a
   await expect(summary.getByRole('row', {name: /Plain TCP ports/u})).toContainText('All');
   await expect(summary.getByRole('table', {name: 'Draft interception bypass rules'})).toContainText('8443');
   await expect(summary.getByRole('status')).toHaveText('Draft preview');
-  await expect(summary).toContainText('edge_networkd');
-  await expect(summary).toContainText('/run/smithproxy-networkd/edge.sock');
-  await expect(summary.getByRole('row', {name: /Tenant index/})).toContainText('7');
+  await expect(summary.getByRole('row', {name: /NetworkD configuration/})).toContainText('Enabled');
   await summary.getByRole('button', {name: 'Show current'}).click();
   await expect(summary.getByRole('status')).toHaveText('Current configuration');
   await expect(summary).toContainText('smithproxy_networkd');
-  await expect(summary).toContainText('/run/networkd/control.sock');
-  await expect(summary.getByRole('row', {name: /Tenant index/})).toContainText('3');
+  await expect(summary.getByRole('row', {name: /NetworkD configuration/})).toContainText('Disabled');
   await expect(summary.getByRole('row', {name: /Current interface match/})).not.toContainText('wan0');
   await expect(summary.getByRole('table', {name: 'Effective interception bypass rules'})).toContainText('443');
   await summary.getByRole('button', {name: 'Show draft'}).click();
@@ -12202,7 +12180,7 @@ test('shows pending numeric Networkd lists when the persistent lists are empty',
   await mockSystemApi(page, {
     smithproxy: 'ready',
     emptyNetworkingPortLists: true,
-    initialDraftChanges: [{path: 'networking.dtls_ports', value: [4444]}],
+    initialDraftChanges: [{path: 'network.dtls_ports', value: [4444]}],
   }, true, false);
   await page.goto('/');
   await page.getByRole('button', {name: 'Network', exact: true}).click();
@@ -12222,7 +12200,7 @@ test('shows pending numeric Networkd lists when the persistent lists are empty',
 test('protects unfinished Networkd rules and resets only staged fields', async ({page}) => {
   const state: MockState = {
     smithproxy: 'ready', commitReady: true, draftMutationBatches: [],
-    structuralCollections: ['networking.bypass'], structuralMutationRequests: [],
+    structuralCollections: ['network.bypass'], structuralMutationRequests: [],
   };
   await mockSystemApi(page, state, true);
   await page.goto('/');
@@ -12255,19 +12233,19 @@ test('protects unfinished Networkd rules and resets only staged fields', async (
   await expect(add).toBeFocused();
   expect(state.structuralMutationRequests).toHaveLength(1);
   expect(state.structuralMutationRequests![0]!.operation).toMatchObject({
-    op: 'create', collection: 'networking.bypass',
+    op: 'create', collection: 'network.bypass',
     fields: {source: '10.1.0.0/16', destination: '192.0.2.20', port: 443},
   });
   await expect(editor.getByText('Unsaved changes', {exact: true})).toBeVisible();
   await save.click();
   await expect(editor).toHaveCount(0);
-  expect(state.draftMutationBatches).toEqual([[{path: 'networking.routing_priority', value: 9000}]]);
+  expect(state.draftMutationBatches).toEqual([[{path: 'network.routing_priority', value: 9000}]]);
 });
 
 test('preserves Networkd rule edits across reordering and removal of another rule', async ({page}) => {
   const state: MockState = {
     smithproxy: 'ready', commitReady: true, draftMutationBatches: [], secondBypassRule: true,
-    structuralCollections: ['networking.bypass'], structuralMutationRequests: [],
+    structuralCollections: ['network.bypass'], structuralMutationRequests: [],
   };
   await mockSystemApi(page, state, true);
   await page.goto('/');
@@ -12286,14 +12264,14 @@ test('preserves Networkd rule edits across reordering and removal of another rul
   await expect(ports.first()).toHaveValue('8080');
   await editor.getByRole('button', {name: 'Save to draft'}).click();
   await expect.poll(() => state.draftMutationBatches).toEqual([[
-    {path: 'networking.bypass.[1].port', value: 8080},
+    {path: 'network.bypass.[1].port', value: 8080},
   ]]);
 });
 
 test('keeps scalar Networkd edits independent from a pending bypass deletion', async ({page}) => {
   const state: MockState = {
     smithproxy: 'ready', commitReady: true, draftMutationBatches: [],
-    structuralCollections: ['networking.bypass'], structuralMutationRequests: [],
+    structuralCollections: ['network.bypass'], structuralMutationRequests: [],
     configRevision: `sha256:${'1'.repeat(64)}`,
   };
   await mockSystemApi(page, state, true);
@@ -12309,7 +12287,7 @@ test('keeps scalar Networkd edits independent from a pending bypass deletion', a
 
   await expect.poll(() => state.structuralMutationRequests?.length).toBe(1);
   expect(state.structuralMutationRequests![0]!.operation).toMatchObject({
-    op: 'delete', collection: 'networking.bypass', entity_id: 'network-bypass-0',
+    op: 'delete', collection: 'network.bypass', entity_id: 'network-bypass-0',
   });
   await expect(editor.locator('#networking-bypass-0-source')).toHaveCount(0);
   await expect(editor.getByText('No interception bypass rules are configured.')).toBeVisible();
@@ -12318,10 +12296,10 @@ test('keeps scalar Networkd edits independent from a pending bypass deletion', a
   await editor.getByRole('button', {name: 'Save to draft'}).click();
   await expect.poll(() => state.draftMutationBatches?.length).toBe(1);
   expect(state.draftMutationBatches![0]).toContainEqual({
-    path: 'networking.routing_priority', value: 9000,
+    path: 'network.routing_priority', value: 9000,
   });
   expect(state.draftMutationBatches![0]!.some(change =>
-    change.path.startsWith('networking.bypass.'))).toBe(false);
+    change.path.startsWith('network.bypass.'))).toBe(false);
   await expect(summary.getByText('No bypass rules are configured.')).toHaveCount(1);
   await summary.getByRole('button', {name: 'Show current'}).click();
   await expect(summary.getByRole('table', {name: 'Effective interception bypass rules'})).toContainText('192.0.2.10');

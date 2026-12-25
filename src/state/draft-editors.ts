@@ -33,7 +33,7 @@ export const draftEditors = {
   'starttls_signatures.flow': flow,
   'detection_signatures.flow': flow,
   'settings.interfaces': null,
-  'networking.bypass': null,
+  'network.bypass': null,
 } as const satisfies Record<DraftStructuralCollection, Editor | null>;
 
 // A new signature owns its initial flow step in the same drawer.

@@ -213,16 +213,14 @@ struct ConfigNetworkingBypass {
     std::uint64_t port{};
 };
 
-// Native Networkd policy stored in the top-level networking configuration
+// Native Networkd policy stored in the mounted network configuration
 // group. Listener ports remain explicit here because Networkd may override the
 // derived Smithproxy listener targets for a migrated deployment.
 struct ConfigNetworkingSettings {
     std::string table;
-    std::string control_socket;
+    bool enabled{};
     std::string placement;
     std::vector<std::string> interfaces;
-    std::uint64_t tenant_index{};
-    std::vector<std::string> tenant_ranges;
     bool tcp_all{};
     bool udp_all{};
     bool ipv6_udp{};

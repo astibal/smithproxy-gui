@@ -50,13 +50,13 @@
       "notes": "Global debug flags and the current per-module boolean, integer, and bounded string logging overrides are typed and editable. Module names are constrained to draft-path-safe identifiers."
     },
     {
-      "name": "networking",
+      "name": "network",
       "origin": "networkd_config",
       "read": "full",
       "edit": "typed",
       "sensitivity": "security-critical",
       "tracked_fields": [
-        "table", "control_socket", "placement", "interfaces", "tenant_index", "tenant_ranges",
+        "enabled", "table", "placement", "interfaces",
         "tcp_all", "udp_all", "ipv6_udp", "tcp_ports", "tls_ports", "udp_ports",
         "dtls_ports", "drop_udp_ports", "redirect_tcp_port", "redirect_tls_port",
         "redirect_dns_port", "redirect_exempt_uids", "redirect_exempt_lan", "bypass",
@@ -67,7 +67,7 @@
       "constraints": {
         "bypass.port": {"minimum": 1, "maximum": 65535}
       },
-      "notes": "The complete smithproxy-networkd networking.cfg contract is visible and editable through typed drafts aligned to Networkd validation. Interface selectors, tenant ranges, interception ports, and exempt user IDs use explicit value rows instead of comma-authored lists. Every bypass rule requires a concrete destination port from 1 through 65535. Table, control-socket, tenant-index, and tenant-range identity changes use the same optimistic transaction as the remaining fields and are presented as controlled-restart changes rather than hidden deployment-only state."
+      "notes": "Core mounts network.cfg as network. The table name is read-only. Enabled, interface selectors, host settings and bypass rules use typed drafts. A saved revision does not prove that the worker applied it."
     },
     {
       "name": "gui",

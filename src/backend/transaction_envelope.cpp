@@ -879,22 +879,15 @@ TransactionEnvelope build_transaction_v2_operations(
         });
     }
 
-    std::uint64_t effective_networking_tenant = snapshot.networking
-        ? snapshot.networking->tenant_index : 0U;
-    for (const auto& change : draft.changes) {
-        if(change.path != "networking.tenant_index") continue;
-        const auto* tenant = std::get_if<std::int64_t>(&change.value);
-        if(tenant != nullptr && *tenant >= 0) {
-            effective_networking_tenant = static_cast<std::uint64_t>(*tenant);
-        }
-    }
-
     // Scalar paths are bound to the base snapshot. Apply them after named
     // prerequisites exist, but before ordered collections can shift indices.
     std::set<std::string, std::less<>> paths;
     for (const auto& change : draft.changes) {
         if (!paths.emplace(change.path).second ||
             validate_draft_schema(change) != DraftSchemaResult::Valid) {
+            return {std::nullopt, "transaction.invalid_draft"};
+        }
+        if (change.path.starts_with("network.") && !snapshot.networking) {
             return {std::nullopt, "transaction.invalid_draft"};
         }
         auto path = transaction_config_path(change.path, snapshot);
@@ -917,27 +910,6 @@ TransactionEnvelope build_transaction_v2_operations(
                     operations, *path, existing_names, change.value)) {
                 return {std::nullopt, "transaction.invalid_draft"};
             }
-            continue;
-        }
-        const auto* text = std::get_if<std::string>(&change.value);
-        const bool removes_control_socket = change.path == "networking.control_socket" &&
-            text != nullptr && text->empty();
-        if(removes_control_socket) {
-            operations.push_back({
-                {"op", "remove"}, {"path", "networking"},
-                {"entries", nlohmann::json::array({"control_socket"})},
-            });
-            continue;
-        }
-        const auto* strings = std::get_if<std::vector<std::string>>(&change.value);
-        const bool restores_default_tenant_ranges =
-            change.path == "networking.tenant_ranges" &&
-            strings != nullptr && strings->empty() && effective_networking_tenant == 0U;
-        if(restores_default_tenant_ranges) {
-            operations.push_back({
-                {"op", "remove"}, {"path", "networking"},
-                {"entries", nlohmann::json::array({"tenant_ranges"})},
-            });
             continue;
         }
         auto value = explicit_scalar_json(change.value);
@@ -989,9 +961,10 @@ TransactionEnvelope build_transaction_v2_operations(
             }
             continue;
         }
-        if (collection == "networking.bypass") {
+        if (collection == "network.bypass") {
+            if (!snapshot.networking) return {std::nullopt, "transaction.invalid_draft"};
             if (!append_ordered_record_operation(
-                    operations, network_bypass_rows, operation, "networking.bypass")) {
+                    operations, network_bypass_rows, operation, "network.bypass")) {
                 return {std::nullopt, "transaction.invalid_draft"};
             }
             continue;

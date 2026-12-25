@@ -1387,7 +1387,7 @@ private:
         std::vector<std::string> remove_paths;
         if (document.size() == 3U && document.contains("path") && document["path"].is_string() &&
             document.contains("value")) {
-            auto value = parse_draft_scalar(document["value"]);
+            auto value = parse_draft_scalar(document["value"], document["path"].get_ref<const std::string&>());
             if (!value) {
                 return {400, "application/json; charset=utf-8",
                         "{\"error\":\"invalid draft value\"}"};
@@ -1404,7 +1404,7 @@ private:
                     !item["path"].is_string() || !item.contains("value")) {
                     return {400, "application/json; charset=utf-8", "{\"error\":\"invalid draft change\"}"};
                 }
-                auto value = parse_draft_scalar(item["value"]);
+                auto value = parse_draft_scalar(item["value"], item["path"].get_ref<const std::string&>());
                 if (!value) {
                     return {400, "application/json; charset=utf-8",
                             "{\"error\":\"invalid draft value\"}"};
@@ -2879,11 +2879,9 @@ private:
             }
             bypass += ']';
             networking = "{\"table\":" + json_string(value.table) +
-                ",\"control_socket\":" + json_string(value.control_socket) +
+                ",\"enabled\":" + (value.enabled ? "true" : "false") +
                 ",\"placement\":" + json_string(value.placement) +
                 ",\"interfaces\":" + string_array_json(value.interfaces) +
-                ",\"tenant_index\":" + std::to_string(value.tenant_index) +
-                ",\"tenant_ranges\":" + string_array_json(value.tenant_ranges) +
                 ",\"tcp_all\":" + (value.tcp_all ? "true" : "false") +
                 ",\"udp_all\":" + (value.udp_all ? "true" : "false") +
                 ",\"ipv6_udp\":" + (value.ipv6_udp ? "true" : "false") +

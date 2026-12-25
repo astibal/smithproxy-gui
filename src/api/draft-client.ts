@@ -34,7 +34,7 @@ export type DraftStructuralCollection =
   | 'ssh_profiles' | 'script_profiles' | 'auth_profiles' | 'detection_profiles'
   | 'alg_dns_profiles' | 'tls_ca' | 'starttls_signatures' | 'starttls_signatures.flow'
   | 'detection_signatures' | 'detection_signatures.flow' | 'settings.interfaces'
-  | 'networking.bypass';
+  | 'network.bypass';
 
 export interface DraftCreateOperation extends DraftStructuralOperationBase {
   op: 'create';
@@ -69,7 +69,7 @@ export interface DraftSnapshot {
 }
 
 export type DraftSectionName =
-  | 'settings' | 'networking' | 'debug' | 'address_objects' | 'port_objects' | 'proto_objects'
+  | 'settings' | 'network' | 'debug' | 'address_objects' | 'port_objects' | 'proto_objects'
   | 'detection_profiles' | 'captures' | 'content_profiles' | 'tls_ca' | 'tls_profiles'
   | 'ssh_profiles' | 'alg_dns_profiles' | 'routing' | 'policy' | 'starttls_signatures'
   | 'detection_signatures' | 'script_profiles' | 'auth_profiles';
@@ -176,7 +176,7 @@ async function draftApiError(response: Response): Promise<Error> {
   }
 }
 
-function scalar(value: unknown): DraftScalar {
+function scalar(value: unknown, path = ''): DraftScalar {
   if (typeof value === 'boolean') return value;
   if (typeof value === 'number' && Number.isFinite(value)) return value;
   if (typeof value === 'string' && value.length <= 65536 && !value.includes('\0')) return value;
@@ -184,7 +184,7 @@ function scalar(value: unknown): DraftScalar {
     typeof item === 'string' && item.length > 0 && item.length <= 65536 && !item.includes('\0'))) {
     return value;
   }
-  if (Array.isArray(value) && value.length <= 256 && value.every(item =>
+  if (Array.isArray(value) && value.length <= (path.startsWith('network.') ? 1024 : 256) && value.every(item =>
     typeof item === 'number' && Number.isSafeInteger(item))) {
     return value;
   }
@@ -216,7 +216,7 @@ const structuralCollections = new Set<DraftStructuralCollection>([
   'ssh_profiles', 'script_profiles', 'auth_profiles', 'detection_profiles',
   'alg_dns_profiles', 'tls_ca', 'starttls_signatures', 'starttls_signatures.flow',
   'detection_signatures', 'detection_signatures.flow', 'settings.interfaces',
-  'networking.bypass',
+  'network.bypass',
 ]);
 
 function localIdentifier(value: unknown): string {
@@ -354,7 +354,7 @@ function parseDraft(value: unknown): DraftSnapshot {
       throw new Error('Invalid draft change.');
     }
     paths.add(item.path);
-    return {path: item.path, value: scalar(item.value)};
+    return {path: item.path, value: scalar(item.value, item.path)};
   });
   const localIds = new Set<string>();
   const createIds = new Set<string>();
@@ -384,7 +384,7 @@ export function draftOperationCount(value: DraftSnapshot): number {
 }
 
 const draftSectionNames = new Set<DraftSectionName>([
-  'settings', 'networking', 'debug', 'address_objects', 'port_objects', 'proto_objects',
+  'settings', 'network', 'debug', 'address_objects', 'port_objects', 'proto_objects',
   'detection_profiles', 'captures', 'content_profiles', 'tls_ca', 'tls_profiles',
   'ssh_profiles', 'alg_dns_profiles', 'routing', 'policy', 'starttls_signatures',
   'detection_signatures', 'script_profiles', 'auth_profiles',
@@ -580,7 +580,7 @@ export class DraftClient {
         throw new Error('Invalid draft path.');
       }
       paths.add(change.path);
-      return {path: change.path, value: scalar(change.value)};
+      return {path: change.path, value: scalar(change.value, change.path)};
     });
     return parseDraft(await this.#request(`${this.#endpoint}/changes`, {
       method: 'POST',
@@ -605,7 +605,7 @@ export class DraftClient {
         throw new Error('Invalid draft path.');
       }
       paths.add(change.path);
-      return {path: change.path, value: scalar(change.value)};
+      return {path: change.path, value: scalar(change.value, change.path)};
     });
     for (const path of removePaths) {
       if (path.length === 0 || path.length > 512 ||

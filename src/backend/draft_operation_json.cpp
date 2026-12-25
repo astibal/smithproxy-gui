@@ -88,7 +88,7 @@ std::optional<DraftAuthIdentities> parse_auth_identities(const nlohmann::json& v
 
 } // namespace
 
-std::optional<DraftScalar> parse_draft_scalar(const nlohmann::json& value) {
+std::optional<DraftScalar> parse_draft_scalar(const nlohmann::json& value, std::string_view path) {
     if (value.is_boolean()) return DraftScalar{value.get<bool>()};
     if (value.is_number_unsigned()) {
         const auto number = value.get<std::uint64_t>();
@@ -101,7 +101,15 @@ std::optional<DraftScalar> parse_draft_scalar(const nlohmann::json& value) {
     if (value.is_number_float()) return DraftScalar{value.get<double>()};
     if (value.is_string()) return DraftScalar{value.get<std::string>()};
     if (!value.is_array()) return std::nullopt;
-    if (value.empty()) return DraftScalar{std::vector<std::string>{}};
+    if (value.empty()) {
+        // JSON has no element type for []. Core needs an explicit int_array
+        // when the last intercepted port or exempt UID is removed.
+        const bool numeric = path == "network.tcp_ports" || path == "network.tls_ports" ||
+            path == "network.udp_ports" || path == "network.dtls_ports" ||
+            path == "network.drop_udp_ports" || path == "network.redirect_exempt_uids";
+        if (numeric) return DraftScalar{std::vector<std::int64_t>{}};
+        return DraftScalar{std::vector<std::string>{}};
+    }
     if (value.front().is_object()) {
         auto identities = parse_auth_identities(value);
         return identities

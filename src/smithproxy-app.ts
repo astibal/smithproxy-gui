@@ -198,7 +198,7 @@ type PolicyDensity = 'dense' | 'standard' | 'comfortable';
 type ObjectUsageFilter = 'all' | 'used' | 'unused';
 type SettingsResolutionList = 'nameservers' | 'udp-quick-ports';
 type NetworkingList = 'interfaces' | 'tcp-ports' | 'tls-ports' | 'udp-ports' |
-  'dtls-ports' | 'drop-udp-ports' | 'redirect-exempt-uids' | 'tenant-ranges';
+  'dtls-ports' | 'drop-udp-ports' | 'redirect-exempt-uids';
 const interfaceSelectors = [
   ['-', 'Internal routes (−)'],
   ['+', 'Default routes (+)'],
@@ -2780,12 +2780,12 @@ export class SmithproxyApp extends LitElement {
         }
       }
       if (change.path.startsWith('settings.')) objects.add('settings:settings');
-      if (change.path.startsWith('networking.')) objects.add('networking:networking');
+      if (change.path.startsWith('network.')) objects.add('networking:networking');
       if (change.path.startsWith('debug.')) objects.add('settings:settings');
       if (change.path.startsWith('captures.')) objects.add('captures:captures');
     }
     for (const operation of snapshot.structuralOperations) {
-      if (operation.collection === 'networking.bypass') objects.add('networking:networking');
+      if (operation.collection === 'network.bypass') objects.add('networking:networking');
       const editor = draftEditors[operation.collection];
       if (!editor) continue;
 
@@ -2812,7 +2812,7 @@ export class SmithproxyApp extends LitElement {
     if (path.startsWith('settings.') || path.startsWith('debug.')) {
       return {kind: 'settings', id: 'settings', title: 'System settings'};
     }
-    if (path.startsWith('networking.')) {
+    if (path.startsWith('network.')) {
       return {kind: 'networking', id: 'networking', title: 'Network interception'};
     }
     if (path.startsWith('captures.')) {
@@ -4700,7 +4700,7 @@ export class SmithproxyApp extends LitElement {
   private cliCommandsForDrawer(entry: DrawerEntry): ReadonlyArray<string> | undefined {
     if (this.drawerStartsEditable(entry)) return undefined;
     if (entry.kind === 'settings') return ['configure engine', 'edit settings'];
-    if (entry.kind === 'networking') return ['configure engine', 'edit networking'];
+    if (entry.kind === 'networking') return ['configure network'];
     if (entry.kind === 'captures') return ['configure engine', 'edit captures'];
     const prefix = this.originPrefix(entry);
     if (!prefix) return undefined;
@@ -4764,19 +4764,16 @@ export class SmithproxyApp extends LitElement {
     if (entry.kind === 'networking' && this.snapshot?.networking) {
       const networking = this.snapshot.networking;
       const values: ReadonlyArray<readonly [NetworkingList, ReadonlyArray<string | number>]> = [
-        ['interfaces', this.persistentListValue('networking.interfaces', networking.interfaces, 'string')],
-        ['tenant-ranges', this.persistentListValue(
-          'networking.tenant_ranges', networking.tenantRanges, 'string',
-        )],
-        ['tcp-ports', this.persistentListValue('networking.tcp_ports', networking.tcpPorts, 'number')],
-        ['tls-ports', this.persistentListValue('networking.tls_ports', networking.tlsPorts, 'number')],
-        ['udp-ports', this.persistentListValue('networking.udp_ports', networking.udpPorts, 'number')],
-        ['dtls-ports', this.persistentListValue('networking.dtls_ports', networking.dtlsPorts, 'number')],
+        ['interfaces', this.persistentListValue('network.interfaces', networking.interfaces, 'string')],
+        ['tcp-ports', this.persistentListValue('network.tcp_ports', networking.tcpPorts, 'number')],
+        ['tls-ports', this.persistentListValue('network.tls_ports', networking.tlsPorts, 'number')],
+        ['udp-ports', this.persistentListValue('network.udp_ports', networking.udpPorts, 'number')],
+        ['dtls-ports', this.persistentListValue('network.dtls_ports', networking.dtlsPorts, 'number')],
         ['drop-udp-ports', this.persistentListValue(
-          'networking.drop_udp_ports', networking.dropUdpPorts, 'number',
+          'network.drop_udp_ports', networking.dropUdpPorts, 'number',
         )],
         ['redirect-exempt-uids', this.persistentListValue(
-          'networking.redirect_exempt_uids', networking.redirectExemptUids, 'number',
+          'network.redirect_exempt_uids', networking.redirectExemptUids, 'number',
         )],
       ];
       for (const [list, items] of values) {
@@ -7837,10 +7834,10 @@ export class SmithproxyApp extends LitElement {
         interfaces: 'Interface selector', 'tcp-ports': 'Plain TCP port',
         'tls-ports': 'TLS port', 'udp-ports': 'UDP port', 'dtls-ports': 'DTLS port',
         'drop-udp-ports': 'Dropped UDP port', 'redirect-exempt-uids': 'Exempt user ID',
-        'tenant-ranges': 'Tenant range',
       };
-      if (values.length > 256) {
-        this.draftError = `${labels[id]} lists may contain at most 256 entries.`;
+      const limit = id === 'interfaces' ? 256 : 1024;
+      if (values.length > limit) {
+        this.draftError = `${labels[id]} lists may contain at most ${limit} entries.`;
         return undefined;
       }
       const invalidIndex = values.findIndex(value => value.length === 0 || value.length > 128 ||
@@ -7870,7 +7867,7 @@ export class SmithproxyApp extends LitElement {
       return parsed;
     };
     const booleans = [
-      ['tcp_all', 'tcp-all'], ['udp_all', 'udp-all'], ['ipv6_udp', 'ipv6-udp'],
+      ['enabled', 'enabled'], ['tcp_all', 'tcp-all'], ['udp_all', 'udp-all'], ['ipv6_udp', 'ipv6-udp'],
       ['redirect_exempt_lan', 'redirect-exempt-lan'], ['manage_routing', 'manage-routing'],
       ['manage_sysctls', 'manage-sysctls'], ['forwarding', 'forwarding'],
       ['nonlocal_bind', 'nonlocal-bind'], ['tcp_low_latency', 'tcp-low-latency'],
@@ -7878,12 +7875,8 @@ export class SmithproxyApp extends LitElement {
     for (const [path, id] of booleans) {
       const input = select(id);
       if (!input || !['true', 'false'].includes(input.value)) return undefined;
-      changes.push({path: `networking.${path}`, value: input.value === 'true'});
+      changes.push({path: `network.${path}`, value: input.value === 'true'});
     }
-    const table = text('table');
-    const controlSocket = text('control-socket');
-    const tenantIndex = integer('tenant-index', 0, 65534);
-    const tenantRanges = strings('tenant-ranges');
     const placement = select('placement');
     const interfaces = strings('interfaces');
     const tcpPorts = ports('tcp-ports');
@@ -7894,46 +7887,13 @@ export class SmithproxyApp extends LitElement {
     const exemptUids = strings('redirect-exempt-uids')?.map(value => Number(value));
     const topologySelectors = interfaces?.filter(value => ['*', '-', '+'].includes(value)) ?? [];
     const validInterfaces = interfaces?.every(value => ['*', '-', '+'].includes(value) ||
-      /^[A-Za-z0-9:._-]{1,15}$/u.test(value));
+      /^[A-Za-z0-9:._-]{1,15}\+?$/u.test(value));
     const validInterfaceSelection = validInterfaces &&
       (topologySelectors.length === 0 || (interfaces?.length === 1 && topologySelectors.length === 1));
-    if (!table || !/^[A-Za-z0-9_]{1,40}$/u.test(table.value)) {
-      return this.rejectConfigurationInput(
-        table, 'Table name', 'must contain 1 to 40 letters, numbers, or underscores',
-      );
-    }
-    const validControlSocket = controlSocket !== null &&
-      (controlSocket.value.length === 0 ||
-        (controlSocket.value.startsWith('/') && controlSocket.value.length <= 4096 &&
-          !/[\u0000-\u001f\u007f]/u.test(controlSocket.value)));
-    if (!controlSocket || !validControlSocket) {
-      return this.rejectConfigurationInput(
-        controlSocket, 'Control socket override',
-        'must be empty or an absolute path without control characters',
-      );
-    }
-    if (tenantIndex === undefined) {
-      return this.rejectConfigurationInput(
-        text('tenant-index'), 'Tenant index', 'must be a whole number from 0 through 65534',
-      );
-    }
-    if (!tenantRanges) return undefined;
-    const invalidTenantRange = tenantRanges.findIndex(value => parseCidr(value) === undefined);
-    if (invalidTenantRange >= 0) {
-      return this.rejectConfigurationInput(
-        text(`tenant-ranges-${invalidTenantRange}`), `Tenant range ${invalidTenantRange + 1}`,
-        'must be an IPv4 or IPv6 network in CIDR notation',
-      );
-    }
-    if (tenantIndex !== 0 && tenantRanges.length === 0) {
-      this.draftError = 'A non-default tenant requires at least one explicit tenant range.';
-      if (!this.readingDrawerBaseline) text('tenant-index')?.focus();
-      return undefined;
-    }
     if (!placement || !['before', 'after'].includes(placement.value)) return undefined;
     if (!interfaces) return undefined;
     const invalidInterface = interfaces.findIndex(value =>
-      !['*', '-', '+'].includes(value) && !/^[A-Za-z0-9:._-]{1,15}$/u.test(value));
+      !['*', '-', '+'].includes(value) && !/^[A-Za-z0-9:._-]{1,15}\+?$/u.test(value));
     if (invalidInterface >= 0) {
       return this.rejectConfigurationInput(
         text(`interfaces-${invalidInterface}`), `Interface selector ${invalidInterface + 1}`,
@@ -7978,7 +7938,7 @@ export class SmithproxyApp extends LitElement {
         );
       }
       numericValues.set(path, value);
-      changes.push({path: `networking.${path}`, value});
+      changes.push({path: `network.${path}`, value});
     }
     const routingTable = numericValues.get('routing_table')!;
     if (routingTable >= 253 && routingTable <= 255) {
@@ -7995,20 +7955,16 @@ export class SmithproxyApp extends LitElement {
       );
     }
     changes.push(
-      {path: 'networking.table', value: table.value},
-      {path: 'networking.control_socket', value: controlSocket.value},
-      {path: 'networking.tenant_index', value: tenantIndex},
-      {path: 'networking.tenant_ranges', value: tenantRanges},
-      {path: 'networking.placement', value: placement.value},
-      {path: 'networking.interfaces', value: interfaces},
-      {path: 'networking.tcp_ports', value: tcpPorts},
-      {path: 'networking.tls_ports', value: tlsPorts},
-      {path: 'networking.udp_ports', value: udpPorts},
-      {path: 'networking.dtls_ports', value: dtlsPorts},
-      {path: 'networking.drop_udp_ports', value: dropUdpPorts},
-      {path: 'networking.redirect_exempt_uids', value: exemptUids},
+      {path: 'network.placement', value: placement.value},
+      {path: 'network.interfaces', value: interfaces},
+      {path: 'network.tcp_ports', value: tcpPorts},
+      {path: 'network.tls_ports', value: tlsPorts},
+      {path: 'network.udp_ports', value: udpPorts},
+      {path: 'network.dtls_ports', value: dtlsPorts},
+      {path: 'network.drop_udp_ports', value: dropUdpPorts},
+      {path: 'network.redirect_exempt_uids', value: exemptUids},
     );
-    const deletedBypassIds = this.structuralDeletedEntityIds('networking.bypass');
+    const deletedBypassIds = this.structuralDeletedEntityIds('network.bypass');
     for (const [index, rule] of networking.bypass.entries()) {
       if (deletedBypassIds.has(rule.id)) continue;
       const source = text(`bypass-${index}-source`);
@@ -8025,7 +7981,7 @@ export class SmithproxyApp extends LitElement {
         this.draftError = 'Each bypass rule requires valid source and destination networks from the same IP family.';
         return undefined;
       }
-      const base = `networking.bypass.[${index}]`;
+      const base = `network.bypass.[${index}]`;
       changes.push({path: `${base}.source`, value: source.value.trim()});
       changes.push({path: `${base}.destination`, value: destination.value.trim()});
       changes.push({path: `${base}.port`, value: port});
@@ -8203,7 +8159,7 @@ export class SmithproxyApp extends LitElement {
   /** Appends and focuses a blank value row in a Networkd list editor. */
   private addNetworkingListValue(list: NetworkingList): void {
     const values = this.networkingListDrafts.get(list);
-    if (!values || values.length >= 256) return;
+    if (!values || values.length >= (list === 'interfaces' ? 256 : 1024)) return;
     this.setNetworkingList(list, [...values, '']);
     void this.updateComplete.then(() => {
       this.renderRoot.querySelector<HTMLInputElement>(`#networking-${list}-${values.length}`)?.focus();
@@ -8223,15 +8179,14 @@ export class SmithproxyApp extends LitElement {
     const values = this.networkingListDrafts.get(list) ?? fallback.map(String);
     if (!this.networkingListDrafts.has(list)) this.networkingListDrafts.set(list, values);
     const interfaces = list === 'interfaces';
-    const tenantRanges = list === 'tenant-ranges';
-    const singular = interfaces ? 'interface selector' : tenantRanges ? 'tenant range' :
+    const singular = interfaces ? 'interface selector' :
       list === 'redirect-exempt-uids' ? 'user ID' : 'port';
     return html`<div class="reference-list-editor" role="group" aria-label=${label}>
       <div class="reference-list-values">
         ${values.length === 0 ? html`<span class="reference-list-empty">None configured</span>` : values.map(
           (value, index) => html`<div class="reference-list-row">
             <input id=${`networking-${list}-${index}`} maxlength="128" autocomplete="off"
-              inputmode=${interfaces || tenantRanges ? nothing : 'numeric'}
+              inputmode=${interfaces ? nothing : 'numeric'}
               aria-label=${`${label} value ${index + 1}`}
               .value=${value} .readOnly=${readOnly}
               @input=${(event: Event) => {
@@ -8246,7 +8201,7 @@ export class SmithproxyApp extends LitElement {
         )}
       </div>
       <button class="secondary" type="button" data-edit-control="true"
-        ?disabled=${readOnly || values.length >= 256} @click=${() => this.addNetworkingListValue(list)}>
+        ?disabled=${readOnly || values.length >= (interfaces ? 256 : 1024)} @click=${() => this.addNetworkingListValue(list)}>
         Add ${singular}
       </button>
     </div>`;
@@ -8685,10 +8640,10 @@ export class SmithproxyApp extends LitElement {
   /** Combines live and staged Networkd bypass rows in their effective order. */
   private networkingBypassRows(): Array<DraftOrderedRow<NetworkingBypassRule>> {
     const structuralOperations = this.workspaceDraft?.structuralOperations ?? [];
-    const deletedIds = this.structuralDeletedEntityIds('networking.bypass');
+    const deletedIds = this.structuralDeletedEntityIds('network.bypass');
     const operations = structuralOperations.filter(
       (operation): operation is DraftCreateOperation | DraftMoveOperation =>
-        operation.collection === 'networking.bypass' &&
+        operation.collection === 'network.bypass' &&
         (operation.op === 'create' || operation.op === 'move'),
     );
     // Keep each live configuration index stable even when an earlier rule disappears.
@@ -8698,7 +8653,7 @@ export class SmithproxyApp extends LitElement {
 
   /** Stages a new ordered Networkd bypass rule. */
   private async createNetworkingBypass(onStaged: () => void): Promise<void> {
-    if (!this.draftClient || !this.collectionTransactionsAvailable('networking.bypass') ||
+    if (!this.draftClient || !this.collectionTransactionsAvailable('network.bypass') ||
         this.draftSaving || this.draftCommitting) return;
     const input = (field: string) => this.renderRoot.querySelector<HTMLInputElement>(
       `#networking-new-bypass-${field}`,
@@ -8723,7 +8678,7 @@ export class SmithproxyApp extends LitElement {
     try {
       const localId = `create-network-bypass-${crypto.randomUUID()}`;
       const draft = await this.draftClient.upsertOperation(this.draftVersion, {
-        op: 'create', localId, collection: 'networking.bypass', clientId: localId,
+        op: 'create', localId, collection: 'network.bypass', clientId: localId,
         parentId: null, position: {kind: 'last', reference: null},
         fields: {source, destination, port},
       });
@@ -8747,7 +8702,7 @@ export class SmithproxyApp extends LitElement {
       return;
     }
     if (!this.draftClient || this.draftSaving || this.draftCommitting) return;
-    const key = `networking.bypass:${row.item.id}`;
+    const key = `network.bypass:${row.item.id}`;
     if (this.structuralDeleteArmedKey !== key) {
       this.structuralDeleteArmedKey = key;
       this.draftError = 'Delete is armed. Select the same bypass rule again to confirm.';
@@ -8758,7 +8713,7 @@ export class SmithproxyApp extends LitElement {
     try {
       const draft = await this.draftClient.upsertOperation(this.draftVersion, {
         op: 'delete', localId: `delete-network-bypass-${crypto.randomUUID()}`,
-        collection: 'networking.bypass', entityId: row.item.id,
+        collection: 'network.bypass', entityId: row.item.id,
       });
       if (!this.draftAccessIsCurrent(accessEpoch)) return;
       this.applyDraft(draft);
@@ -8786,7 +8741,7 @@ export class SmithproxyApp extends LitElement {
     const operation: DraftCreateOperation | DraftMoveOperation = row.kind === 'create'
       ? {...row.operation, position}
       : {op: 'move', localId: `move-network-bypass-${row.item.id}`,
-          collection: 'networking.bypass', entityId: row.item.id, position};
+          collection: 'network.bypass', entityId: row.item.id, position};
     this.draftSaving = true;
     const accessEpoch = this.configurationAccessEpoch;
     try {
@@ -11418,21 +11373,25 @@ export class SmithproxyApp extends LitElement {
   private renderNetworkInterception() {
     const networking = this.snapshot?.state === 'ready' ? this.snapshot.networking : null;
     if (!networking) {
+      const loaded = this.snapshot?.state === 'ready';
       return html`<section class="monitor-panel interception-panel" aria-label="Network interception">
         <div class="runtime-heading"><div><h3>Network interception</h3>
           <p>Native smithproxy-networkd configuration</p></div>
-          <span class="runtime-state warning">● Not configured</span></div>
-        <div class="metrics-message">This configuration archive does not contain a native
-          <code>networking</code> section. The host may still use an external or legacy network setup.</div>
+          <span class="runtime-state warning">● ${loaded ? 'Not configured' : 'Unavailable'}</span></div>
+        <div class="metrics-message">${loaded
+          ? html`No <code>network.cfg</code> is mounted. Use the offline NetworkD migration tool to prepare it.`
+          : 'Waiting for the Core configuration.'}</div>
       </section>`;
     }
-    const pending = this.draftObjects.has('networking:networking');
+    const listenerDraft = this.pendingDraftValue('settings.accept_tproxy') !== undefined
+      || this.pendingDraftValue('settings.accept_redirect') !== undefined;
+    const pending = this.draftObjects.has('networking:networking') || listenerDraft;
     const preview = pending && !this.showInterceptionBase;
     const scalar = <T extends ConfigScalar>(path: string, fallback: T): T =>
-      preview ? this.presentedValue(`networking.${path}`, fallback) : fallback;
+      preview ? this.presentedValue(`network.${path}`, fallback) : fallback;
     const list = <T extends string | number>(
       path: string, fallback: ReadonlyArray<T>, type: 'string' | 'number',
-    ): ReadonlyArray<T> => preview ? this.presentedListValue(`networking.${path}`, fallback, type) : fallback;
+    ): ReadonlyArray<T> => preview ? this.presentedListValue(`network.${path}`, fallback, type) : fallback;
     const displayList = (values: ReadonlyArray<string | number>) =>
       values.length > 0 ? values.join(', ') : 'None';
     const interfaces = list('interfaces', networking.interfaces, 'string') as ReadonlyArray<string>;
@@ -11446,9 +11405,6 @@ export class SmithproxyApp extends LitElement {
     const exemptUids = list(
       'redirect_exempt_uids', networking.redirectExemptUids, 'number',
     ) as ReadonlyArray<number>;
-    const tenantRanges = list(
-      'tenant_ranges', networking.tenantRanges, 'string',
-    ) as ReadonlyArray<string>;
     const tcpAll = scalar('tcp_all', networking.tcpAll);
     const udpAll = scalar('udp_all', networking.udpAll);
     const portCount = (ports: readonly number[], protocol: string) =>
@@ -11459,6 +11415,13 @@ export class SmithproxyApp extends LitElement {
     const scope = interfaces.length === 1 ? interfaceSelectors.find(([key]) => key === interfaces[0])?.[1] : undefined;
     const manageRouting = scalar('manage_routing', networking.manageRouting);
     const manageSysctls = scalar('manage_sysctls', networking.manageSysctls);
+    const enabled = scalar('enabled', networking.enabled);
+    const settings = this.snapshot?.state === 'ready' ? this.snapshot.settings : null;
+    const tproxy = preview && settings
+      ? this.presentedValue('settings.accept_tproxy', settings.acceptTproxy) : settings?.acceptTproxy;
+    const redirect = preview && settings
+      ? this.presentedValue('settings.accept_redirect', settings.acceptRedirect) : settings?.acceptRedirect;
+    const needsListener = enabled && tproxy === false && redirect === false;
     const bypassRows = preview ? this.networkingBypassRows() : this.draftOrderedRows(networking.bypass, []);
     return html`<section class="monitor-panel interception-panel" aria-label="Network interception">
       <div class="runtime-heading interception-heading">
@@ -11478,7 +11441,9 @@ export class SmithproxyApp extends LitElement {
       </div>
       <div class="table network-config-table" tabindex="0"><table class="listener-table">
         <tbody>
-          <tr><th>Firewall table</th><td><code>${scalar('table', networking.table)}</code> · ${scalar('placement', networking.placement)} existing rules</td></tr>
+          <tr><th>NetworkD configuration</th><td>${enabled ? 'Enabled' : 'Disabled'}
+            ${needsListener ? ' · Enable TPROXY or redirect for NetworkD to start.' : nothing}</td></tr>
+          <tr><th>Firewall table</th><td><code>${networking.table}</code> · ${scalar('placement', networking.placement)} existing rules</td></tr>
           <tr><th>Interface scope</th><td>${scope ?? displayList(interfaces)}</td></tr>
           <tr><th>Current interface match</th><td>${this.interfaceMatchLabel(interfaces)}</td></tr>
           <tr><th>Interception</th><td>${enabledProtocols.join(' · ')}</td></tr>
@@ -11511,12 +11476,9 @@ export class SmithproxyApp extends LitElement {
         </table></div>
       </details>
       <details class="management-diagnostics" open>
-        <summary>Service identity and host controls</summary>
+        <summary>Host controls</summary>
         <div class="table network-config-table" tabindex="0"><table class="listener-table">
           <tbody>
-            <tr><th>Control socket</th><td><code>${scalar('control_socket', networking.controlSocket) || 'Packaged default'}</code></td></tr>
-            <tr><th>Tenant index</th><td>${scalar('tenant_index', networking.tenantIndex).toLocaleString()}</td></tr>
-            <tr><th>Tenant ranges</th><td>${displayList(tenantRanges)}</td></tr>
             <tr><th>IP forwarding</th><td>${scalar('forwarding', networking.forwarding) ? 'Enabled' : 'Disabled'}</td></tr>
             <tr><th>Non-local bind</th><td>${scalar('nonlocal_bind', networking.nonlocalBind) ? 'Enabled' : 'Disabled'}</td></tr>
             <tr><th>TCP low latency</th><td>${scalar('tcp_low_latency', networking.tcpLowLatency) ? 'Enabled' : 'Disabled'}</td></tr>
@@ -11578,8 +11540,9 @@ export class SmithproxyApp extends LitElement {
     if (selectors.length === 1 && selectors[0] === '-') {
       return candidates.filter(item => !item.uplink).map(item => item.name);
     }
-    const configured = new Set(selectors);
-    return this.interfaces.inventory.filter(item => configured.has(item.name)).map(item => item.name);
+    const matches = (name: string) => selectors.some(selector =>
+      selector.endsWith('+') ? name.startsWith(selector.slice(0, -1)) : name === selector);
+    return this.interfaces.inventory.filter(item => matches(item.name)).map(item => item.name);
   }
 
   private renderNetwork() {
@@ -14849,22 +14812,22 @@ export class SmithproxyApp extends LitElement {
     if (!networking) return html`<div class="metrics-message">Network interception is not configured.</div>`;
     const bypassRows = this.networkingBypassRows();
     const scalar = <T extends ConfigScalar>(path: string, fallback: T): T =>
-      this.persistentValue(`networking.${path}`, fallback);
+      this.persistentValue(`network.${path}`, fallback);
     const list = <T extends string | number>(
       path: string, fallback: ReadonlyArray<T>, itemType: 'string' | 'number',
     ): ReadonlyArray<T> => this.persistentListValue(
-      `networking.${path}`, fallback, itemType,
+      `network.${path}`, fallback, itemType,
     );
-    const locked = (path: string): boolean => this.originReadOnly(`networking.${path}`, false);
+    const locked = (path: string): boolean => this.originReadOnly(`network.${path}`, false);
     const booleanField = (path: string, id: string, label: string, fallback: boolean) => html`
-      <label data-setting="networking.${path}" for="networking-${id}">${label}</label><select id="networking-${id}"
+      <label data-setting="network.${path}" for="networking-${id}">${label}</label><select id="networking-${id}"
         ?disabled=${locked(path)}>
         <option value="true" ?selected=${scalar(path, fallback)}>Enabled</option>
         <option value="false" ?selected=${!scalar(path, fallback)}>Disabled</option>
       </select>`;
     const numberField = (path: string, id: string, label: string, fallback: number,
       minimum: number, maximum: number) => html`
-      <label data-setting="networking.${path}" for="networking-${id}">${label}</label><input id="networking-${id}" type="number"
+      <label data-setting="network.${path}" for="networking-${id}">${label}</label><input id="networking-${id}" type="number"
         min=${String(minimum)} max=${String(maximum)} step="1" .value=${String(scalar(path, fallback))}
         .readOnly=${locked(path)} />`;
     const chooseInterfaceSelector = (selector: '*' | '+' | '-') => {
@@ -14872,33 +14835,17 @@ export class SmithproxyApp extends LitElement {
     };
     return html`<div class="editor-stack" data-settings-group="networking">
       <fieldset class="editor-group"><legend>Firewall ownership</legend>
-        <p>Chooses the Networkd service identity and where its hooks sit relative to existing host rules.</p>
-        <div class="scope-note">Identity changes are validated and saved with the rest of the configuration.
-          Apply them during a controlled Networkd restart so the old owned state can be released cleanly.</div>
+        <p>NetworkD needs TPROXY or redirect admission. Saving queues the configuration.
+          Check <code>diag network status</code> in the console to confirm application.</p>
         <div class="form-grid">
-          <label data-setting="networking.table" for="networking-table">Table name</label><input id="networking-table" maxlength="40"
-            .value=${scalar('table', networking.table)} .readOnly=${locked('table')} />
-          <label data-setting="networking.control_socket" for="networking-control-socket">Control socket override</label>
-          <span><input id="networking-control-socket" maxlength="4096"
-              placeholder="Packaged tenant default"
-              .value=${scalar('control_socket', networking.controlSocket)}
-              .readOnly=${locked('control_socket')} />
-            <small class="muted">Packaged deployments derive this path from the tenant identity.</small></span>
-          <label data-setting="networking.tenant_index" for="networking-tenant-index">Tenant index</label>
-          <input id="networking-tenant-index" type="number" min="0" max="65534" step="1"
-            .value=${String(scalar('tenant_index', networking.tenantIndex))}
-            .readOnly=${locked('tenant_index')} />
-          <span class="form-label" data-setting="networking.tenant_ranges">Tenant ranges</span>
-          <div>${this.renderNetworkingList('tenant-ranges', 'Tenant ranges',
-            list('tenant_ranges', networking.tenantRanges, 'string'), locked('tenant_ranges'))}
-            <small class="muted">Use explicit IPv4 or IPv6 CIDR ranges for non-default tenants.</small>
-          </div>
-          <label data-setting="networking.placement" for="networking-placement">Rule placement</label><select id="networking-placement"
+          ${booleanField('enabled', 'enabled', 'Enable NetworkD', networking.enabled)}
+          <span class="form-label">Table name</span><code>${networking.table}</code>
+          <label data-setting="network.placement" for="networking-placement">Rule placement</label><select id="networking-placement"
             ?disabled=${locked('placement')}>
             <option value="before" ?selected=${scalar('placement', networking.placement) === 'before'}>Before existing rules</option>
             <option value="after" ?selected=${scalar('placement', networking.placement) === 'after'}>After existing rules</option>
           </select>
-          <span class="form-label" data-setting="networking.interfaces">Interface selectors</span>
+          <span class="form-label" data-setting="network.interfaces">Interface selectors</span>
           <div>${this.renderNetworkingList('interfaces', 'Interface selectors',
             list('interfaces', networking.interfaces, 'string'), locked('interfaces'))}
             <span class="inline-actions section">
@@ -14908,7 +14855,7 @@ export class SmithproxyApp extends LitElement {
                   @click=${() => chooseInterfaceSelector(selector)}>${label}</button>
               `)}
             </span>
-            <small class="muted">A topology selector stands alone. Otherwise add each explicit interface separately.
+            <small class="muted">A topology selector stands alone. Add names or prefixes such as lan+ separately.
               An empty list is valid only when TPROXY admission is disabled in the same configuration.</small>
           </div>
         </div>
@@ -14918,19 +14865,19 @@ export class SmithproxyApp extends LitElement {
           ${booleanField('tcp_all', 'tcp-all', 'Intercept all TCP', networking.tcpAll)}
           ${booleanField('udp_all', 'udp-all', 'Intercept all UDP', networking.udpAll)}
           ${booleanField('ipv6_udp', 'ipv6-udp', 'Intercept IPv6 UDP', networking.ipv6Udp)}
-          <span class="form-label" data-setting="networking.tcp_ports">Plain TCP ports</span>
+          <span class="form-label" data-setting="network.tcp_ports">Plain TCP ports</span>
           ${this.renderNetworkingList('tcp-ports', 'Plain TCP ports',
             list('tcp_ports', networking.tcpPorts, 'number'), locked('tcp_ports'))}
-          <span class="form-label" data-setting="networking.tls_ports">TLS ports</span>
+          <span class="form-label" data-setting="network.tls_ports">TLS ports</span>
           ${this.renderNetworkingList('tls-ports', 'TLS ports',
             list('tls_ports', networking.tlsPorts, 'number'), locked('tls_ports'))}
-          <span class="form-label" data-setting="networking.udp_ports">UDP ports</span>
+          <span class="form-label" data-setting="network.udp_ports">UDP ports</span>
           ${this.renderNetworkingList('udp-ports', 'UDP ports',
             list('udp_ports', networking.udpPorts, 'number'), locked('udp_ports'))}
-          <span class="form-label" data-setting="networking.dtls_ports">DTLS ports</span>
+          <span class="form-label" data-setting="network.dtls_ports">DTLS ports</span>
           ${this.renderNetworkingList('dtls-ports', 'DTLS ports',
             list('dtls_ports', networking.dtlsPorts, 'number'), locked('dtls_ports'))}
-          <span class="form-label" data-setting="networking.drop_udp_ports">Dropped UDP ports</span>
+          <span class="form-label" data-setting="network.drop_udp_ports">Dropped UDP ports</span>
           ${this.renderNetworkingList('drop-udp-ports', 'Dropped UDP ports',
             list('drop_udp_ports', networking.dropUdpPorts, 'number'), locked('drop_udp_ports'))}
         </div>
@@ -14939,7 +14886,7 @@ export class SmithproxyApp extends LitElement {
         ${numberField('redirect_tcp_port', 'redirect-tcp-port', 'TCP proxy port', networking.redirectTcpPort, 1, 65535)}
         ${numberField('redirect_tls_port', 'redirect-tls-port', 'TLS proxy port', networking.redirectTlsPort, 1, 65535)}
         ${numberField('redirect_dns_port', 'redirect-dns-port', 'DNS proxy port', networking.redirectDnsPort, 1, 65535)}
-        <span class="form-label" data-setting="networking.redirect_exempt_uids">Exempt user IDs</span>
+        <span class="form-label" data-setting="network.redirect_exempt_uids">Exempt user IDs</span>
         ${this.renderNetworkingList('redirect-exempt-uids', 'Exempt user IDs',
           list('redirect_exempt_uids', networking.redirectExemptUids, 'number'),
           locked('redirect_exempt_uids'))}
@@ -14976,13 +14923,13 @@ export class SmithproxyApp extends LitElement {
           const pending = row.kind === 'create';
           const fieldId = pending ? `pending-bypass-${rowIndex}` : `networking-bypass-${liveIndex}`;
           return html`<div class="form-grid section">
-            <label data-setting=${pending ? nothing : `networking.${base}.source`} for="${fieldId}-source">Source</label><input id="${fieldId}-source"
+            <label data-setting=${pending ? nothing : `network.${base}.source`} for="${fieldId}-source">Source</label><input id="${fieldId}-source"
               maxlength="128" .value=${pending ? rule.source : scalar(`${base}.source`, rule.source)}
               .readOnly=${pending} />
-            <label data-setting=${pending ? nothing : `networking.${base}.destination`} for="${fieldId}-destination">Destination</label><input id="${fieldId}-destination"
+            <label data-setting=${pending ? nothing : `network.${base}.destination`} for="${fieldId}-destination">Destination</label><input id="${fieldId}-destination"
               maxlength="128" .value=${pending ? rule.destination : scalar(`${base}.destination`, rule.destination)}
               .readOnly=${pending} />
-            <label data-setting=${pending ? nothing : `networking.${base}.port`} for="${fieldId}-port">Destination port</label><input id="${fieldId}-port"
+            <label data-setting=${pending ? nothing : `network.${base}.port`} for="${fieldId}-port">Destination port</label><input id="${fieldId}-port"
               type="number" min="1" max="65535" step="1"
               .value=${String(pending ? rule.port : scalar(`${base}.port`, rule.port))} .readOnly=${pending} />
             <span></span><span class="inline-actions">
@@ -14992,15 +14939,15 @@ export class SmithproxyApp extends LitElement {
               <button class="secondary" type="button" aria-label="Move bypass rule down"
                 ?disabled=${rowIndex === bypassRows.length - 1 || this.draftSaving}
                 @click=${() => this.moveNetworkingBypass(row.id, 1)}>↓</button>
-              <button class=${this.structuralDeleteArmedKey === `networking.bypass:${row.id}`
+              <button class=${this.structuralDeleteArmedKey === `network.bypass:${row.id}`
                   ? 'danger' : 'secondary danger-button'} type="button"
                 @click=${() => this.deleteNetworkingBypass(row)}>
-                ${this.structuralDeleteArmedKey === `networking.bypass:${row.id}` ? 'Confirm delete' : 'Delete'}
+                ${this.structuralDeleteArmedKey === `network.bypass:${row.id}` ? 'Confirm delete' : 'Delete'}
               </button>${pending ? html`<span class="muted">Pending create</span>` : nothing}
             </span>
           </div>`;
         }) : html`<div class="metrics-message">No interception bypass rules are configured.</div>`}
-        ${this.collectionTransactionsAvailable('networking.bypass') ? html`<div class="form-grid section" data-new-rule="networking">
+        ${this.collectionTransactionsAvailable('network.bypass') ? html`<div class="form-grid section" data-new-rule="networking">
           <label for="networking-new-bypass-source">New source</label>
           <input id="networking-new-bypass-source" required maxlength="128" placeholder="10.0.0.0/8" />
           <label for="networking-new-bypass-destination">New destination</label>
@@ -16061,7 +16008,7 @@ export class SmithproxyApp extends LitElement {
   private originPrefix(entry: DrawerEntry): string | undefined {
     if (!this.snapshot) return undefined;
     if (entry.kind === 'settings') return 'settings.';
-    if (entry.kind === 'networking') return 'networking.';
+    if (entry.kind === 'networking') return 'network.';
     if (entry.kind === 'captures') return 'captures.';
     if (entry.kind === 'authority') {
       const index = this.snapshot.securityAssets?.certificateAuthorities.findIndex(item => item.id === entry.id) ?? -1;

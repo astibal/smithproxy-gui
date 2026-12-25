@@ -232,7 +232,7 @@ DraftMutationResult DraftStore::reconcile(
     }
     for (std::size_t index = 0; index < changes.size(); ++index) {
         if (!valid_path(changes[index].path)) return DraftMutationResult::InvalidPath;
-        if (!valid_value(changes[index].value)) return DraftMutationResult::InvalidValue;
+        if (!valid_value(changes[index])) return DraftMutationResult::InvalidValue;
         const auto schema = validate_draft_schema(changes[index]);
         if (schema == DraftSchemaResult::UnknownPath) return DraftMutationResult::InvalidPath;
         if (schema == DraftSchemaResult::InvalidValue) return DraftMutationResult::InvalidValue;
@@ -497,8 +497,8 @@ bool DraftStore::valid_path(const std::string& path) {
     });
 }
 
-bool DraftStore::valid_value(const DraftScalar& value) {
-    return std::visit([](const auto& item) {
+bool DraftStore::valid_value(const DraftChange& change) {
+    return std::visit([&change](const auto& item) {
         using Value = std::decay_t<decltype(item)>;
         if constexpr (std::is_same_v<Value, std::string>) {
             if (item.size() > maximum_string_length) return false;
@@ -514,7 +514,7 @@ bool DraftStore::valid_value(const DraftScalar& value) {
                        });
             });
         } else if constexpr (std::is_same_v<Value, std::vector<std::int64_t>>) {
-            return item.size() <= maximum_array_items;
+            return item.size() <= (change.path.starts_with("network.") ? 1024U : maximum_array_items);
         } else if constexpr (std::is_same_v<Value, DraftAuthIdentities>) {
             if (item.empty() || item.size() > maximum_array_items) return false;
             const auto valid_text = [](const std::string& text) {
@@ -534,7 +534,7 @@ bool DraftStore::valid_value(const DraftScalar& value) {
         } else {
             return true;
         }
-    }, value);
+    }, change.value);
 }
 
 void to_json(nlohmann::json& output, const DraftAuthIdentity& identity) {

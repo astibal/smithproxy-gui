@@ -184,9 +184,9 @@ const liveSnapshot = {
     },
   },
   networking: {
-    table: 'smithproxy_networkd', control_socket: '/run/networkd/control.sock',
-    placement: 'before', interfaces: ['-'], tenant_index: 3,
-    tenant_ranges: ['10.0.0.0/8'], tcp_all: true, udp_all: false, ipv6_udp: true,
+    table: 'smithproxy_networkd', enabled: true,
+    placement: 'before', interfaces: ['-'],
+    tcp_all: true, udp_all: false, ipv6_udp: true,
     tcp_ports: [80], tls_ports: [443], udp_ports: [53], dtls_ports: [4433], drop_udp_ports: [443],
     redirect_tcp_port: 51080, redirect_tls_port: 51443, redirect_dns_port: 51053,
     redirect_exempt_uids: [0], redirect_exempt_lan: false,
@@ -266,8 +266,8 @@ describe('ApiConfigClient', () => {
     });
     expect(parseConfigSnapshot({
       ...liveSnapshot,
-      networking: {...liveSnapshot.networking, interfaces: [], tenant_index: 0, tenant_ranges: []},
-    }).networking).toMatchObject({interfaces: [], tenantIndex: 0, tenantRanges: []});
+      networking: {...liveSnapshot.networking, interfaces: [], enabled: false},
+    }).networking).toMatchObject({interfaces: [], enabled: false});
     expect(snapshot.settings?.presentGroups).toEqual([
       'cli', 'cli.ssh', 'web_rating', 'admin', 'tuning', 'socks', 'http_connect', 'http_api',
       'webhook',
@@ -278,9 +278,9 @@ describe('ApiConfigClient', () => {
     }).unmappedSections).toEqual(['future_access_policy']);
     expect(parseConfigSnapshot({
       ...liveSnapshot,
-      unmapped_paths: ['settings.future_control', 'networking.bypass[].label', 'vendor path[*]'],
+      unmapped_paths: ['settings.future_control', 'network.bypass[].label', 'vendor path[*]'],
     }).unmappedPaths).toEqual([
-      'settings.future_control', 'networking.bypass[].label', 'vendor path[*]',
+      'settings.future_control', 'network.bypass[].label', 'vendor path[*]',
     ]);
     expect(() => parseConfigSnapshot({
       ...liveSnapshot, unmapped_sections: ['duplicate', 'duplicate'],
@@ -409,7 +409,7 @@ describe('ApiConfigClient', () => {
           {id: 'restricted-source-ports', priority: 20, value: ['https'], active: true},
         ], editable: false,
       }, {
-        path: 'networking.table', persistent_value: 'smithproxy_networkd',
+        path: 'network.table', persistent_value: 'smithproxy_networkd',
         effective_value: 'smithproxy_networkd',
         layers: [{
           id: 'networkd-runtime', priority: null, value: 'smithproxy_networkd', active: true,
@@ -434,7 +434,7 @@ describe('ApiConfigClient', () => {
       path: 'policy.[0].sport', persistentValue: [], effectiveValue: ['https'],
     });
     expect(augmented.valueOrigins[3]).toMatchObject({
-      path: 'networking.table', persistentValue: 'smithproxy_networkd', editable: false,
+      path: 'network.table', persistentValue: 'smithproxy_networkd', editable: false,
     });
     expect(fetcher).toHaveBeenCalledWith(
       '/ws001/smithproxy-gui/api/v1/config/snapshot',

@@ -709,32 +709,20 @@ int main() {
            DraftSchemaResult::Valid);
     assert(validate_draft_schema({"settings.http_api.port", std::int64_t{65535}}) ==
            DraftSchemaResult::Valid);
-    assert(validate_draft_schema({"networking.table", std::string("edge_proxy")}) ==
+    assert(validate_draft_schema({"network.enabled", true}) == DraftSchemaResult::Valid);
+    assert(validate_draft_schema({"network.table", std::string("edge_proxy")}) == DraftSchemaResult::UnknownPath);
+    assert(validate_draft_schema({"network.tenant_index", std::int64_t{7}}) == DraftSchemaResult::UnknownPath);
+    assert(validate_draft_schema({"network.interfaces", std::vector<std::string>{"lan+"}}) ==
            DraftSchemaResult::Valid);
-    assert(validate_draft_schema({"networking.table", std::string("edge-proxy")}) ==
-           DraftSchemaResult::InvalidValue);
     assert(validate_draft_schema({
-        "networking.control_socket", std::string("/run/smithproxy-networkd/control.sock"),
+        "network.interfaces", std::vector<std::string>{},
     }) == DraftSchemaResult::Valid);
     assert(validate_draft_schema({
-        "networking.control_socket", std::string("relative.sock"),
+        "network.interfaces", std::vector<std::string>{"*", "inside0"},
     }) == DraftSchemaResult::InvalidValue);
-    assert(validate_draft_schema({"networking.tenant_index", std::int64_t{65534}}) ==
-           DraftSchemaResult::Valid);
-    assert(validate_draft_schema({"networking.tenant_index", std::int64_t{65535}}) ==
+    assert(validate_draft_schema({"network.bypass.[0].port", std::int64_t{0}}) ==
            DraftSchemaResult::InvalidValue);
-    assert(validate_draft_schema({
-        "networking.tenant_ranges", std::vector<std::string>{"10.0.0.0/8", "2001:db8::/32"},
-    }) == DraftSchemaResult::Valid);
-    assert(validate_draft_schema({
-        "networking.interfaces", std::vector<std::string>{},
-    }) == DraftSchemaResult::Valid);
-    assert(validate_draft_schema({
-        "networking.interfaces", std::vector<std::string>{"*", "inside0"},
-    }) == DraftSchemaResult::InvalidValue);
-    assert(validate_draft_schema({"networking.bypass.[0].port", std::int64_t{0}}) ==
-           DraftSchemaResult::InvalidValue);
-    assert(validate_draft_schema({"networking.bypass.[0].port", std::int64_t{-1}}) ==
+    assert(validate_draft_schema({"network.bypass.[0].port", std::int64_t{-1}}) ==
            DraftSchemaResult::InvalidValue);
     assert(validate_draft_schema({
         "settings.write_pcap_single_quota", std::int64_t{8796093022207LL},
@@ -1164,7 +1152,7 @@ int main() {
     }));
     assert(!valid_draft_structural_operation(DraftCreateOperation{
         .local_id = "incomplete-network-bypass",
-        .collection = "networking.bypass",
+        .collection = "network.bypass",
         .client_id = "incomplete-network-bypass",
         .parent_id = std::nullopt,
         .position = {DraftPositionKind::Last, std::nullopt},
@@ -1172,7 +1160,7 @@ int main() {
     }));
     assert(!valid_draft_structural_operation(DraftCreateOperation{
         .local_id = "zero-port-network-bypass",
-        .collection = "networking.bypass",
+        .collection = "network.bypass",
         .client_id = "zero-port-network-bypass",
         .parent_id = std::nullopt,
         .position = {DraftPositionKind::Last, std::nullopt},
@@ -1609,16 +1597,13 @@ int main() {
         {.id = "network-bypass-0", .source = "10.0.0.0/8", .destination = "192.0.2.1", .port = 443U},
     };
     v2_draft.changes = {
-        {"networking.table", std::string("edge_proxy")},
-        {"networking.control_socket", std::string{}},
-        {"networking.tenant_index", std::int64_t{7}},
-        {"networking.tenant_ranges", std::vector<std::string>{"10.0.0.0/8", "2001:db8::/32"}},
-        {"networking.bypass.[0].port", std::int64_t{8443}},
+        {"network.enabled", true},
+        {"network.bypass.[0].port", std::int64_t{8443}},
     };
     v2_draft.structural_operations = {
         DraftCreateOperation{
             .local_id = "create-network-bypass-1",
-            .collection = "networking.bypass",
+            .collection = "network.bypass",
             .client_id = "new-network-bypass",
             .parent_id = std::nullopt,
             .position = {DraftPositionKind::First, std::nullopt},
@@ -1633,29 +1618,22 @@ int main() {
         build_transaction_v2_operations(v2_draft, transaction_snapshot);
     assert(network_bypass_envelope.body);
     const auto network_bypass_operations = nlohmann::json::parse(*network_bypass_envelope.body);
-    assert(network_bypass_operations[0]["path"] == "networking.table");
-    assert(network_bypass_operations[0]["value"]["data"] == "edge_proxy");
-    assert(network_bypass_operations[1] == nlohmann::json({
-        {"op", "remove"}, {"path", "networking"},
-        {"entries", nlohmann::json::array({"control_socket"})},
-    }));
-    assert(network_bypass_operations[2]["path"] == "networking.tenant_index");
-    assert(network_bypass_operations[2]["value"]["data"] == 7);
-    assert(network_bypass_operations[3]["path"] == "networking.tenant_ranges");
-    assert(network_bypass_operations[3]["value"]["data"] ==
-           nlohmann::json::array({"10.0.0.0/8", "2001:db8::/32"}));
-    assert(network_bypass_operations[4]["path"] == "networking.bypass.[0].port");
-    assert(network_bypass_operations[5] == nlohmann::json({
-        {"op", "add"}, {"path", "networking.bypass"}, {"name", ""},
+    assert(network_bypass_operations[0]["path"] == "network.enabled");
+    assert(network_bypass_operations[0]["value"]["data"] == true);
+    assert(network_bypass_operations[1]["path"] == "network.bypass.[0].port");
+    assert(network_bypass_operations[2] == nlohmann::json({
+        {"op", "add"}, {"path", "network.bypass"}, {"name", ""},
     }));
     assert(network_bypass_operations.back() == nlohmann::json({
-        {"op", "move"}, {"path", "networking.bypass"}, {"source", 1},
+        {"op", "move"}, {"path", "network.bypass"}, {"source", 1},
         {"target", 0}, {"position", "before"},
     }));
 
+    auto empty_ports = parse_draft_scalar(nlohmann::json::array(), "network.tcp_ports");
+    assert(empty_ports);
     v2_draft.changes = {
-        {"networking.tenant_ranges", std::vector<std::string>{}},
-        {"networking.interfaces", std::vector<std::string>{}},
+        {"network.tcp_ports", *empty_ports},
+        {"network.interfaces", std::vector<std::string>{}},
     };
     v2_draft.structural_operations.clear();
     const auto network_scope_defaults_envelope =
@@ -1663,11 +1641,11 @@ int main() {
     assert(network_scope_defaults_envelope.body);
     assert(nlohmann::json::parse(*network_scope_defaults_envelope.body) == nlohmann::json::array({
         {
-            {"op", "remove"}, {"path", "networking"},
-            {"entries", nlohmann::json::array({"tenant_ranges"})},
+            {"op", "set"}, {"path", "network.tcp_ports"},
+            {"value", {{"type", "int_array"}, {"data", nlohmann::json::array()}}},
         },
         {
-            {"op", "set"}, {"path", "networking.interfaces"},
+            {"op", "set"}, {"path", "network.interfaces"},
             {"value", {{"type", "string_array"}, {"data", nlohmann::json::array()}}},
         },
     }));
@@ -2375,10 +2353,10 @@ int main() {
     assert(!parse_config_settings(
         R"({"success":{"settings":{"ssl_ocsp_status_ttl":"2147483648"}}})").settings);
     const auto networking = parse_config_networking(
-        R"({"success":{"networking":{"table":"edge_proxy","control_socket":"/run/smithproxy-networkd/blue/control.sock","placement":"after","interfaces":["inside0","inside1"],"tenant_index":"7","tenant_ranges":["10.0.0.0/8"],"tcp_all":"false","udp_all":"true","ipv6_udp":"false","tcp_ports":["80"],"tls_ports":["443"],"udp_ports":["53"],"dtls_ports":["4433"],"drop_udp_ports":["443"],"redirect_tcp_port":"51080","redirect_tls_port":"51443","redirect_dns_port":"51053","redirect_exempt_uids":["0","1000"],"redirect_exempt_lan":"true","bypass":[{"source":"10.1.0.0/16","destination":"192.0.2.10","port":"443"}],"manage_routing":"false","manage_sysctls":"false","routing_table":"100","routing_priority":"10000","forwarding":"true","nonlocal_bind":"true","tcp_low_latency":"true","tcp_syn_retries":"3","mark":"1","mask":"255","blackhole_max_ttl_ms":"60000"}}})");
+        R"({"success":{"network":{"table":"edge_proxy","enabled":"true","placement":"after","interfaces":["inside0","inside1"],"tcp_all":"false","udp_all":"true","ipv6_udp":"false","tcp_ports":["80"],"tls_ports":["443"],"udp_ports":["53"],"dtls_ports":["4433"],"drop_udp_ports":["443"],"redirect_tcp_port":"51080","redirect_tls_port":"51443","redirect_dns_port":"51053","redirect_exempt_uids":["0","1000"],"redirect_exempt_lan":"true","bypass":[{"source":"10.1.0.0/16","destination":"192.0.2.10","port":"443"}],"manage_routing":"false","manage_sysctls":"false","routing_table":"100","routing_priority":"10000","forwarding":"true","nonlocal_bind":"true","tcp_low_latency":"true","tcp_syn_retries":"3","mark":"1","mask":"255","blackhole_max_ttl_ms":"60000"}}})");
     assert(networking.networking);
     assert(networking.networking->table == "edge_proxy");
-    assert(networking.networking->control_socket == "/run/smithproxy-networkd/blue/control.sock");
+    assert(networking.networking->enabled);
     assert(networking.networking->placement == "after");
     assert(networking.networking->interfaces.size() == 2U);
     assert(networking.networking->udp_all);
@@ -2387,26 +2365,41 @@ int main() {
     assert(networking.networking->bypass.front().destination == "192.0.2.10");
     assert(networking.networking->bypass.front().port == 443U);
     const auto default_networking = parse_config_networking(
-        R"({"success":{"networking":{}}})");
+        R"({"success":{"network":{}}})");
     assert(default_networking.networking);
+    assert(!default_networking.networking->enabled);
+    assert(default_networking.networking->routing_priority == 29100U);
+    const auto mounted = parse_config_networking(
+        R"({"success":{"settings":{"plaintext_port":"3000","ssl_port":"4000","udp_port":"5000"},"network":{"enabled":"true","interfaces":["lan+"],"tcp_ports":["80","80"]}}})");
+    assert(mounted.networking && mounted.networking->enabled);
+    assert(mounted.networking->tcp_ports.size() == 1U);
+    assert(mounted.networking->redirect_tcp_port == 4000U);
+    assert(mounted.networking->redirect_tls_port == 5000U);
+    assert(mounted.networking->redirect_dns_port == 5973U);
+    assert(!parse_config_networking(R"({"success":{"networking":{"enabled":"true"}}})").networking);
+    std::vector<std::int64_t> ports_for_network;
+    for (int port = 1; port <= 1024; ++port) ports_for_network.push_back(port);
+    assert(validate_draft_schema({"network.tcp_ports", ports_for_network}) == DraftSchemaResult::Valid);
+    ports_for_network.push_back(1025);
+    assert(validate_draft_schema({"network.tcp_ports", ports_for_network}) == DraftSchemaResult::InvalidValue);
     assert(default_networking.networking->interfaces == std::vector<std::string>{"-"});
     assert(default_networking.networking->tcp_ports.front() == 80U);
     assert(!parse_config_networking(
-        R"({"success":{"networking":{"interfaces":["*","eth0"]}}})").networking);
+        R"({"success":{"network":{"interfaces":["*","eth0"]}}})").networking);
     assert(!parse_config_networking(
-        R"({"success":{"networking":{"interfaces":["interface-name-is-too-long"]}}})").networking);
+        R"({"success":{"network":{"interfaces":["interface-name-is-too-long"]}}})").networking);
     assert(!parse_config_networking(
-        R"({"success":{"networking":{"table":"invalid-table"}}})").networking);
+        R"({"success":{"network":{"table":"invalid-table"}}})").networking);
     assert(!parse_config_networking(
-        R"({"success":{"networking":{"control_socket":"relative.sock"}}})").networking);
+        R"({"success":{"network":{"enabled":"not-a-bool"}}})").networking);
     assert(!parse_config_networking(
-        R"({"success":{"networking":{"routing_table":"254"}}})").networking);
+        R"({"success":{"network":{"routing_table":"254"}}})").networking);
     assert(!parse_config_networking(
-        R"({"success":{"networking":{"mark":"3","mask":"1"}}})").networking);
+        R"({"success":{"network":{"mark":"3","mask":"1"}}})").networking);
     assert(!parse_config_networking(
-        R"({"success":{"networking":{"bypass":[{"source":"10.0.0.0/8","destination":"192.0.2.10","port":"0"}]}}})").networking);
+        R"({"success":{"network":{"bypass":[{"source":"10.0.0.0/8","destination":"192.0.2.10","port":"0"}]}}})").networking);
     assert(!parse_config_networking(
-        R"({"success":{"networking":{"bypass":[{"source":"10.0.0.0/8","destination":"","port":"443"}]}}})").networking);
+        R"({"success":{"network":{"bypass":[{"source":"10.0.0.0/8","destination":"","port":"443"}]}}})").networking);
     assert(!parse_config_networking(R"({"success":{}})", true).networking);
     const auto debug = parse_config_debug(
         R"({"success":{"debug":{"log_data_crc":"true","log_sockets":"false","log_online_cx_name":"true","log_srclines":"false","log_srclines_always":"true","log":{"proxy":"7","tls":"8"}}}})");

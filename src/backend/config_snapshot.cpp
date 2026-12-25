@@ -78,8 +78,8 @@ std::vector<std::string> unmapped_fixed_schema_paths(const Json& config) {
         "interfaces", "cli", "web_rating", "admin", "tuning", "socks", "http_connect",
         "http_api", "webhook",
     });
-    inspect_object("networking", {
-        "table", "control_socket", "placement", "interfaces", "tenant_ranges", "tenant_index",
+    inspect_object("network", {
+        "enabled", "table", "placement", "interfaces",
         "tcp_all", "udp_all", "ipv6_udp", "tcp_ports", "tls_ports", "udp_ports", "dtls_ports",
         "drop_udp_ports", "redirect_tcp_port", "redirect_tls_port", "redirect_dns_port",
         "redirect_exempt_uids", "redirect_exempt_lan", "bypass", "manage_routing", "manage_sysctls",
@@ -135,11 +135,11 @@ std::vector<std::string> unmapped_fixed_schema_paths(const Json& config) {
         }
     }
 
-    const auto networking = config.find("networking");
+    const auto networking = config.find("network");
     if (networking != config.end() && networking->is_object()) {
         if (const auto bypass = networking->find("bypass"); bypass != networking->end() && bypass->is_array()) {
             for (const auto& rule : *bypass) {
-                append_unmapped_fields(rule, "networking.bypass[]", {"source", "destination", "port"}, paths);
+                append_unmapped_fields(rule, "network.bypass[]", {"source", "destination", "port"}, paths);
             }
         }
     }
@@ -305,10 +305,11 @@ std::optional<std::vector<std::string>> string_array(
 }
 
 std::optional<std::vector<std::uint64_t>> optional_decimal_array(
-    const Json& object, const char* key, const std::uint64_t maximum) {
+    const Json& object, const char* key, const std::uint64_t maximum,
+    const bool network_list = false) {
     const auto value = object.find(key);
     if (value == object.end()) return std::vector<std::uint64_t>{};
-    if (!value->is_array() || value->size() > maximum_references) return std::nullopt;
+    if (!value->is_array() || value->size() > (network_list ? 1024U : maximum_references)) return std::nullopt;
     std::vector<std::uint64_t> result;
     result.reserve(value->size());
     for (const auto& item : *value) {
@@ -329,8 +330,10 @@ std::optional<std::vector<std::uint64_t>> optional_decimal_array(
         } else {
             return std::nullopt;
         }
-        if (parsed > maximum || std::find(result.begin(), result.end(), parsed) != result.end()) {
-            return std::nullopt;
+        if (parsed > maximum) return std::nullopt;
+        if (std::find(result.begin(), result.end(), parsed) != result.end()) {
+            if (!network_list) return std::nullopt;
+            continue;
         }
         result.push_back(parsed);
     }
@@ -666,7 +669,7 @@ ConfigSnapshotParseResult parse_config_state(const std::string_view payload, Eng
     }
     const auto captures_present = config.contains("captures");
     const std::set<std::string, std::less<>> mapped_sections{
-        "settings", "debug", "networking", "captures", "policy",
+        "settings", "debug", "network", "captures", "policy",
         "address_objects", "port_objects", "proto_objects", "detection_profiles",
         "content_profiles", "tls_ca", "tls_profiles", "ssh_profiles",
         "alg_dns_profiles", "routing", "starttls_signatures", "detection_signatures",
@@ -1388,7 +1391,7 @@ ConfigSettingsParseResult parse_config_settings(const std::string_view payload) 
 
 ConfigNetworkingParseResult parse_config_networking(
     const std::string_view payload, const bool required) {
-    const auto value = section_value(payload, "networking");
+    const auto value = section_value(payload, "network");
     if (!value) {
         return required
             ? ConfigNetworkingParseResult{std::nullopt, "Smithproxy returned no networking configuration"}
@@ -1399,7 +1402,7 @@ ConfigNetworkingParseResult parse_config_networking(
     }
 
     auto table = bounded_string(*value, "table", 40U, true);
-    auto control_socket = bounded_string(*value, "control_socket", maximum_value_length, true);
+    const auto enabled = boolean_scalar(*value, "enabled", false);
     auto placement = bounded_string(*value, "placement", 16U, true);
     const bool interfaces_present = value->contains("interfaces");
     const bool tcp_ports_present = value->contains("tcp_ports");
@@ -1407,25 +1410,28 @@ ConfigNetworkingParseResult parse_config_networking(
     const bool udp_ports_present = value->contains("udp_ports");
     const bool exempt_uids_present = value->contains("redirect_exempt_uids");
     auto interfaces = string_array(*value, "interfaces", true);
-    auto tenant_ranges = string_array(*value, "tenant_ranges", true);
-    const auto tenant_index = optional_decimal(*value, "tenant_index", 0U, 65534U);
     const auto tcp_all = boolean_scalar(*value, "tcp_all", true);
     const auto udp_all = boolean_scalar(*value, "udp_all", false);
     const auto ipv6_udp = boolean_scalar(*value, "ipv6_udp", true);
-    auto tcp_ports = optional_decimal_array(*value, "tcp_ports", 65535U);
-    auto tls_ports = optional_decimal_array(*value, "tls_ports", 65535U);
-    auto udp_ports = optional_decimal_array(*value, "udp_ports", 65535U);
-    auto dtls_ports = optional_decimal_array(*value, "dtls_ports", 65535U);
-    auto drop_udp_ports = optional_decimal_array(*value, "drop_udp_ports", 65535U);
-    const auto redirect_tcp_port = optional_decimal(*value, "redirect_tcp_port", 51080U, 65535U);
-    const auto redirect_tls_port = optional_decimal(*value, "redirect_tls_port", 51443U, 65535U);
-    const auto redirect_dns_port = optional_decimal(*value, "redirect_dns_port", 51053U, 65535U);
-    auto redirect_exempt_uids = optional_decimal_array(*value, "redirect_exempt_uids", maximum_config_integer);
+    auto tcp_ports = optional_decimal_array(*value, "tcp_ports", 65535U, true);
+    auto tls_ports = optional_decimal_array(*value, "tls_ports", 65535U, true);
+    auto udp_ports = optional_decimal_array(*value, "udp_ports", 65535U, true);
+    auto dtls_ports = optional_decimal_array(*value, "dtls_ports", 65535U, true);
+    auto drop_udp_ports = optional_decimal_array(*value, "drop_udp_ports", 65535U, true);
+    // Core derives absent redirect targets from the same revision's listeners.
+    const auto settings = section_value(payload, "settings").value_or(Json::object());
+    const auto redirect_tcp_port = optional_decimal(*value, "redirect_tcp_port",
+        optional_decimal(settings, "plaintext_port", 50080U, 65535U).value_or(50080U) + 1000U, 65535U);
+    const auto redirect_tls_port = optional_decimal(*value, "redirect_tls_port",
+        optional_decimal(settings, "ssl_port", 50443U, 65535U).value_or(50443U) + 1000U, 65535U);
+    const auto redirect_dns_port = optional_decimal(*value, "redirect_dns_port",
+        optional_decimal(settings, "udp_port", 50080U, 65535U).value_or(50080U) + 973U, 65535U);
+    auto redirect_exempt_uids = optional_decimal_array(*value, "redirect_exempt_uids", maximum_config_integer, true);
     const auto redirect_exempt_lan = boolean_scalar(*value, "redirect_exempt_lan", false);
     const auto manage_routing = boolean_scalar(*value, "manage_routing", true);
     const auto manage_sysctls = boolean_scalar(*value, "manage_sysctls", true);
     const auto routing_table = optional_decimal(*value, "routing_table", 100U, maximum_config_integer);
-    const auto routing_priority = optional_decimal(*value, "routing_priority", 10000U, 32765U);
+    const auto routing_priority = optional_decimal(*value, "routing_priority", 29100U, 32765U);
     const auto forwarding = boolean_scalar(*value, "forwarding", true);
     const auto nonlocal_bind = boolean_scalar(*value, "nonlocal_bind", true);
     const auto tcp_low_latency = boolean_scalar(*value, "tcp_low_latency", true);
@@ -1435,7 +1441,7 @@ ConfigNetworkingParseResult parse_config_networking(
     const auto blackhole_max_ttl_ms = optional_decimal(
         *value, "blackhole_max_ttl_ms", 86400000U, 86400000U);
 
-    if (!table || !control_socket || !placement || !interfaces || !tenant_ranges || !tenant_index || !tcp_all ||
+    if (!table || !enabled || !placement || !interfaces || !tcp_all ||
         !udp_all || !ipv6_udp || !tcp_ports || !tls_ports || !udp_ports || !dtls_ports ||
         !drop_udp_ports || !redirect_tcp_port || !redirect_tls_port || !redirect_dns_port ||
         !redirect_exempt_uids || !redirect_exempt_lan || !manage_routing || !manage_sysctls ||
@@ -1454,14 +1460,6 @@ ConfigNetworkingParseResult parse_config_networking(
     if (!valid_table) {
         return {std::nullopt, "Smithproxy returned an invalid Networkd table name"};
     }
-    const bool valid_control_socket = control_socket->empty() ||
-        (control_socket->front() == '/' && std::all_of(
-            control_socket->begin(), control_socket->end(), [](const unsigned char character) {
-                return character >= 0x20U && character != 0x7fU;
-            }));
-    if (!valid_control_socket) {
-        return {std::nullopt, "Smithproxy returned an invalid Networkd control socket"};
-    }
     if (!interfaces_present) interfaces->push_back("-");
     const bool topology_selector = interfaces->size() == 1U &&
         ((*interfaces)[0] == "*" || (*interfaces)[0] == "-" || (*interfaces)[0] == "+");
@@ -1472,7 +1470,9 @@ ConfigNetworkingParseResult parse_config_networking(
     }
     const bool valid_interface_names = std::all_of(interfaces->begin(), interfaces->end(), [](const auto& item) {
         if (item == "*" || item == "-" || item == "+") return true;
-        return !item.empty() && item.size() <= 15U && std::all_of(item.begin(), item.end(), [](const char character) {
+        auto literal = std::string_view(item);
+        if (literal.ends_with('+')) literal.remove_suffix(1);
+        return !literal.empty() && literal.size() <= 15U && std::all_of(literal.begin(), literal.end(), [](const char character) {
             const auto byte = static_cast<unsigned char>(character);
             return std::isalnum(byte) || character == '_' || character == '.' ||
                 character == ':' || character == '-';
@@ -1499,7 +1499,7 @@ ConfigNetworkingParseResult parse_config_networking(
 
     std::vector<ConfigNetworkingBypass> bypass;
     if (const auto list = value->find("bypass"); list != value->end()) {
-        if (!list->is_array() || list->size() > maximum_references) {
+        if (!list->is_array() || list->size() > 1024U) {
             return {std::nullopt, "Smithproxy returned an invalid Networkd bypass list"};
         }
         bypass.reserve(list->size());
@@ -1522,8 +1522,7 @@ ConfigNetworkingParseResult parse_config_networking(
     }
 
     return {ConfigNetworkingSettings{
-        *table, *control_socket, *placement, std::move(*interfaces), *tenant_index,
-        std::move(*tenant_ranges),
+        *table, *enabled, *placement, std::move(*interfaces),
         *tcp_all, *udp_all, *ipv6_udp, std::move(*tcp_ports), std::move(*tls_ports),
         std::move(*udp_ports), std::move(*dtls_ports), std::move(*drop_udp_ports),
         *redirect_tcp_port, *redirect_tls_port, *redirect_dns_port,

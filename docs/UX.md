@@ -187,3 +187,11 @@ paletový systém.
 
 Typografie, rozměry, spacing a density zatím nejsou součástí Saslik palet a
 zůstávají lokálními design tokeny GUI.
+
+## NetworkD
+
+Přehled zachytávání provozu čte sekci `network` z připojeného `network.cfg`.
+Bez ní GUI nenabízí editaci. Náhled zohledňuje i rozpracované změny listenerů
+TPROXY a redirect. Alespoň jeden z nich musí být povolený, aby se NetworkD spustil.
+Přehled ukazuje konfiguraci. Skutečný stav ověříš v konzoli přes `diag network status`,
+kontrolu pravidel přes `diag network rules check`.
